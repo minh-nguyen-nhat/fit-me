@@ -1,0 +1,4291 @@
+// Fit Me — Main Application Controller
+(function () {
+  const Storage = window.FitStorage;
+  const Defaults = window.FitDefaults;
+  const Illu = window.ExerciseIllustrations;
+  const BodyMap = window.BodyMap;
+  const Audio = window.FitAudio;
+
+  const FOCUS_AREAS = [
+    "Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms",
+    "Core", "Quads", "Hamstrings", "Glutes", "Calves", "Full Body",
+  ];
+  const EQUIPMENT_LIST = [
+    "Bodyweight", "Barbell", "Dumbbell", "Cable", "Machine",
+    "Kettlebell", "Pull-up Bar", "Rings", "Resistance Band",
+    "Bench", "Smith Machine", "Other",
+  ];
+  const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const DAYS_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const SESSION_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#22c55e", "#a3e635", "#f43f5e", "#eab308", "#06b6d4"];
+  const SUPERSET_COLORS = ["#38bdf8", "#a855f7", "#f43f5e", "#eab308", "#06b6d4", "#22c55e"];
+
+  function getSupersetColor(group) {
+    if (!group) return "#38bdf8";
+    const idx = Math.max(0, group.charCodeAt(0) - 65);
+    return SUPERSET_COLORS[idx % SUPERSET_COLORS.length];
+  }
+
+  function nextSupersetLabel(exercises) {
+    const used = new Set(exercises.map((e) => e.supersetGroup).filter(Boolean));
+    for (let i = 0; i < 26; i++) {
+      const lbl = String.fromCharCode(65 + i);
+      if (!used.has(lbl)) return lbl;
+    }
+    return "SS";
+  }
+
+  // Persistent app state
+  let state = Storage.loadState();
+
+  // Ephemeral UI state
+  let ui = {
+    tab: "plan", // plan | training | exercises | report
+    exSearch: "",
+    exCategory: "all", // all | gym | calisthenics | custom
+    exArea: "All",
+    exCountType: "all", // all | reps | timer
+    exLimit: 40,
+    reportPeriod: "total", // week | month | year | total
+    selectedMuscle: null,
+    activeWorkout: null, // { sessionId, sessionName, startTime, restBetweenExSec, entries: [...] }
+    workoutMinimized: false,
+    workoutTickHandle: null,
+    restTimer: null, // { remaining, total, handle, upNext, isBetweenEx }
+    setTimer: null, // { exIdx, setIdx, remaining, handle }
+    exDetailTab: "guide", // guide | records
+    deferredInstallPrompt: null,
+  };
+
+  function persistActiveWorkout() {
+    state.activeWorkout = ui.activeWorkout || null;
+    save();
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function save() {
+    Storage.saveState(state);
+  }
+
+  function allExercises() {
+    return [...state.customExercises, ...(window.EXERCISES_DATA || [])];
+  }
+
+  function getExerciseById(id) {
+    return allExercises().find((e) => e.id === id) || null;
+  }
+
+  function getSessionById(id) {
+    return state.sessions.find((s) => s.id === id) || null;
+  }
+
+  function getActivePlan() {
+    return state.plans.find((p) => p.id === state.settings.activePlanId) || state.plans[0];
+  }
+
+  function toast(msg) {
+    const root = document.getElementById("toast-root");
+    // Keep at most 1 toast visible so rapid taps never stack over UI cards
+    root.innerHTML = "";
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.25s";
+      setTimeout(() => el.remove(), 260);
+    }, 2200);
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", state.settings.theme || "dark");
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = state.settings.theme === "light" ? "#f3f6fb" : "#0b0f17";
+    const icon = document.getElementById("theme-icon");
+    if (icon) {
+      icon.innerHTML =
+        state.settings.theme === "light"
+          ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
+          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+    }
+  }
+
+  // Date helpers (Sun-start week)
+  function startOfWeekSun(date = new Date()) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - d.getDay());
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  function isSameLocalDay(a, b) {
+    return (
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate()
+    );
+  }
+
+  function estimateSessionMin(session) {
+    if (!session || !session.exercises.length) return 0;
+    const sets = session.exercises.reduce((sum, e) => sum + (Number(e.sets) || 3), 0);
+    return Math.max(10, Math.round(sets * 2.6));
+  }
+
+  // Exercise history lookup
+  function getExerciseRecords(exerciseId) {
+    const records = [];
+    const sorted = [...state.workoutHistory].sort((a, b) => new Date(b.date) - new Date(a.date));
+    for (const wo of sorted) {
+      const entry = (wo.entries || []).find((en) => en.exerciseId === exerciseId);
+      if (!entry) continue;
+      const doneSets = (entry.sets || []).filter((s) => s.completed);
+      if (!doneSets.length) continue;
+      const maxWeight = Math.max(0, ...doneSets.map((s) => Number(s.weight) || 0));
+      const maxReps = Math.max(0, ...doneSets.map((s) => Number(s.reps) || 0));
+      const maxSec = Math.max(0, ...doneSets.map((s) => Number(s.durationSec) || 0));
+      const volume = doneSets.reduce((sum, s) => sum + (s.reps ? (Number(s.weight) || 0) * s.reps : 0), 0);
+      records.push({
+        workoutId: wo.id,
+        sessionName: wo.sessionName,
+        date: wo.date,
+        sets: doneSets,
+        maxWeight,
+        maxReps,
+        maxSec,
+        volume,
+      });
+    }
+    return records;
+  }
+
+  // Last completed sets for progressive-overload pre-fill (prefers matching sessionId)
+  function getLastSetsForExercise(exerciseId, preferredSessionId = null) {
+    const sorted = [...state.workoutHistory].sort((a, b) => new Date(b.date) - new Date(a.date));
+    let fallback = null;
+    for (const wo of sorted) {
+      const entry = (wo.entries || []).find((en) => en.exerciseId === exerciseId);
+      if (!entry) continue;
+      const done = (entry.sets || []).filter((s) => s.completed);
+      if (!done.length) continue;
+      if (preferredSessionId && wo.sessionId === preferredSessionId) return done;
+      if (!fallback) fallback = done;
+    }
+    return fallback;
+  }
+
+  function formatPrevSet(prev, unit) {
+    if (!prev) return "—";
+    if (prev.durationSec != null) return `${prev.durationSec}s`;
+    const wt = prev.weight > 0 ? Storage.fromKg(prev.weight, unit) : "BW";
+    return `${wt}×${prev.reps ?? 0}`;
+  }
+
+  // Modal helpers + unified centered in-app confirm/prompt dialogs
+  function syncBodyScrollLock() {
+    const modalOpen = !document.getElementById("modal-root").classList.contains("hidden");
+    const woOpen = ui.activeWorkout && !ui.workoutMinimized;
+    document.body.classList.toggle("modal-open", Boolean(modalOpen || woOpen));
+  }
+
+  // Custom Dropdown Popover Enhancer (replaces sharp native OS <select> menus)
+  let activeSelectMenu = null;
+  function closeCustomSelect() {
+    if (activeSelectMenu) {
+      activeSelectMenu.menu.remove();
+      activeSelectMenu.trigger.setAttribute("aria-expanded", "false");
+      activeSelectMenu = null;
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    if (activeSelectMenu && !activeSelectMenu.menu.contains(e.target) && !activeSelectMenu.trigger.contains(e.target)) {
+      closeCustomSelect();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeCustomSelect();
+  });
+  window.addEventListener("resize", closeCustomSelect);
+
+  function enhanceSelects(scope) {
+    if (!scope) return;
+    scope.querySelectorAll("select.select-input").forEach((sel) => {
+      if (sel.dataset.enhanced === "1") return;
+      sel.dataset.enhanced = "1";
+
+      const wrap = document.createElement("div");
+      wrap.className = "cselect-wrap";
+      if (sel.style.flex) wrap.style.flex = sel.style.flex;
+      if (sel.style.minWidth) wrap.style.minWidth = sel.style.minWidth;
+
+      sel.style.display = "none";
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.className = "cselect-trigger";
+      trigger.setAttribute("aria-haspopup", "listbox");
+      trigger.setAttribute("aria-expanded", "false");
+
+      const updateLabel = () => {
+        const opt = sel.options[sel.selectedIndex];
+        trigger.innerHTML = `<span class="cselect-label">${esc(opt ? opt.textContent : "")}</span>
+          <svg class="cselect-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+      };
+      updateLabel();
+      wrap.appendChild(trigger);
+
+      trigger.onclick = (e) => {
+        e.stopPropagation();
+        if (activeSelectMenu && activeSelectMenu.trigger === trigger) {
+          closeCustomSelect();
+          return;
+        }
+        closeCustomSelect();
+
+        const menu = document.createElement("div");
+        menu.className = "cselect-menu";
+        menu.setAttribute("role", "listbox");
+
+        Array.from(sel.options).forEach((opt, i) => {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = `cselect-option ${i === sel.selectedIndex ? "selected" : ""}`;
+          item.setAttribute("role", "option");
+          item.innerHTML = `<span>${esc(opt.textContent)}</span>${i === sel.selectedIndex ? "<span>✓</span>" : ""}`;
+          item.onclick = () => {
+            sel.selectedIndex = i;
+            sel.value = opt.value;
+            updateLabel();
+            closeCustomSelect();
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          };
+          menu.appendChild(item);
+        });
+
+        document.body.appendChild(menu);
+        const rect = trigger.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const spaceAbove = rect.top - 12;
+        menu.style.width = `${Math.max(rect.width, 160)}px`;
+        menu.style.left = `${Math.min(Math.max(10, rect.left), window.innerWidth - Math.max(rect.width, 160) - 10)}px`;
+        if (spaceBelow < 180 && spaceAbove > spaceBelow) {
+          menu.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+          menu.style.maxHeight = `${Math.min(260, spaceAbove)}px`;
+        } else {
+          menu.style.top = `${rect.bottom + 6}px`;
+          menu.style.maxHeight = `${Math.min(260, spaceBelow)}px`;
+        }
+
+        trigger.setAttribute("aria-expanded", "true");
+        activeSelectMenu = { menu, trigger };
+      };
+    });
+  }
+
+  // Modal for Warm-Up / Stretching Drill Guide (Visual + Prep + Steps + Tips)
+  function openDrillGuideModal(rawDrill, phaseKey = "warmup", onClose = null) {
+    const drill = Defaults.enrichDrill(rawDrill, phaseKey);
+    const isWarmup = phaseKey === "warmup";
+    const fakeEx = {
+      name: drill.name,
+      focusArea: drill.focusArea || "Full Body",
+      equipment: drill.equipment || "Bodyweight",
+      pattern: drill.pattern || (isWarmup ? "lateral_raise" : "hyperextension"),
+    };
+
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <span class="phase-kicker" style="color:${isWarmup ? "#f59e0b" : "#22d3ee"}">${isWarmup ? "WARM-UP GUIDE" : "STRETCHING GUIDE"}</span>
+          <h3 class="modal-title">${esc(drill.name)}</h3>
+        </div>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        ${Illu.renderDualGuide(fakeEx)}
+        <div class="flex-row flex-wrap">
+          <span class="badge ${isWarmup ? "badge-orange" : "badge-sky"}">${drill.durationSec || 40}s hold / flow</span>
+          <span class="badge badge-accent">${esc(drill.focusArea || "Mobility")}</span>
+          <span class="badge">${esc(drill.equipment || "Bodyweight")}</span>
+        </div>
+        <div class="card-flat">
+          <div class="form-label" style="color:var(--accent);margin-bottom:5px">Preparation</div>
+          <p style="margin:0;font-size:13.5px;line-height:1.48">${esc(drill.preparation)}</p>
+        </div>
+        <div class="card-flat">
+          <div class="form-label" style="color:var(--sky);margin-bottom:6px">Execution</div>
+          <ol class="guide-list">
+            ${(Array.isArray(drill.execution) ? drill.execution : [drill.execution]).filter(Boolean).map((s) => `<li>${esc(s)}</li>`).join("")}
+          </ol>
+        </div>
+        <div class="card-flat">
+          <div class="form-label" style="color:var(--orange);margin-bottom:6px">Key Tips</div>
+          <ul class="guide-list">
+            ${(Array.isArray(drill.keyTips) ? drill.keyTips : [drill.keyTips]).filter(Boolean).map((s) => `<li>${esc(s)}</li>`).join("")}
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary btn-sm" data-close-modal>Got It</button>
+      </div>
+      `,
+      (root) => {
+        if (onClose) {
+          root.querySelectorAll("[data-close-modal]").forEach((btn) => {
+            btn.onclick = () => onClose();
+          });
+        }
+      }
+    );
+  }
+
+  function openModal(html, onBind, opts = {}) {
+    closeCustomSelect();
+    const root = document.getElementById("modal-root");
+    root.classList.toggle("is-dialog", Boolean(opts.isDialog));
+    root.innerHTML = `<div class="modal-sheet ${opts.isDialog ? "dialog-compact" : ""}">${html}</div>`;
+    root.classList.remove("hidden");
+    syncBodyScrollLock();
+    root.onclick = (e) => {
+      if (e.target === root) closeModal();
+    };
+    root.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.onclick = closeModal;
+    });
+    if (onBind) onBind(root);
+    enhanceSelects(root);
+  }
+
+  function closeModal() {
+    closeCustomSelect();
+    const root = document.getElementById("modal-root");
+    root.classList.add("hidden");
+    root.classList.remove("is-dialog");
+    root.innerHTML = "";
+    syncBodyScrollLock();
+  }
+
+  function showConfirmModal({
+    title = "Confirm",
+    message = "",
+    confirmText = "Confirm",
+    cancelText = "Cancel",
+    danger = false,
+    icon = null,
+    onConfirm,
+  }) {
+    openModal(
+      `
+      <div class="modal-body" style="text-align:center;padding:24px 20px 18px;gap:10px">
+        <div class="dialog-icon ${danger ? "danger" : "accent"}">${icon || (danger ? "!" : "?")}</div>
+        <h3 class="modal-title" style="font-size:18px">${esc(title)}</h3>
+        ${message ? `<p class="small muted" style="margin:0;line-height:1.45">${esc(message)}</p>` : ""}
+      </div>
+      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--border)">
+        <button class="btn btn-secondary" data-close-modal>${esc(cancelText)}</button>
+        <button class="btn ${danger ? "btn-danger" : "btn-primary"}" id="dlg-confirm-btn">${esc(confirmText)}</button>
+      </div>
+      `,
+      (root) => {
+        const okBtn = root.querySelector("#dlg-confirm-btn");
+        okBtn.focus();
+        okBtn.onclick = () => {
+          closeModal();
+          if (onConfirm) onConfirm();
+        };
+      },
+      { isDialog: true }
+    );
+  }
+
+  function showPromptModal({
+    title = "Edit Value",
+    message = "",
+    label = "",
+    value = "",
+    placeholder = "",
+    inputType = "number",
+    step = "0.5",
+    min = "0",
+    max = "",
+    presets = [],
+    allowEmpty = false,
+    confirmText = "Save",
+    onConfirm,
+  }) {
+    const presetHtml = presets.length
+      ? `<div class="preset-pills">${presets
+          .map((p) => `<button type="button" class="btn btn-secondary btn-sm" data-preset="${esc(p.value)}">${esc(p.label)}</button>`)
+          .join("")}</div>`
+      : "";
+
+    openModal(
+      `
+      <div class="modal-header">
+        <h3 class="modal-title">${esc(title)}</h3>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        ${message ? `<p class="small muted" style="margin:0">${esc(message)}</p>` : ""}
+        <div class="form-group">
+          ${label ? `<label class="form-label">${esc(label)}</label>` : ""}
+          <input type="${esc(inputType)}" class="text-input" id="dlg-prompt-in" value="${esc(value)}"
+            placeholder="${esc(placeholder)}" ${inputType === "number" ? `step="${esc(step)}" min="${esc(min)}" ${max !== "" ? `max="${esc(max)}"` : ""}` : ""} />
+        </div>
+        ${presetHtml}
+      </div>
+      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <button class="btn btn-secondary" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" id="dlg-prompt-ok">${esc(confirmText)}</button>
+      </div>
+      `,
+      (root) => {
+        const inp = root.querySelector("#dlg-prompt-in");
+        const submit = () => {
+          const raw = inp.value.trim();
+          if (!raw && !allowEmpty) {
+            toast("Please enter a value");
+            return;
+          }
+          closeModal();
+          if (onConfirm) onConfirm(raw);
+        };
+        inp.focus();
+        inp.select();
+        inp.onkeydown = (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submit();
+          } else if (e.key === "Escape") {
+            closeModal();
+          }
+        };
+        root.querySelectorAll("[data-preset]").forEach((btn) => {
+          btn.onclick = () => {
+            inp.value = btn.dataset.preset;
+            inp.focus();
+          };
+        });
+        root.querySelector("#dlg-prompt-ok").onclick = submit;
+      },
+      { isDialog: true }
+    );
+  }
+
+  // Barbell & Dumbbell Plate Calculator (20, 10, 5, 2.5, 1.25 kg)
+  const PLATES_KG = [20, 10, 5, 2.5, 1.25];
+  function plateClass(w) {
+    if (w === 20) return "p20";
+    if (w === 10) return "p10";
+    if (w === 5) return "p5";
+    if (w === 2.5) return "p25";
+    return "p125";
+  }
+
+  function calcPlatesPerSide(targetTotalKg, baseWeightKg) {
+    const perSide = Math.max(0, (targetTotalKg - baseWeightKg) / 2);
+    let rem = Math.round(perSide * 100) / 100;
+    const counts = {};
+    const plates = [];
+    for (const p of PLATES_KG) {
+      const n = Math.floor((rem + 0.001) / p);
+      if (n > 0) {
+        counts[p] = n;
+        for (let i = 0; i < n; i++) plates.push(p);
+        rem = Math.round((rem - n * p) * 100) / 100;
+      } else {
+        counts[p] = 0;
+      }
+    }
+    return { counts, plates, remainder: rem, perSide };
+  }
+
+  function isBarbellLike(ex) {
+    return ex && (ex.equipment === "Barbell" || ex.equipment === "Smith Machine");
+  }
+
+  function isDumbbellLike(ex) {
+    return ex && ex.equipment === "Dumbbell";
+  }
+
+  function isKettlebellLike(ex) {
+    return ex && ex.equipment === "Kettlebell";
+  }
+
+  function formatPlateHint(ex, entry, unit) {
+    if (!ex || (!isBarbellLike(ex) && !isDumbbellLike(ex) && !isKettlebellLike(ex))) return "";
+    const firstActive = entry.sets.find((s) => !s.completed) || entry.sets[0];
+    const wKg = firstActive ? Number(firstActive.weight) || 0 : 0;
+    if (isBarbellLike(ex)) {
+      const barKg = ex.equipment === "Smith Machine" ? 0 : Number(state.settings.barbellWeightKg ?? 20);
+      const { plates, remainder } = calcPlatesPerSide(wKg, barKg);
+      if (wKg <= barKg) {
+        return `Plates: Bar ${barKg}kg only`;
+      }
+      const grouped = PLATES_KG.map((p) => {
+        const n = plates.filter((x) => x === p).length;
+        return n ? `${n > 1 ? n + "×" : ""}${p}` : "";
+      }).filter(Boolean).join(" + ");
+      return `Plates/side (${barKg}kg bar): ${grouped || "0"}${remainder > 0.01 ? ` (+${remainder})` : ""}`;
+    }
+    if (isKettlebellLike(ex)) {
+      const val = Storage.fromKg(wKg, unit);
+      return `Kettlebell: ${val} ${unit} bell`;
+    }
+    // Dumbbell: show per hand + total ×2
+    const perHand = Storage.fromKg(wKg, unit);
+    const total = Storage.fromKg(wKg * 2, unit);
+    return `${perHand} ${unit}/hand • ${total} ${unit} total`;
+  }
+
+  function openKettlebellPickerModal(exIdx, setIdx = 0) {
+    const wo = ui.activeWorkout;
+    if (!wo) return;
+    const entry = wo.entries[exIdx];
+    const ex = getExerciseById(entry.exerciseId);
+    const unit = state.settings.unit;
+    const bellsKg = [4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40];
+    let selectedKg = Number((entry.sets[setIdx] && entry.sets[setIdx].weight) || 12);
+    let bellCount = 1;
+
+    function draw() {
+      const totalKg = selectedKg * bellCount;
+      openModal(
+        `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">Kettlebell Selector</h3>
+            <div class="small muted">${esc(ex ? ex.name : "")}</div>
+          </div>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="kpi-grid-2">
+            <div class="kpi-card" style="text-align:center">
+              <div class="kpi-label">Per Bell</div>
+              <div class="kpi-value" style="color:var(--accent)">${Storage.formatWeight(selectedKg, unit)}</div>
+            </div>
+            <div class="kpi-card" style="text-align:center">
+              <div class="kpi-label">Total (${bellCount} bell${bellCount > 1 ? "s" : ""})</div>
+              <div class="kpi-value" style="color:var(--sky)">${Storage.formatWeight(totalKg, unit)}</div>
+            </div>
+          </div>
+          <div class="segmented" style="align-self:center">
+            <button type="button" data-kb-cnt="1" class="${bellCount === 1 ? "active" : ""}">1 Kettlebell</button>
+            <button type="button" data-kb-cnt="2" class="${bellCount === 2 ? "active" : ""}">2 Kettlebells</button>
+          </div>
+          <div class="kb-grid">
+            ${bellsKg
+              .map(
+                (kg) => `
+              <button type="button" class="kb-bell-btn ${selectedKg === kg ? "active" : ""}" data-kb-wt="${kg}">
+                <span>${kg} kg</span>
+                <span style="font-size:10px;opacity:0.75">${Math.round(kg * 2.2)} lb</span>
+              </button>`
+              )
+              .join("")}
+          </div>
+        </div>
+        <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="btn btn-secondary" id="kb-apply-one">Apply Set ${setIdx + 1}</button>
+          <button class="btn btn-primary" id="kb-apply-all">Apply All Sets</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelectorAll("[data-kb-cnt]").forEach((b) => {
+            b.onclick = () => { bellCount = Number(b.dataset.kbCnt); draw(); };
+          });
+          root.querySelectorAll("[data-kb-wt]").forEach((b) => {
+            b.onclick = () => { selectedKg = Number(b.dataset.kbWt); draw(); };
+          });
+          root.querySelector("#kb-apply-one").onclick = () => {
+            const val = selectedKg * bellCount;
+            if (entry.sets[setIdx]) entry.sets[setIdx].weight = val;
+            persistActiveWorkout();
+            closeModal();
+            renderWorkoutOverlay({ focusExIdx: exIdx });
+            toast(`Set ${setIdx + 1} updated to ${Storage.formatWeight(val, unit)}`);
+          };
+          root.querySelector("#kb-apply-all").onclick = () => {
+            const val = selectedKg * bellCount;
+            entry.sets.forEach((s) => { if (!s.completed) s.weight = val; });
+            persistActiveWorkout();
+            closeModal();
+            renderWorkoutOverlay({ focusExIdx: exIdx });
+            toast(`Updated remaining sets to ${Storage.formatWeight(val, unit)}`);
+          };
+        }
+      );
+    }
+    draw();
+  }
+
+  // Custom Mobile Numeric Keypad (keeps normal keyboard for text/search/textarea inputs)
+  let activeNumpad = null;
+  function closeNumpad() {
+    if (activeNumpad && activeNumpad.inputEl) {
+      activeNumpad.inputEl.classList.remove("numpad-active-input");
+    }
+    activeNumpad = null;
+    const root = document.getElementById("numpad-root");
+    if (root) {
+      root.classList.add("hidden");
+      root.innerHTML = "";
+    }
+  }
+
+  function openNumpad({
+    label = "Enter value",
+    value = "",
+    unitSuffix = "",
+    allowDecimal = true,
+    step = 1,
+    inputEl = null,
+    equipButton = null, // { label, onClick }
+    onChange,
+    onDone,
+  }) {
+    if (activeNumpad && activeNumpad.inputEl) {
+      activeNumpad.inputEl.classList.remove("numpad-active-input");
+    }
+    let buf = String(value == null ? "" : value);
+    let fresh = true;
+    activeNumpad = { inputEl };
+    if (inputEl) inputEl.classList.add("numpad-active-input");
+
+    const root = document.getElementById("numpad-root");
+    const stepLabel = step % 1 === 0 ? String(step) : String(step);
+    const equipHtml = equipButton
+      ? `<button type="button" class="numpad-equip-btn" id="np-equip-btn">◎ ${esc(equipButton.label)}</button>`
+      : "";
+
+    root.innerHTML = `
+      <div class="numpad-sheet">
+        <div class="numpad-head">
+          <div class="numpad-meta">
+            <div class="numpad-label">${esc(label)}</div>
+            <div class="numpad-display" id="np-display">${esc(buf || "0")}${unitSuffix ? ` <span style="font-size:15px;color:var(--text-muted)">${esc(unitSuffix)}</span>` : ""}</div>
+          </div>
+          ${equipHtml}
+        </div>
+        <div class="numpad-grid">
+          <button type="button" class="numpad-key" data-np="7">7</button>
+          <button type="button" class="numpad-key" data-np="8">8</button>
+          <button type="button" class="numpad-key" data-np="9">9</button>
+          <button type="button" class="numpad-key fn-key" data-np="back" aria-label="Backspace">⌫</button>
+
+          <button type="button" class="numpad-key" data-np="4">4</button>
+          <button type="button" class="numpad-key" data-np="5">5</button>
+          <button type="button" class="numpad-key" data-np="6">6</button>
+          <button type="button" class="numpad-key step-key" data-np="minus">−${stepLabel}</button>
+
+          <button type="button" class="numpad-key" data-np="1">1</button>
+          <button type="button" class="numpad-key" data-np="2">2</button>
+          <button type="button" class="numpad-key" data-np="3">3</button>
+          <button type="button" class="numpad-key step-key" data-np="plus">+${stepLabel}</button>
+
+          <button type="button" class="numpad-key fn-key" data-np="clear">C</button>
+          <button type="button" class="numpad-key" data-np="0">0</button>
+          <button type="button" class="numpad-key fn-key" data-np="${allowDecimal ? "." : "00"}">${allowDecimal ? "." : "00"}</button>
+          <button type="button" class="numpad-key done-key" data-np="done">Done</button>
+        </div>
+      </div>
+    `;
+    root.classList.remove("hidden");
+
+    const syncDisplay = () => {
+      const disp = root.querySelector("#np-display");
+      if (disp) {
+        disp.innerHTML = `${esc(buf || "0")}${unitSuffix ? ` <span style="font-size:15px;color:var(--text-muted)">${esc(unitSuffix)}</span>` : ""}`;
+      }
+      const num = Number(buf) || 0;
+      if (inputEl) inputEl.value = buf === "" ? "0" : buf;
+      if (onChange) onChange(num);
+    };
+
+    root.onclick = (e) => {
+      if (e.target === root) {
+        if (onDone) onDone(Number(buf) || 0);
+        closeNumpad();
+      }
+    };
+
+    const eqBtn = root.querySelector("#np-equip-btn");
+    if (eqBtn && equipButton) {
+      eqBtn.onclick = () => {
+        closeNumpad();
+        equipButton.onClick();
+      };
+    }
+
+    root.querySelectorAll("[data-np]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.np;
+        if (key === "done") {
+          if (onDone) onDone(Number(buf) || 0);
+          closeNumpad();
+          return;
+        }
+        if (key === "clear") {
+          buf = "";
+          fresh = false;
+        } else if (key === "back") {
+          fresh = false;
+          buf = buf.slice(0, -1);
+        } else if (key === "plus") {
+          fresh = false;
+          const next = Math.round(((Number(buf) || 0) + step) * 100) / 100;
+          buf = String(next);
+        } else if (key === "minus") {
+          fresh = false;
+          const next = Math.max(0, Math.round(((Number(buf) || 0) - step) * 100) / 100);
+          buf = String(next);
+        } else if (key === ".") {
+          if (fresh) { buf = "0."; fresh = false; }
+          else if (!buf.includes(".")) buf = (buf || "0") + ".";
+        } else {
+          if (fresh) { buf = key; fresh = false; }
+          else if (buf === "0") buf = key;
+          else if (buf.length < 7) buf += key;
+        }
+        syncDisplay();
+      };
+    });
+  }
+
+  // Fitness Level Advisor Modal (Deadlift kg, Push-Ups, Pull-Ups -> Easy / Medium / Hard)
+  function openLevelAdvisorModal(onApplyLevel) {
+    const prof = state.settings.fitnessProfile || { deadliftKg: "", pushups: "", pullups: "" };
+    function computeAndDraw(root) {
+      const dl = Number(root.querySelector("#lv-dl").value) || 0;
+      const pu = Number(root.querySelector("#lv-pu").value) || 0;
+      const pullRaw = root.querySelector("#lv-pull").value.trim();
+      const res = Defaults.suggestDifficulty({
+        deadliftKg: dl,
+        pushups: pu,
+        pullups: pullRaw === "" ? null : Number(pullRaw),
+      });
+      const colorMap = { easy: "#22c55e", medium: "#f59e0b", hard: "#f43f5e" };
+      const labelMap = { easy: "EASY (Beginner)", medium: "MEDIUM (Intermediate)", hard: "HARD (Advanced)" };
+      const box = root.querySelector("#lv-result");
+      box.innerHTML = `
+        <span class="small muted bold">Recommended Mode</span>
+        <strong style="font-size:20px;color:${colorMap[res.level]}">${labelMap[res.level]}</strong>
+        <span class="small muted">${esc(res.reason)}</span>
+      `;
+      root.dataset.recLevel = res.level;
+    }
+
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Suggest Workout Difficulty</h3>
+          <div class="small muted">Based on your Deadlift, Push-Up &amp; Pull-Up numbers</div>
+        </div>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Deadlift Max / Working Weight (kg)</label>
+          <input type="number" min="0" step="5" class="text-input" id="lv-dl" placeholder="e.g., 80 (leave blank if calisthenics only)" value="${esc(prof.deadliftKg || "")}"/>
+          <span class="small dim">Easy: &lt;70 kg • Medium: 70–119 kg • Hard: 120+ kg</span>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label">Max Push-Ups (reps)</label>
+            <input type="number" min="0" class="text-input" id="lv-pu" placeholder="e.g., 20" value="${esc(prof.pushups || "")}"/>
+            <span class="small dim">Easy: &lt;15 • Med: 15–29 • Hard: 30+</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Max Pull-Ups (reps)</label>
+            <input type="number" min="0" class="text-input" id="lv-pull" placeholder="e.g., 6" value="${esc(prof.pullups ?? "")}"/>
+            <span class="small dim">Easy: &lt;5 • Med: 5–11 • Hard: 12+</span>
+          </div>
+        </div>
+        <div class="level-result-box" id="lv-result"></div>
+      </div>
+      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button class="btn btn-secondary" data-close-modal>Close</button>
+        <button class="btn btn-primary" id="lv-apply-btn">Apply to Default Sessions</button>
+      </div>
+      `,
+      (root) => {
+        const dlIn = root.querySelector("#lv-dl");
+        const puIn = root.querySelector("#lv-pu");
+        const pullIn = root.querySelector("#lv-pull");
+        const update = () => {
+          state.settings.fitnessProfile = {
+            deadliftKg: dlIn.value.trim(),
+            pushups: puIn.value.trim(),
+            pullups: pullIn.value.trim(),
+          };
+          save();
+          computeAndDraw(root);
+        };
+        [dlIn, puIn, pullIn].forEach((i) => (i.oninput = update));
+        computeAndDraw(root);
+        root.querySelector("#lv-apply-btn").onclick = () => {
+          const level = root.dataset.recLevel || "medium";
+          closeModal();
+          if (onApplyLevel) onApplyLevel(level);
+        };
+      },
+      { isDialog: true }
+    );
+  }
+
+  function regenerateDefaultSession(sess, difficulty, silent = false) {
+    if (!sess) return;
+    const prevIds = (sess.exercises || []).map((c) => c.exerciseId);
+    const regen = Defaults.regenerateSessionExercises(sess.id, difficulty, allExercises(), prevIds);
+    sess.exercises = regen.exercises;
+    sess.difficulty = regen.difficulty;
+    sess.restBetweenExSec = regen.restBetweenExSec;
+    if (!Array.isArray(sess.warmup) || !sess.warmup.length) sess.warmup = Defaults.getWarmupForFocus(sess.focus);
+    if (!Array.isArray(sess.cooldown) || !sess.cooldown.length) sess.cooldown = Defaults.getStretchesForFocus(sess.focus);
+    save();
+    if (!silent) toast(`Regenerated "${sess.name}" (${difficulty.toUpperCase()} • ${sess.exercises.length} exercises)`);
+  }
+
+  function openPlateCalculatorModal(exIdx, setIdx = 0) {
+    const wo = ui.activeWorkout;
+    if (!wo) return;
+    const entry = wo.entries[exIdx];
+    const ex = getExerciseById(entry.exerciseId);
+    const isDB = isDumbbellLike(ex);
+    const unit = state.settings.unit;
+    const curWeightKg = Number((entry.sets[setIdx] && entry.sets[setIdx].weight) || 0);
+
+    let baseKg = isDB
+      ? Number(state.settings.dumbbellHandleKg ?? 0)
+      : ex && ex.equipment === "Smith Machine"
+      ? 0
+      : Number(state.settings.barbellWeightKg ?? 20);
+
+    let { counts } = calcPlatesPerSide(curWeightKg, baseKg);
+
+    function currentTotalKg() {
+      const perSideKg = PLATES_KG.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
+      return Math.round((baseKg + perSideKg * 2) * 100) / 100;
+    }
+
+    function draw() {
+      const totalKg = currentTotalKg();
+      const plateList = [];
+      PLATES_KG.forEach((p) => {
+        for (let i = 0; i < (counts[p] || 0); i++) plateList.push(p);
+      });
+      const leftPlates = [...plateList].reverse().map((p) => `<div class="bb-plate ${plateClass(p)}">${p}</div>`).join("");
+      const rightPlates = plateList.map((p) => `<div class="bb-plate ${plateClass(p)}">${p}</div>`).join("");
+      const perSideSum = PLATES_KG.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
+      const basePresets = isDB ? [0, 1.5, 2, 2.5] : [20, 15, 10, 0];
+
+      openModal(
+        `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">${isDB ? "Dumbbell Plate Loader" : "Barbell Plate Calculator"}</h3>
+            <div class="small muted">${esc(ex ? ex.name : "")}</div>
+          </div>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="kpi-grid-2">
+            <div class="kpi-card" style="text-align:center">
+              <div class="kpi-label">${isDB ? "Per Dumbbell (1 hand)" : "Total Barbell Weight"}</div>
+              <div class="kpi-value" style="color:var(--accent)">${Storage.formatWeight(totalKg, unit)}</div>
+            </div>
+            <div class="kpi-card" style="text-align:center">
+              <div class="kpi-label">${isDB ? "Both Hands (×2)" : "Each Side"}</div>
+              <div class="kpi-value" style="color:var(--sky)">${isDB ? Storage.formatWeight(totalKg * 2, unit) : `${perSideSum} kg`}</div>
+            </div>
+          </div>
+
+          <div class="barbell-visual">
+            <div class="bb-sleeve">
+              <div class="bb-end left"></div>
+              ${leftPlates}
+              <div class="bb-collar"></div>
+              <div class="bb-shaft" style="${isDB ? "width:28px;flex-basis:28px" : ""}"></div>
+              <div class="bb-collar"></div>
+              ${rightPlates}
+              <div class="bb-end"></div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">${isDB ? "Adjustable Handle Weight (kg)" : "Bar Weight (kg)"}</label>
+            <div class="preset-pills">
+              ${basePresets
+                .map(
+                  (bw) =>
+                    `<button type="button" class="btn ${baseKg === bw ? "btn-primary" : "btn-secondary"} btn-sm" data-bar-wt="${bw}">${
+                      bw === 0 ? "0 kg" : `${bw} kg`
+                    }</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="flex-between">
+              <label class="form-label">Plates per side (kg)</label>
+              <button type="button" class="btn btn-ghost btn-sm" id="pc-clear">Clear plates</button>
+            </div>
+            <div class="plate-grid">
+              ${PLATES_KG.map((p) => {
+                const n = counts[p] || 0;
+                return `
+                  <div class="plate-btn">
+                    <span class="plate-disc-tag ${plateClass(p)}">${p}</span>
+                    <span class="plate-count-num">${n}×</span>
+                    <div class="plate-step-btns">
+                      <button type="button" data-pl-dec="${p}" aria-label="Remove ${p}kg">−</button>
+                      <button type="button" data-pl-inc="${p}" aria-label="Add ${p}kg">+</button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="btn btn-secondary" id="pc-apply-one">Apply Set ${setIdx + 1}</button>
+          <button class="btn btn-primary" id="pc-apply-all">Apply All Sets</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelectorAll("[data-bar-wt]").forEach((b) => {
+            b.onclick = () => {
+              baseKg = Number(b.dataset.barWt);
+              if (isDB) state.settings.dumbbellHandleKg = baseKg;
+              else if (ex && ex.equipment === "Barbell") state.settings.barbellWeightKg = baseKg;
+              save();
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-pl-inc]").forEach((b) => {
+            b.onclick = () => {
+              const p = Number(b.dataset.plInc);
+              counts[p] = (counts[p] || 0) + 1;
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-pl-dec]").forEach((b) => {
+            b.onclick = () => {
+              const p = Number(b.dataset.plDec);
+              counts[p] = Math.max(0, (counts[p] || 0) - 1);
+              draw();
+            };
+          });
+          root.querySelector("#pc-clear").onclick = () => {
+            PLATES_KG.forEach((p) => (counts[p] = 0));
+            draw();
+          };
+          root.querySelector("#pc-apply-one").onclick = () => {
+            const tot = currentTotalKg();
+            if (entry.sets[setIdx]) entry.sets[setIdx].weight = tot;
+            persistActiveWorkout();
+            closeModal();
+            renderWorkoutOverlay({ focusExIdx: exIdx });
+            toast(`Set ${setIdx + 1} updated to ${Storage.formatWeight(tot, unit)}`);
+          };
+          root.querySelector("#pc-apply-all").onclick = () => {
+            const tot = currentTotalKg();
+            entry.sets.forEach((s) => {
+              if (!s.completed) s.weight = tot;
+            });
+            persistActiveWorkout();
+            closeModal();
+            renderWorkoutOverlay({ focusExIdx: exIdx });
+            toast(`Updated remaining sets to ${Storage.formatWeight(tot, unit)}`);
+          };
+        }
+      );
+    }
+    draw();
+  }
+
+  // Navigation
+  function switchTab(tab) {
+    ui.tab = tab;
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      const active = btn.dataset.tab === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-current", active ? "page" : "false");
+    });
+    const titles = {
+      plan: "Plan & Weekly Schedule",
+      training: "Training Sessions",
+      exercises: `${allExercises().length} Gym & Calisthenics Exercises`,
+      report: "Progress & Analytics",
+    };
+    document.getElementById("header-subtitle").textContent = titles[tab] || "";
+    render();
+    document.getElementById("app-main").scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function render() {
+    const main = document.getElementById("app-main");
+    updateActiveBanner();
+    if (ui.tab === "plan") {
+      document.getElementById("header-subtitle").textContent = "Plan & Weekly Schedule";
+      renderPlanView(main);
+    } else if (ui.tab === "training") {
+      document.getElementById("header-subtitle").textContent = `${state.sessions.length} Training Sessions`;
+      renderTrainingView(main);
+    } else if (ui.tab === "exercises") {
+      document.getElementById("header-subtitle").textContent = `${allExercises().length} Gym & Calisthenics Exercises`;
+      renderExercisesView(main);
+    } else if (ui.tab === "report") {
+      document.getElementById("header-subtitle").textContent = "Progress & Analytics";
+      renderReportView(main);
+    }
+    enhanceSelects(main);
+  }
+
+  function updateActiveBanner() {
+    const banner = document.getElementById("active-banner");
+    if (ui.activeWorkout && ui.workoutMinimized) {
+      banner.classList.remove("hidden");
+      document.getElementById("active-banner-title").textContent = ui.activeWorkout.sessionName;
+      const elapsed = Math.floor((Date.now() - ui.activeWorkout.startTime) / 1000);
+      document.getElementById("active-banner-timer").textContent = Storage.formatClock(elapsed);
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  // =========================================================================
+  // 1. PLAN VIEW (Create plan + Weekly schedule Sun -> Sat)
+  // =========================================================================
+  function renderPlanView(container) {
+    const plan = getActivePlan();
+    const todayIdx = new Date().getDay();
+    const weekStart = startOfWeekSun();
+    const thisWeekWorkouts = state.workoutHistory.filter((w) => new Date(w.date) >= weekStart);
+    const todaySessionIds = (plan.schedule && plan.schedule[todayIdx]) || [];
+    const todaySessions = todaySessionIds.map(getSessionById).filter(Boolean);
+    const plannedPerWeek = DAYS_SHORT.reduce((sum, _, d) => sum + ((plan.schedule && plan.schedule[d]) || []).length, 0);
+    const totalWeekMin = Math.round(thisWeekWorkouts.reduce((sum, w) => sum + (w.durationSec || 0), 0) / 60);
+
+    const scheduleRows = DAYS_SHORT.map((label, dayIdx) => {
+      const ids = (plan.schedule && plan.schedule[dayIdx]) || [];
+      const isToday = dayIdx === todayIdx;
+      const chipsHtml = ids.length
+        ? ids
+            .map((sid, idx) => {
+              const sess = getSessionById(sid);
+              if (!sess) return "";
+              return `
+                <div class="scheduled-chip" style="--chip-color:${esc(sess.color || "#a3e635")}">
+                  <div class="scheduled-chip-info">
+                    <strong>${esc(sess.name)}</strong>
+                    <span>${sess.exercises.length} exercises • ~${estimateSessionMin(sess)} min</span>
+                  </div>
+                  <div class="scheduled-chip-actions">
+                    <button class="btn btn-primary btn-sm" data-start-session="${esc(sess.id)}">Start</button>
+                    <button class="btn btn-ghost btn-sm" title="Remove from ${DAYS_FULL[dayIdx]}" data-remove-sched="${dayIdx}:${idx}">✕</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")
+        : `<div class="rest-day-note">Rest / Active recovery day</div>`;
+
+      return `
+        <div class="day-card ${isToday ? "today" : ""}">
+          <div class="day-head">
+            <div class="day-name-wrap">
+              <span class="day-pill">${label}</span>
+              <span class="bold small">${DAYS_FULL[dayIdx]}${isToday ? ' <span class="badge badge-accent">Today</span>' : ""}</span>
+            </div>
+            <button class="btn btn-secondary btn-sm" data-add-sched="${dayIdx}">+ Add</button>
+          </div>
+          <div class="day-sessions">${chipsHtml}</div>
+        </div>
+      `;
+    }).join("");
+
+    container.innerHTML = `
+      <section class="view-section">
+        <div class="hero-card">
+          <div class="hero-top">
+            <div>
+              <div class="hero-kicker">${DAYS_FULL[todayIdx]} • Active Plan</div>
+              <h2 class="hero-title">${todaySessions.length ? esc(todaySessions[0].name) : "Rest & Recovery"}</h2>
+              <p class="hero-desc">${
+                todaySessions.length
+                  ? `${todaySessions[0].exercises.length} exercises • ~${estimateSessionMin(todaySessions[0])} min planned today`
+                  : esc(plan.goal || "Recharge today or jump into any training session.")
+              }</p>
+            </div>
+            ${
+              todaySessions.length
+                ? `<button class="btn btn-primary" data-start-session="${esc(todaySessions[0].id)}">Start Now</button>`
+                : `<button class="btn btn-secondary" data-go-tab="training">Pick Session</button>`
+            }
+          </div>
+          <div class="hero-stats">
+            <div class="mini-stat">
+              <div class="mini-stat-label">This Week</div>
+              <div class="mini-stat-val">${thisWeekWorkouts.length}/${plannedPerWeek || 5}</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Week Time</div>
+              <div class="mini-stat-val">${totalWeekMin}m</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-label">Total Logged</div>
+              <div class="mini-stat-val">${state.workoutHistory.length}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-header" style="margin-bottom:10px">
+            <div>
+              <h3 class="section-title">Training Plans</h3>
+              <p class="section-sub">Switch, create, or organize your schedule</p>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btn-new-plan">+ New Plan</button>
+          </div>
+          <div class="plan-toolbar">
+            <select class="select-input" id="plan-select" style="flex:1;min-width:180px">
+              ${state.plans.map((p) => `<option value="${esc(p.id)}" ${p.id === plan.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+            </select>
+            <button class="btn btn-secondary btn-sm" id="btn-edit-plan">Edit</button>
+            ${state.plans.length > 1 ? `<button class="btn btn-danger btn-sm" id="btn-del-plan">Delete</button>` : ""}
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div>
+            <h3 class="section-title">Weekly Schedule (Sun → Sat)</h3>
+            <p class="section-sub">Tap "+ Add" on any day to assign a training session</p>
+          </div>
+        </div>
+        <div class="schedule-list">${scheduleRows}</div>
+      </section>
+    `;
+
+    container.querySelectorAll("[data-go-tab]").forEach((b) => {
+      b.onclick = () => switchTab(b.dataset.goTab);
+    });
+    container.querySelectorAll("[data-start-session]").forEach((b) => {
+      b.onclick = () => startWorkout(b.dataset.startSession);
+    });
+    container.querySelectorAll("[data-add-sched]").forEach((b) => {
+      b.onclick = () => openSchedulePicker(Number(b.dataset.addSched));
+    });
+    container.querySelectorAll("[data-remove-sched]").forEach((b) => {
+      b.onclick = () => {
+        const [d, i] = b.dataset.removeSched.split(":").map(Number);
+        plan.schedule[d].splice(i, 1);
+        save();
+        render();
+        toast(`Removed session from ${DAYS_SHORT[d]}`);
+      };
+    });
+    document.getElementById("plan-select").onchange = (e) => {
+      state.settings.activePlanId = e.target.value;
+      save();
+      render();
+    };
+    document.getElementById("btn-new-plan").onclick = () => openPlanModal(null);
+    document.getElementById("btn-edit-plan").onclick = () => openPlanModal(plan);
+    const delBtn = document.getElementById("btn-del-plan");
+    if (delBtn) {
+      delBtn.onclick = () => {
+        showConfirmModal({
+          title: "Delete Plan?",
+          message: `Remove "${plan.name}" and its weekly schedule?`,
+          confirmText: "Delete",
+          danger: true,
+          onConfirm: () => {
+            state.plans = state.plans.filter((p) => p.id !== plan.id);
+            state.settings.activePlanId = state.plans[0].id;
+            save();
+            render();
+            toast("Plan deleted");
+          },
+        });
+      };
+    }
+  }
+
+  function openPlanModal(existing) {
+    openModal(
+      `
+      <div class="modal-header">
+        <h3 class="modal-title">${existing ? "Edit Plan" : "Create Training Plan"}</h3>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Plan Name</label>
+          <input class="text-input" id="plan-name-in" placeholder="e.g., Push / Pull / Legs or Calisthenics Mastery" value="${esc(existing ? existing.name : "")}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Goal / Notes</label>
+          <input class="text-input" id="plan-goal-in" placeholder="e.g., Train 4 days a week for strength &amp; lean muscle" value="${esc(existing ? existing.goal || "" : "")}" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" id="btn-save-plan">${existing ? "Save Changes" : "Create Plan"}</button>
+      </div>
+      `,
+      (root) => {
+        root.querySelector("#btn-save-plan").onclick = () => {
+          const name = root.querySelector("#plan-name-in").value.trim();
+          const goal = root.querySelector("#plan-goal-in").value.trim();
+          if (!name) return toast("Please enter a plan name");
+          if (existing) {
+            existing.name = name;
+            existing.goal = goal;
+            toast("Plan updated");
+          } else {
+            const np = {
+              id: Storage.uid("plan"),
+              name,
+              goal,
+              schedule: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] },
+              createdAt: new Date().toISOString(),
+            };
+            state.plans.push(np);
+            state.settings.activePlanId = np.id;
+            toast(`Created "${name}"`);
+          }
+          save();
+          closeModal();
+          render();
+        };
+      }
+    );
+  }
+
+  function openSchedulePicker(dayIdx) {
+    const plan = getActivePlan();
+    const listHtml = state.sessions
+      .map(
+        (s) => `
+        <button class="history-item" style="width:100%;text-align:left;cursor:pointer;border-left:4px solid ${esc(s.color || "#a3e635")}" data-pick-sess="${esc(s.id)}">
+          <div>
+            <strong>${esc(s.name)}</strong>
+            <div class="small muted">${s.exercises.length} exercises • ~${estimateSessionMin(s)} min</div>
+          </div>
+          <span class="badge badge-accent">+ Add</span>
+        </button>`
+      )
+      .join("");
+
+    openModal(
+      `
+      <div class="modal-header">
+        <h3 class="modal-title">Add Session to ${DAYS_FULL[dayIdx]}</h3>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="history-list">${listHtml}</div>
+        <div class="divider"></div>
+        <button class="btn btn-secondary btn-block" id="btn-sched-create-sess">+ Create New Custom Session</button>
+      </div>
+      `,
+      (root) => {
+        root.querySelectorAll("[data-pick-sess]").forEach((btn) => {
+          btn.onclick = () => {
+            if (!plan.schedule) plan.schedule = {};
+            if (!Array.isArray(plan.schedule[dayIdx])) plan.schedule[dayIdx] = [];
+            plan.schedule[dayIdx].push(btn.dataset.pickSess);
+            save();
+            closeModal();
+            render();
+            toast(`Added to ${DAYS_FULL[dayIdx]}`);
+          };
+        });
+        root.querySelector("#btn-sched-create-sess").onclick = () => {
+          closeModal();
+          openSessionBuilder(null, (created) => {
+            if (!plan.schedule[dayIdx]) plan.schedule[dayIdx] = [];
+            plan.schedule[dayIdx].push(created.id);
+            save();
+            render();
+          });
+        };
+      }
+    );
+  }
+
+  // =========================================================================
+  // 2. TRAINING VIEW (5 default sessions + custom sessions + history)
+  // =========================================================================
+  function renderTrainingView(container) {
+    const defaultSessions = state.sessions.filter((s) => s.isDefault);
+    const customSessions = state.sessions.filter((s) => !s.isDefault);
+
+    const renderSessionCard = (s) => {
+      const preview = s.exercises
+        .slice(0, 4)
+        .map((cfg) => {
+          const ex = getExerciseById(cfg.exerciseId);
+          const name = ex ? ex.name : cfg.exerciseId;
+          const target =
+            typeof cfg.targetSec === "number" || (ex && ex.countType === "timer")
+              ? `${cfg.sets} × ${cfg.targetSec || 45}s`
+              : `${cfg.sets} × ${cfg.targetReps || 10}`;
+          const ssBadge = cfg.supersetGroup
+            ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${getSupersetColor(cfg.supersetGroup)};color:${getSupersetColor(cfg.supersetGroup)}">SS ${esc(cfg.supersetGroup)}</span> `
+            : "";
+          return `<div class="preview-row"><span>${ssBadge}${esc(name)}</span><span>${target}</span></div>`;
+        })
+        .join("");
+      const moreCount = Math.max(0, s.exercises.length - 4);
+      return `
+        <article class="session-card" style="--sess-color:${esc(s.color || "#a3e635")}">
+          <div class="session-card-head">
+            <div>
+              <h3 class="session-card-title">${esc(s.name)}</h3>
+              <p class="session-card-desc">${esc(s.description || "")}</p>
+            </div>
+            <span class="badge">${s.isDefault ? "Default" : "Custom"}</span>
+          </div>
+          <div class="flex-row flex-wrap">
+            <span class="badge badge-accent">${esc(s.focus || "Mixed")}</span>
+            <span class="badge">${s.exercises.length} ex</span>
+            <span class="badge">Warm-Up</span>
+            <span class="badge">Stretch</span>
+            <span class="badge">~${estimateSessionMin(s)} min</span>
+          </div>
+          ${
+            s.isDefault
+              ? `<div class="diff-bar">
+                   <div class="segmented diff-seg">
+                     ${["easy", "medium", "hard"]
+                       .map(
+                         (d) =>
+                           `<button type="button" data-diff="${d}" data-diff-sess="${esc(s.id)}" class="${(s.difficulty || "medium") === d ? "active" : ""}">${
+                             d === "easy" ? "Easy" : d === "medium" ? "Medium" : "Hard"
+                           }</button>`
+                       )
+                       .join("")}
+                   </div>
+                   <button type="button" class="btn btn-secondary btn-sm" data-regen-sess="${esc(s.id)}" title="Regenerate exercises matching difficulty">↻ Regenerate</button>
+                 </div>`
+              : ""
+          }
+          <div class="session-ex-preview">
+            ${preview || '<span class="small dim">No exercises yet. Tap Edit to add exercises.</span>'}
+            ${moreCount ? `<div class="small dim mt-4">+ ${moreCount} more exercise${moreCount > 1 ? "s" : ""}</div>` : ""}
+          </div>
+          <div class="session-card-actions">
+            <button class="btn btn-primary" style="flex:1" data-start-session="${esc(s.id)}">Start Workout</button>
+            <button class="btn btn-secondary btn-sm" data-edit-session="${esc(s.id)}">Edit</button>
+            <button class="btn btn-ghost btn-sm" title="Duplicate" data-dup-session="${esc(s.id)}">⧉</button>
+            ${!s.isDefault ? `<button class="btn btn-danger btn-sm" title="Delete" data-del-session="${esc(s.id)}">✕</button>` : ""}
+          </div>
+        </article>
+      `;
+    };
+
+    const recentHtml = state.workoutHistory
+      .slice()
+      .sort((a, b) => new Date(b.date) - new Date(a.date))
+      .slice(0, 6)
+      .map((w) => {
+        const dt = new Date(w.date);
+        const dateStr = dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+        return `
+          <div class="history-item">
+            <div>
+              <strong>${esc(w.sessionName)}</strong> ${w.isDemo ? '<span class="badge">Demo</span>' : ""}
+              <div class="small muted">${dateStr} • ${Storage.formatDuration(w.durationSec)} • ${w.totalSets || 0} sets</div>
+            </div>
+            <div class="flex-row">
+              <span class="badge badge-accent">${Storage.formatWeight(w.totalVolume || 0, state.settings.unit, 0)}</span>
+              <button class="btn btn-ghost btn-sm" title="Delete log" data-del-wo="${esc(w.id)}">✕</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    container.innerHTML = `
+      <section class="view-section">
+        <div class="section-header flex-wrap" style="gap:8px">
+          <div>
+            <h2 class="section-title">Default Sessions</h2>
+            <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
+          </div>
+          <div class="flex-row" style="gap:6px">
+            <button class="btn btn-secondary btn-sm" id="btn-level-guide">◎ Level Guide</button>
+            <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
+          </div>
+        </div>
+        <div class="sessions-grid">${defaultSessions.map(renderSessionCard).join("")}</div>
+
+        <div class="section-header" style="margin-top:8px">
+          <div>
+            <h2 class="section-title">Custom Sessions (${customSessions.length})</h2>
+            <p class="section-sub">Build workouts tailored to your goals &amp; equipment</p>
+          </div>
+        </div>
+        ${
+          customSessions.length
+            ? `<div class="sessions-grid">${customSessions.map(renderSessionCard).join("")}</div>`
+            : `<div class="empty-state">
+                <span>No custom sessions yet. Combine any of the ${allExercises().length} exercises into your own routine.</span>
+                <button class="btn btn-secondary btn-sm" id="btn-new-session-empty">+ Create Custom Session</button>
+              </div>`
+        }
+
+        <div class="card" style="margin-top:6px">
+          <div class="section-header" style="margin-bottom:10px">
+            <h3 class="section-title">Recent Workouts</h3>
+            <button class="btn btn-ghost btn-sm" data-go-report>View Report →</button>
+          </div>
+          <div class="history-list">
+            ${recentHtml || '<div class="small muted">Your completed training sessions will appear here.</div>'}
+          </div>
+        </div>
+      </section>
+    `;
+
+    const openNew = () => openSessionBuilder(null);
+    document.getElementById("btn-new-session").onclick = openNew;
+    const guideBtn = document.getElementById("btn-level-guide");
+    if (guideBtn) {
+      guideBtn.onclick = () =>
+        openLevelAdvisorModal((level) => {
+          state.sessions.filter((s) => s.isDefault).forEach((s) => regenerateDefaultSession(s, level, true));
+          render();
+          toast(`All default sessions updated to ${level.toUpperCase()}`);
+        });
+    }
+    container.querySelectorAll("[data-diff-sess]").forEach((b) => {
+      b.onclick = () => {
+        const s = getSessionById(b.dataset.diffSess);
+        if (!s) return;
+        regenerateDefaultSession(s, b.dataset.diff);
+        render();
+      };
+    });
+    container.querySelectorAll("[data-regen-sess]").forEach((b) => {
+      b.onclick = () => {
+        const s = getSessionById(b.dataset.regenSess);
+        if (!s) return;
+        regenerateDefaultSession(s, s.difficulty || "medium");
+        render();
+      };
+    });
+    const emptyBtn = document.getElementById("btn-new-session-empty");
+    if (emptyBtn) emptyBtn.onclick = openNew;
+    container.querySelector("[data-go-report]").onclick = () => switchTab("report");
+    container.querySelectorAll("[data-start-session]").forEach((b) => (b.onclick = () => startWorkout(b.dataset.startSession)));
+    container.querySelectorAll("[data-edit-session]").forEach((b) => (b.onclick = () => openSessionBuilder(getSessionById(b.dataset.editSession))));
+    container.querySelectorAll("[data-dup-session]").forEach((b) => {
+      b.onclick = () => {
+        const src = getSessionById(b.dataset.dupSession);
+        if (!src) return;
+        const copy = JSON.parse(JSON.stringify(src));
+        copy.id = Storage.uid("sess");
+        copy.name = `${src.name} Copy`;
+        copy.isDefault = false;
+        state.sessions.push(copy);
+        save();
+        render();
+        toast(`Duplicated "${src.name}"`);
+      };
+    });
+    container.querySelectorAll("[data-del-session]").forEach((b) => {
+      b.onclick = () => {
+        const s = getSessionById(b.dataset.delSession);
+        if (!s) return;
+        showConfirmModal({
+          title: "Delete Custom Session?",
+          message: `"${s.name}" will also be removed from your weekly plans.`,
+          confirmText: "Delete",
+          danger: true,
+          onConfirm: () => {
+            state.sessions = state.sessions.filter((x) => x.id !== s.id);
+            state.plans.forEach((p) => {
+              Object.keys(p.schedule || {}).forEach((k) => {
+                p.schedule[k] = p.schedule[k].filter((sid) => sid !== s.id);
+              });
+            });
+            save();
+            render();
+            toast("Session deleted");
+          },
+        });
+      };
+    });
+    container.querySelectorAll("[data-del-wo]").forEach((b) => {
+      b.onclick = () => {
+        showConfirmModal({
+          title: "Delete Workout Log?",
+          message: "This removes the workout from your history and reports.",
+          confirmText: "Delete",
+          danger: true,
+          onConfirm: () => {
+            state.workoutHistory = state.workoutHistory.filter((w) => w.id !== b.dataset.delWo);
+            save();
+            render();
+            toast("Workout log removed");
+          },
+        });
+      };
+    });
+  }
+
+  function openSupersetModal(exercises, onApply) {
+    const selected = new Set();
+    function draw() {
+      const existingGroups = [...new Set(exercises.map((e) => e.supersetGroup).filter(Boolean))];
+      const rows = exercises
+        .map((cfg, idx) => {
+          const ex = getExerciseById(cfg.exerciseId);
+          const checked = selected.has(idx);
+          const ssCol = cfg.supersetGroup ? getSupersetColor(cfg.supersetGroup) : "";
+          return `
+            <label class="ss-pick-row ${checked ? "selected" : ""}">
+              <input type="checkbox" data-ss-idx="${idx}" ${checked ? "checked" : ""}/>
+              <div class="thumb-mini">
+                ${ex ? Illu.renderThumb(ex) : ""}
+              </div>
+              <div style="min-width:0;flex:1">
+                <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
+                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)}` : ""}</div>
+              </div>
+              ${
+                cfg.supersetGroup
+                  ? `<span class="badge badge-ss" style="border-color:${ssCol};color:${ssCol}">SS ${esc(cfg.supersetGroup)}</span>`
+                  : ""
+              }
+            </label>
+          `;
+        })
+        .join("");
+
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">Create Superset</h3>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="small muted" style="margin:0">Select 2 or more exercises from this session to perform back-to-back as a superset.</p>
+          <div class="history-list">${rows || '<div class="empty-state">Add exercises to the session first.</div>'}</div>
+          ${
+            existingGroups.length
+              ? `<div class="card-flat">
+                   <div class="form-label" style="margin-bottom:6px">Existing Supersets</div>
+                   <div class="flex-row flex-wrap">
+                     ${existingGroups
+                       .map(
+                         (g) =>
+                           `<button type="button" class="btn btn-danger btn-sm" data-ungroup="${esc(g)}">Ungroup SS ${esc(g)}</button>`
+                       )
+                       .join("")}
+                   </div>
+                 </div>`
+              : ""
+          }
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button class="btn btn-primary" id="ss-create-btn">Group Superset (${selected.size})</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelectorAll("[data-ss-idx]").forEach((cb) => {
+            cb.onchange = () => {
+              const i = Number(cb.dataset.ssIdx);
+              if (cb.checked) selected.add(i);
+              else selected.delete(i);
+              cb.closest(".ss-pick-row").classList.toggle("selected", cb.checked);
+              root.querySelector("#ss-create-btn").textContent = `Group Superset (${selected.size})`;
+            };
+          });
+          root.querySelectorAll("[data-ungroup]").forEach((btn) => {
+            btn.onclick = () => {
+              const g = btn.dataset.ungroup;
+              exercises.forEach((e) => {
+                if (e.supersetGroup === g) delete e.supersetGroup;
+              });
+              toast(`Ungrouped Superset ${g}`);
+              onApply();
+              closeModal();
+            };
+          });
+          root.querySelector("#ss-create-btn").onclick = () => {
+            if (selected.size < 2) return toast("Select at least 2 exercises for a superset");
+            const label = nextSupersetLabel(exercises);
+            const indices = [...selected].sort((a, b) => a - b);
+            indices.forEach((idx) => {
+              exercises[idx].supersetGroup = label;
+            });
+            // Keep selected superset exercises contiguous right at the earliest index
+            const firstPos = indices[0];
+            const picked = indices.map((idx) => exercises[idx]);
+            const remaining = exercises.filter((_, idx) => !selected.has(idx));
+            exercises.length = 0;
+            remaining.slice(0, firstPos).forEach((x) => exercises.push(x));
+            picked.forEach((x) => exercises.push(x));
+            remaining.slice(firstPos).forEach((x) => exercises.push(x));
+            toast(`Created Superset ${label} (${picked.length} exercises)`);
+            closeModal();
+            onApply();
+          };
+        }
+      );
+    }
+    draw();
+  }
+
+  function openSessionBuilder(existing, onCreated) {
+    const draft = existing
+      ? JSON.parse(JSON.stringify(existing))
+      : {
+          id: Storage.uid("sess"),
+          name: "",
+          description: "",
+          focus: "Full Body",
+          color: SESSION_COLORS[Math.floor(Math.random() * SESSION_COLORS.length)],
+          restBetweenExSec: 90,
+          isDefault: false,
+          warmup: Defaults.getWarmupForFocus("Full Body"),
+          cooldown: Defaults.getStretchesForFocus("Full Body"),
+          exercises: [],
+        };
+    if (draft.restBetweenExSec == null) draft.restBetweenExSec = 90;
+    if (!Array.isArray(draft.warmup) || !draft.warmup.length) draft.warmup = Defaults.getWarmupForFocus(draft.focus);
+    if (!Array.isArray(draft.cooldown) || !draft.cooldown.length) draft.cooldown = Defaults.getStretchesForFocus(draft.focus);
+
+    let builderTab = "setup"; // "setup" | "picker" (single scroll surface!)
+    let pickerSearch = "";
+
+    function draw() {
+      const exRows = draft.exercises
+        .map((cfg, idx) => {
+          const ex = getExerciseById(cfg.exerciseId);
+          const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
+          const unit = state.settings.unit;
+          const ssCol = cfg.supersetGroup ? getSupersetColor(cfg.supersetGroup) : "";
+          return `
+            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+              <div class="builder-ex-top">
+                <button type="button" class="guide-avatar-btn" data-sb-guide="${esc(cfg.exerciseId)}" title="View exercise guide">
+                  ${ex ? Illu.renderThumb(ex) : ""}
+                  <span class="guide-avatar-badge">?</span>
+                </button>
+                <div style="min-width:0;flex:1">
+                  <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
+                  <div class="small dim">
+                    ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">SS ${esc(cfg.supersetGroup)}</span> ` : ""}
+                    ${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ${isTimer ? "Timer" : "Reps"}` : ""}
+                  </div>
+                </div>
+                <div class="flex-row" style="gap:3px">
+                  <button class="btn btn-ghost btn-sm" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
+                  <button class="btn btn-ghost btn-sm" data-move-dn="${idx}" ${idx === draft.exercises.length - 1 ? "disabled" : ""}>↓</button>
+                  <button class="btn btn-danger btn-sm" data-rm-ex="${idx}">✕</button>
+                </div>
+              </div>
+              <div class="builder-ex-controls">
+                <label>Sets<input type="number" min="1" max="20" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
+                ${
+                  isTimer
+                    ? `<label>Sec<input type="number" min="5" max="600" value="${cfg.targetSec || 45}" data-cfg="${idx}:targetSec"/></label>`
+                    : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
+                }
+                <label>Wt (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
+                <label>Rest (s)<input type="number" min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      const pickerResultsHtml = () => {
+        const q = pickerSearch.trim().toLowerCase();
+        const hits = allExercises()
+          .filter((e) => !q || e.name.toLowerCase().includes(q) || e.focusArea.toLowerCase().includes(q) || e.equipment.toLowerCase().includes(q))
+          .slice(0, 40);
+        return hits.length
+          ? hits
+              .map(
+                (e) => `
+                <button class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-add-ex="${esc(e.id)}">
+                  <div class="thumb-mini">${Illu.renderThumb(e)}</div>
+                  <div style="min-width:0;flex:1">
+                    <strong>${esc(e.name)}</strong>
+                    <div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)} • ${e.countType === "timer" ? "Timer" : "Reps"}</div>
+                  </div>
+                  <span class="badge badge-accent">+ Add</span>
+                </button>`
+              )
+              .join("")
+          : '<div class="small muted">No matching exercises</div>';
+      };
+
+      const setupBody = `
+        <div class="form-group">
+          <label class="form-label">Session Name</label>
+          <input class="text-input" id="sb-name" placeholder="e.g., Push Day A, Calisthenics Core" value="${esc(draft.name)}"/>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label">Focus Area</label>
+            <select class="select-input" id="sb-focus">
+              ${FOCUS_AREAS.map((f) => `<option ${f === draft.focus ? "selected" : ""}>${f}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Rest Between Ex (s)</label>
+            <input type="number" min="0" step="15" max="600" class="text-input" id="sb-rest-between" value="${draft.restBetweenExSec ?? 90}"/>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Accent Color</label>
+          <div class="color-swatches">
+            ${SESSION_COLORS.map((c) => `<button type="button" class="swatch ${c === draft.color ? "active" : ""}" style="background:${c}" data-color="${c}"></button>`).join("")}
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description (optional)</label>
+          <input class="text-input" id="sb-desc" placeholder="Short overview" value="${esc(draft.description || "")}"/>
+        </div>
+        <div class="flex-between flex-wrap" style="gap:8px;margin-top:2px">
+          <span class="form-label">Selected Exercises (${draft.exercises.length})</span>
+          <div class="flex-row" style="gap:6px">
+            ${draft.exercises.length >= 2 ? `<button class="btn btn-secondary btn-sm" id="sb-superset-btn">⇄ Superset</button>` : ""}
+            <button class="btn btn-primary btn-sm" id="sb-go-picker">+ Add</button>
+          </div>
+        </div>
+        <div class="history-list">${exRows || '<div class="empty-state"><span>No exercises added yet.</span><button type="button" class="btn btn-secondary btn-sm" id="sb-empty-add">Browse 500+ Exercises</button></div>'}</div>
+      `;
+
+      const pickerBody = `
+        <input class="text-input" id="sb-picker-search" placeholder="Search 500+ exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
+        <div class="history-list" id="sb-picker-list">${pickerResultsHtml()}</div>
+      `;
+
+      const renderBuilderPhaseList = (phaseKey, label, catalog) => {
+        const list = draft[phaseKey] || [];
+        const rows = list
+          .map((raw, i) => {
+            const d = Defaults.enrichDrill(raw, phaseKey);
+            const fake = { name: d.name, focusArea: d.focusArea, equipment: d.equipment, pattern: d.pattern };
+            return `
+              <div class="phase-drill-row">
+                <button type="button" class="guide-avatar-btn" data-sb-drill-guide="${phaseKey}:${i}" title="View guide">
+                  ${Illu.renderThumb(fake)}
+                  <span class="guide-avatar-badge">?</span>
+                </button>
+                <div class="phase-drill-info">
+                  <strong class="small">${esc(d.name)}</strong>
+                  <div class="small dim">${esc(d.tip || "")}</div>
+                </div>
+                <input type="number" min="5" max="600" step="5" class="phase-edit-sec" value="${d.durationSec || 40}" data-sb-drill-sec="${phaseKey}:${i}" aria-label="Seconds"/>
+                <button type="button" class="btn btn-danger btn-sm" data-sb-drill-rm="${phaseKey}:${i}">✕</button>
+              </div>`;
+          })
+          .join("");
+
+        return `
+          <div class="card-flat" style="display:flex;flex-direction:column;gap:8px">
+            <div class="flex-between">
+              <span class="phase-kicker" style="color:${phaseKey === "warmup" ? "#f59e0b" : "#22d3ee"}">${label} (${list.length})</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-sb-drill-reset="${phaseKey}">Reset Default</button>
+            </div>
+            <div class="history-list">${rows || `<div class="small muted">No ${label.toLowerCase()} drills added yet.</div>`}</div>
+            <div class="flex-row" style="gap:6px">
+              <select class="select-input" data-sb-drill-pick="${phaseKey}" style="flex:1">
+                <option value="">Choose from library...</option>
+                ${catalog.map((d, ci) => `<option value="${ci}">${esc(d.name)} (${d.durationSec}s)</option>`).join("")}
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" data-sb-drill-add="${phaseKey}">+ Add</button>
+            </div>
+            <div class="flex-row" style="gap:6px">
+              <input type="text" class="text-input" data-sb-custom-name="${phaseKey}" placeholder="Or add custom drill name..." style="flex:1"/>
+              <input type="number" min="5" max="600" step="5" class="text-input" data-sb-custom-sec="${phaseKey}" value="40" style="width:66px;text-align:center"/>
+              <button type="button" class="btn btn-primary btn-sm" data-sb-custom-add="${phaseKey}">Add</button>
+            </div>
+          </div>`;
+      };
+
+      const mobilityBody = `
+        <p class="small muted" style="margin:0">Customize the Warm-Up &amp; Stretching drills for this session. Tap any thumbnail for the full guide.</p>
+        ${renderBuilderPhaseList("warmup", "Warm-Up", Defaults.ALL_WARMUPS)}
+        ${renderBuilderPhaseList("cooldown", "Stretching", Defaults.ALL_STRETCHES)}
+      `;
+
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">${existing ? "Edit Session" : "Create Custom Session"}</h3>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-tabs">
+          <button type="button" class="modal-tab-btn ${builderTab === "setup" ? "active" : ""}" data-sb-tab="setup">Session (${draft.exercises.length})</button>
+          <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
+          <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Warm-Up</button>
+        </div>
+        <div class="modal-body">
+          ${builderTab === "setup" ? setupBody : builderTab === "picker" ? pickerBody : mobilityBody}
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button class="btn btn-primary" id="sb-save">${existing ? "Save Session" : "Create Session"}</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelectorAll("[data-sb-tab]").forEach((t) => {
+            t.onclick = () => {
+              builderTab = t.dataset.sbTab;
+              draw();
+            };
+          });
+
+          // Warm-Up & Stretch tab bindings
+          root.querySelectorAll("[data-sb-drill-guide]").forEach((b) => {
+            b.onclick = () => {
+              const [pk, idx] = b.dataset.sbDrillGuide.split(":");
+              const d = draft[pk] && draft[pk][Number(idx)];
+              if (d) openDrillGuideModal(d, pk, () => draw());
+            };
+          });
+          root.querySelectorAll("[data-sb-drill-sec]").forEach((inp) => {
+            inp.onchange = () => {
+              const [pk, idx] = inp.dataset.sbDrillSec.split(":");
+              if (draft[pk] && draft[pk][Number(idx)]) {
+                draft[pk][Number(idx)].durationSec = Math.max(5, Math.min(600, Number(inp.value) || 40));
+              }
+            };
+          });
+          root.querySelectorAll("[data-sb-drill-rm]").forEach((b) => {
+            b.onclick = () => {
+              const [pk, idx] = b.dataset.sbDrillRm.split(":");
+              draft[pk].splice(Number(idx), 1);
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-sb-drill-reset]").forEach((b) => {
+            b.onclick = () => {
+              const pk = b.dataset.sbDrillReset;
+              draft[pk] = pk === "warmup" ? Defaults.getWarmupForFocus(draft.focus) : Defaults.getStretchesForFocus(draft.focus);
+              toast(`Reset ${pk === "warmup" ? "Warm-Up" : "Stretching"} to ${draft.focus} defaults`);
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-sb-drill-add]").forEach((b) => {
+            b.onclick = () => {
+              const pk = b.dataset.sbDrillAdd;
+              const sel = root.querySelector(`[data-sb-drill-pick="${pk}"]`);
+              const cat = pk === "warmup" ? Defaults.ALL_WARMUPS : Defaults.ALL_STRETCHES;
+              if (!sel || sel.value === "") return toast("Choose a drill from the dropdown");
+              const item = JSON.parse(JSON.stringify(cat[Number(sel.value)]));
+              if (!Array.isArray(draft[pk])) draft[pk] = [];
+              draft[pk].push(item);
+              toast(`Added ${item.name}`);
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-sb-custom-add]").forEach((b) => {
+            b.onclick = () => {
+              const pk = b.dataset.sbCustomAdd;
+              const nameEl = root.querySelector(`[data-sb-custom-name="${pk}"]`);
+              const secEl = root.querySelector(`[data-sb-custom-sec="${pk}"]`);
+              const name = nameEl ? nameEl.value.trim() : "";
+              if (!name) return toast("Enter a custom drill name");
+              const sec = Math.max(5, Math.min(600, Number(secEl && secEl.value) || 40));
+              if (!Array.isArray(draft[pk])) draft[pk] = [];
+              draft[pk].push(Defaults.enrichDrill({ name, durationSec: sec, tip: "Custom mobility drill" }, pk));
+              toast(`Added "${name}"`);
+              draw();
+            };
+          });
+
+          const nameIn = root.querySelector("#sb-name");
+          if (nameIn) nameIn.oninput = () => (draft.name = nameIn.value);
+          const descIn = root.querySelector("#sb-desc");
+          if (descIn) descIn.oninput = () => (draft.description = descIn.value);
+          const focusIn = root.querySelector("#sb-focus");
+          if (focusIn) focusIn.onchange = () => (draft.focus = focusIn.value);
+          const restBetweenIn = root.querySelector("#sb-rest-between");
+          if (restBetweenIn) restBetweenIn.oninput = () => (draft.restBetweenExSec = Math.max(0, Number(restBetweenIn.value) || 0));
+
+          const goPicker = root.querySelector("#sb-go-picker");
+          if (goPicker) goPicker.onclick = () => { builderTab = "picker"; draw(); };
+          const emptyAdd = root.querySelector("#sb-empty-add");
+          if (emptyAdd) emptyAdd.onclick = () => { builderTab = "picker"; draw(); };
+
+          root.querySelectorAll("[data-color]").forEach((sw) => {
+            sw.onclick = () => {
+              draft.color = sw.dataset.color;
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-sb-guide]").forEach((b) => {
+            b.onclick = () => openExerciseDetail(b.dataset.sbGuide, "guide", () => draw());
+          });
+          const ssBtn = root.querySelector("#sb-superset-btn");
+          if (ssBtn) {
+            ssBtn.onclick = () => openSupersetModal(draft.exercises, () => draw());
+          }
+          const ps = root.querySelector("#sb-picker-search");
+          if (ps) {
+            ps.focus();
+            ps.setSelectionRange(ps.value.length, ps.value.length);
+            ps.oninput = () => {
+              pickerSearch = ps.value;
+              const list = root.querySelector("#sb-picker-list");
+              list.innerHTML = pickerResultsHtml();
+              bindAddButtons(root);
+            };
+          }
+          function bindAddButtons(r) {
+            r.querySelectorAll("[data-add-ex]").forEach((b) => {
+              b.onclick = () => {
+                const ex = getExerciseById(b.dataset.addEx);
+                if (!ex) return;
+                const entry = {
+                  exerciseId: ex.id,
+                  sets: 3,
+                  targetWeight: 0,
+                  restSec: 60,
+                };
+                if (ex.countType === "timer") entry.targetSec = 45;
+                else entry.targetReps = 10;
+                draft.exercises.push(entry);
+                toast(`Added ${ex.name}`);
+                const tabBtn = root.querySelector('[data-sb-tab="setup"]');
+                if (tabBtn) tabBtn.textContent = `Session (${draft.exercises.length})`;
+              };
+            });
+          }
+          bindAddButtons(root);
+          root.querySelectorAll("[data-rm-ex]").forEach((b) => {
+            b.onclick = () => {
+              draft.exercises.splice(Number(b.dataset.rmEx), 1);
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-move-up]").forEach((b) => {
+            b.onclick = () => {
+              const i = Number(b.dataset.moveUp);
+              if (i <= 0) return;
+              [draft.exercises[i - 1], draft.exercises[i]] = [draft.exercises[i], draft.exercises[i - 1]];
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-move-dn]").forEach((b) => {
+            b.onclick = () => {
+              const i = Number(b.dataset.moveDn);
+              if (i >= draft.exercises.length - 1) return;
+              [draft.exercises[i + 1], draft.exercises[i]] = [draft.exercises[i], draft.exercises[i + 1]];
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-cfg]").forEach((inp) => {
+            inp.oninput = () => {
+              const [i, field] = inp.dataset.cfg.split(":");
+              const val = Number(inp.value) || 0;
+              draft.exercises[Number(i)][field] =
+                field === "targetWeight" ? Storage.toKg(val, state.settings.unit) : val;
+            };
+          });
+          root.querySelector("#sb-save").onclick = () => {
+            if (!draft.name.trim()) {
+              builderTab = "setup";
+              draw();
+              return toast("Please enter a session name");
+            }
+            if (!draft.exercises.length) {
+              builderTab = "picker";
+              draw();
+              return toast("Add at least one exercise");
+            }
+            if (existing) {
+              Object.assign(existing, draft);
+              toast(`Updated "${draft.name}"`);
+            } else {
+              state.sessions.push(draft);
+              toast(`Created "${draft.name}"`);
+            }
+            save();
+            closeModal();
+            if (onCreated && !existing) onCreated(draft);
+            else render();
+          };
+        }
+      );
+    }
+    draw();
+  }
+
+  // =========================================================================
+  // 3. EXERCISES VIEW (500 gym & calisthenics + custom exercise creation)
+  // =========================================================================
+  function getFilteredExercises() {
+    const q = ui.exSearch.trim().toLowerCase();
+    return allExercises().filter((e) => {
+      if (ui.exCategory === "custom" && !e.isCustom) return false;
+      if (ui.exCategory === "gym" && e.category !== "gym") return false;
+      if (ui.exCategory === "calisthenics" && e.category !== "calisthenics") return false;
+      if (ui.exArea !== "All" && e.focusArea !== ui.exArea) return false;
+      if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
+      if (q) {
+        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderExercisesView(container) {
+    const filtered = getFilteredExercises();
+    const visible = filtered.slice(0, ui.exLimit);
+
+    container.innerHTML = `
+      <section class="view-section">
+        <div class="search-row">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="search" class="text-input search-input" id="ex-search-in" placeholder="Search name, muscle, equipment..." value="${esc(ui.exSearch)}"/>
+          </div>
+          <button class="btn btn-primary" id="btn-add-custom-ex">+ Custom</button>
+        </div>
+
+        <div class="flex-between flex-wrap" style="gap:8px">
+          <div class="segmented">
+            ${["all", "gym", "calisthenics", "custom"]
+              .map(
+                (c) =>
+                  `<button data-ex-cat="${c}" class="${ui.exCategory === c ? "active" : ""}">${
+                    c === "all" ? "All" : c === "gym" ? "Gym" : c === "calisthenics" ? "Calisthenics" : "Custom"
+                  }</button>`
+              )
+              .join("")}
+          </div>
+          <div class="segmented">
+            ${["all", "reps", "timer"]
+              .map(
+                (t) =>
+                  `<button data-ex-ct="${t}" class="${ui.exCountType === t ? "active" : ""}">${
+                    t === "all" ? "Any" : t === "reps" ? "Reps" : "Timer"
+                  }</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="chip-row" id="ex-area-chips">
+          ${["All", ...FOCUS_AREAS]
+            .map((a) => `<button class="filter-chip ${ui.exArea === a ? "active" : ""}" data-ex-area="${a}">${a}</button>`)
+            .join("")}
+        </div>
+
+        <div class="flex-between">
+          <span class="small muted">Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises</span>
+          ${ui.exSearch || ui.exArea !== "All" || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
+        </div>
+
+        <div class="ex-list" id="ex-list-grid">
+          ${renderExerciseCardsHtml(visible)}
+        </div>
+
+        ${
+          filtered.length > visible.length
+            ? `<button class="btn btn-secondary btn-block" id="btn-load-more">Load More (${filtered.length - visible.length} remaining)</button>`
+            : ""
+        }
+      </section>
+    `;
+
+    bindExerciseViewHandlers(container);
+  }
+
+  function renderExerciseCardsHtml(list) {
+    if (!list.length) {
+      return `<div class="empty-state" style="grid-column:1/-1"><span>No exercises match your filters.</span><button class="btn btn-primary btn-sm" id="btn-empty-custom">+ Add Custom Exercise</button></div>`;
+    }
+    return list
+      .map((ex) => {
+        const recs = getExerciseRecords(ex.id).length;
+        return `
+          <button class="ex-card" data-open-ex="${esc(ex.id)}">
+            ${Illu.renderThumb(ex)}
+            <div class="ex-card-body">
+              <h3 class="ex-card-name">${esc(ex.name)}</h3>
+              <div class="ex-card-meta">
+                <span class="badge badge-accent">${esc(ex.focusArea)}</span>
+                <span class="badge">${esc(ex.equipment)}</span>
+                <span class="badge ${ex.countType === "timer" ? "badge-sky" : ""}">${ex.countType === "timer" ? "Timer" : "Reps"}</span>
+                ${ex.isCustom ? '<span class="badge badge-custom">Custom</span>' : ""}
+                ${recs ? `<span class="badge badge-orange">${recs} log${recs > 1 ? "s" : ""}</span>` : ""}
+              </div>
+            </div>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  function bindExerciseViewHandlers(container) {
+    const searchIn = document.getElementById("ex-search-in");
+    if (searchIn) {
+      searchIn.oninput = () => {
+        ui.exSearch = searchIn.value;
+        ui.exLimit = 40;
+        const filtered = getFilteredExercises();
+        const visible = filtered.slice(0, ui.exLimit);
+        const grid = document.getElementById("ex-list-grid");
+        grid.innerHTML = renderExerciseCardsHtml(visible);
+        grid.querySelectorAll("[data-open-ex]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.openEx)));
+        const emptyAdd = document.getElementById("btn-empty-custom");
+        if (emptyAdd) emptyAdd.onclick = () => openCustomExerciseModal();
+        const countEl = container.querySelector(".flex-between .muted");
+        if (countEl) countEl.innerHTML = `Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises`;
+        const lm = document.getElementById("btn-load-more");
+        if (lm) {
+          if (filtered.length > visible.length) {
+            lm.classList.remove("hidden");
+            lm.textContent = `Load More (${filtered.length - visible.length} remaining)`;
+          } else {
+            lm.classList.add("hidden");
+          }
+        }
+      };
+    }
+
+    document.getElementById("btn-add-custom-ex").onclick = () => openCustomExerciseModal();
+    const emptyAdd = document.getElementById("btn-empty-custom");
+    if (emptyAdd) emptyAdd.onclick = () => openCustomExerciseModal();
+
+    container.querySelectorAll("[data-ex-cat]").forEach((b) => {
+      b.onclick = () => {
+        ui.exCategory = b.dataset.exCat;
+        ui.exLimit = 40;
+        render();
+      };
+    });
+    container.querySelectorAll("[data-ex-ct]").forEach((b) => {
+      b.onclick = () => {
+        ui.exCountType = b.dataset.exCt;
+        ui.exLimit = 40;
+        render();
+      };
+    });
+    container.querySelectorAll("[data-ex-area]").forEach((b) => {
+      b.onclick = () => {
+        ui.exArea = b.dataset.exArea;
+        ui.exLimit = 40;
+        render();
+      };
+    });
+    const clearBtn = document.getElementById("btn-clear-filters");
+    if (clearBtn) {
+      clearBtn.onclick = () => {
+        ui.exSearch = "";
+        ui.exCategory = "all";
+        ui.exArea = "All";
+        ui.exCountType = "all";
+        ui.exLimit = 40;
+        render();
+      };
+    }
+    const lmBtn = document.getElementById("btn-load-more");
+    if (lmBtn) {
+      lmBtn.onclick = () => {
+        ui.exLimit += 40;
+        render();
+      };
+    }
+    container.querySelectorAll("[data-open-ex]").forEach((b) => {
+      b.onclick = () => openExerciseDetail(b.dataset.openEx);
+    });
+  }
+
+  // Exercise Detail Modal (Guidance Images, Setup, Execution, Tips, Notes + Records History)
+  function openExerciseDetail(exerciseId, initialTab = "guide", onClose = null) {
+    const ex = getExerciseById(exerciseId);
+    if (!ex) return;
+    ui.exDetailTab = initialTab;
+
+    function draw() {
+      const records = getExerciseRecords(ex.id);
+      const userNote = state.exerciseNotes[ex.id] ?? ex.notes ?? "";
+      const unit = state.settings.unit;
+
+      const bestWeight = records.length ? Math.max(...records.map((r) => r.maxWeight)) : 0;
+      const bestReps = records.length ? Math.max(...records.map((r) => r.maxReps)) : 0;
+      const bestSec = records.length ? Math.max(...records.map((r) => r.maxSec)) : 0;
+      const bestVol = records.length ? Math.max(...records.map((r) => r.volume)) : 0;
+
+      const guideHtml = `
+        ${Illu.renderDualGuide(ex)}
+        <div class="flex-row flex-wrap">
+          <span class="badge badge-accent">${esc(ex.focusArea)}</span>
+          <span class="badge">${esc(ex.equipment)}</span>
+          <span class="badge ${ex.countType === "timer" ? "badge-sky" : ""}">Count by ${ex.countType === "timer" ? "Timer" : "Reps"}</span>
+          <span class="badge">${ex.category === "calisthenics" ? "Calisthenics" : "Gym"}</span>
+          ${ex.difficulty ? `<span class="badge">${esc(ex.difficulty)}</span>` : ""}
+          ${ex.isCustom ? '<span class="badge badge-custom">Custom</span>' : ""}
+        </div>
+        ${
+          ex.secondaryMuscles && ex.secondaryMuscles.length
+            ? `<div class="small muted">Secondary muscles: <strong style="color:var(--text)">${ex.secondaryMuscles.map(esc).join(", ")}</strong></div>`
+            : ""
+        }
+        <div class="card-flat">
+          <div class="form-label" style="color:var(--accent);margin-bottom:5px">Preparation</div>
+          <p style="margin:0;font-size:13.5px;line-height:1.48">${esc(ex.preparation || "Set up with stable posture, neutral spine, and braced core.")}</p>
+        </div>
+        <div class="card-flat">
+          <div class="form-label" style="color:var(--sky);margin-bottom:6px">Execution</div>
+          <ol class="guide-list">
+            ${(Array.isArray(ex.execution) ? ex.execution : [ex.execution]).filter(Boolean).map((s) => `<li>${esc(s)}</li>`).join("")}
+          </ol>
+        </div>
+        <div class="card-flat">
+          <div class="form-label" style="color:var(--orange);margin-bottom:6px">Key Tips</div>
+          <ul class="guide-list">
+            ${(Array.isArray(ex.keyTips) ? ex.keyTips : [ex.keyTips]).filter(Boolean).map((s) => `<li>${esc(s)}</li>`).join("")}
+          </ul>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Personal Notes (auto-saved)</label>
+          <textarea class="textarea-input" id="ex-note-in" placeholder="Seat height, grip cue, pain-free angle, tempo...">${esc(userNote)}</textarea>
+        </div>
+      `;
+
+      const recordsHtml = `
+        <div class="kpi-grid-2">
+          <div class="kpi-card">
+            <div class="kpi-label">Logged Sessions</div>
+            <div class="kpi-value">${records.length}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">${ex.countType === "timer" ? "Best Hold" : bestWeight > 0 || !records.length ? "Best Weight" : "Best Reps"}</div>
+            <div class="kpi-value">${
+              !records.length
+                ? "—"
+                : ex.countType === "timer"
+                ? `${bestSec}s`
+                : bestWeight > 0
+                ? Storage.formatWeight(bestWeight, unit)
+                : `${bestReps} reps`
+            }</div>
+          </div>
+        </div>
+        ${
+          ex.countType === "reps" && bestVol > 0
+            ? `<div class="small muted">Best session volume: <strong style="color:var(--accent)">${Storage.formatWeight(bestVol, unit, 0)}</strong></div>`
+            : ""
+        }
+        <div class="card-flat">
+          <div class="form-label" style="margin-bottom:8px">Quick-Log a Set</div>
+          <div class="flex-row flex-wrap">
+            ${
+              ex.countType === "timer"
+                ? `<input type="number" min="1" class="text-input" id="ql-sec" placeholder="Seconds" value="45" style="width:110px"/>`
+                : `<input type="number" min="1" class="text-input" id="ql-reps" placeholder="Reps" value="10" style="width:92px"/>`
+            }
+            <input type="number" min="0" step="0.5" class="text-input" id="ql-wt" placeholder="Weight (${unit})" value="0" style="width:120px"/>
+            <button class="btn btn-primary btn-sm" id="ql-save">+ Log Now</button>
+          </div>
+        </div>
+        <div class="history-list">
+          ${
+            records.length
+              ? records
+                  .map((r) => {
+                    const dt = new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+                    const setChips = r.sets
+                      .map((s) =>
+                        s.durationSec != null
+                          ? `${s.durationSec}s${s.weight > 0 ? ` @ ${Storage.formatWeight(s.weight, unit)}` : ""}`
+                          : `${s.reps} × ${s.weight > 0 ? Storage.formatWeight(s.weight, unit) : "BW"}`
+                      )
+                      .join(" • ");
+                    return `
+                      <div class="history-item" style="flex-direction:column;align-items:flex-start;gap:4px">
+                        <div class="flex-between" style="width:100%">
+                          <strong>${dt}</strong>
+                          <span class="small muted">${esc(r.sessionName)}</span>
+                        </div>
+                        <div class="small" style="color:var(--accent)">${esc(setChips)}</div>
+                      </div>
+                    `;
+                  })
+                  .join("")
+              : `<div class="empty-state">No training records yet for ${esc(ex.name)}. Complete a workout or quick-log above!</div>`
+          }
+        </div>
+      `;
+
+      openModal(
+        `
+        <div class="modal-header">
+          <div style="min-width:0">
+            <h3 class="modal-title">${esc(ex.name)}</h3>
+          </div>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="segmented" style="align-self:flex-start">
+            <button data-det-tab="guide" class="${ui.exDetailTab === "guide" ? "active" : ""}">Guide &amp; Tips</button>
+            <button data-det-tab="records" class="${ui.exDetailTab === "records" ? "active" : ""}">Records (${records.length})</button>
+          </div>
+          ${ui.exDetailTab === "guide" ? guideHtml : recordsHtml}
+        </div>
+        <div class="modal-footer" style="justify-content:space-between">
+          <div>
+            ${ex.isCustom ? `<button class="btn btn-danger btn-sm" id="btn-del-custom-ex">Delete</button>` : ""}
+          </div>
+          <div class="flex-row">
+            ${ex.isCustom ? `<button class="btn btn-secondary btn-sm" id="btn-edit-custom-ex">Edit</button>` : ""}
+            <button class="btn btn-primary btn-sm" data-close-modal>Done</button>
+          </div>
+        </div>
+        `,
+        (root) => {
+          if (onClose) {
+            root.querySelectorAll("[data-close-modal]").forEach((btn) => {
+              btn.onclick = () => onClose();
+            });
+          }
+          root.querySelectorAll("[data-det-tab]").forEach((b) => {
+            b.onclick = () => {
+              ui.exDetailTab = b.dataset.detTab;
+              draw();
+            };
+          });
+          const noteIn = root.querySelector("#ex-note-in");
+          if (noteIn) {
+            noteIn.oninput = () => {
+              state.exerciseNotes[ex.id] = noteIn.value;
+              save();
+            };
+          }
+          const qlSave = root.querySelector("#ql-save");
+          if (qlSave) {
+            qlSave.onclick = () => {
+              const wtKg = Storage.toKg(root.querySelector("#ql-wt").value || 0, unit);
+              const setObj =
+                ex.countType === "timer"
+                  ? { completed: true, durationSec: Math.max(1, Number(root.querySelector("#ql-sec").value) || 45), weight: wtKg }
+                  : { completed: true, reps: Math.max(1, Number(root.querySelector("#ql-reps").value) || 10), weight: wtKg };
+              const vol = setObj.reps ? wtKg * setObj.reps : 0;
+              state.workoutHistory.push({
+                id: Storage.uid("wo"),
+                sessionId: "quick-log",
+                sessionName: `Quick Log: ${ex.name}`,
+                date: new Date().toISOString(),
+                durationSec: setObj.durationSec || 60,
+                totalVolume: vol,
+                totalSets: 1,
+                entries: [{ exerciseId: ex.id, sets: [setObj] }],
+              });
+              save();
+              toast(`Logged set for ${ex.name}`);
+              draw();
+              if (ui.tab === "exercises" || ui.tab === "report") render();
+            };
+          }
+          const editBtn = root.querySelector("#btn-edit-custom-ex");
+          if (editBtn) editBtn.onclick = () => openCustomExerciseModal(ex);
+          const delBtn = root.querySelector("#btn-del-custom-ex");
+          if (delBtn) {
+            delBtn.onclick = () => {
+              showConfirmModal({
+                title: "Delete Custom Exercise?",
+                message: `Remove "${ex.name}" from your exercise library?`,
+                confirmText: "Delete",
+                danger: true,
+                onConfirm: () => {
+                  state.customExercises = state.customExercises.filter((c) => c.id !== ex.id);
+                  save();
+                  render();
+                  toast("Custom exercise deleted");
+                },
+              });
+            };
+          }
+        }
+      );
+    }
+    draw();
+  }
+
+  // Add / Edit Custom Exercise Modal (Name, Bodypart, Equipment, Count by Timer or Reps)
+  function openCustomExerciseModal(existing = null) {
+    let countType = existing ? existing.countType : "reps";
+    openModal(
+      `
+      <div class="modal-header">
+        <h3 class="modal-title">${existing ? "Edit Custom Exercise" : "Add Custom Exercise"}</h3>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Exercise Name *</label>
+          <input class="text-input" id="ce-name" placeholder="e.g., Weighted Ring Dip" value="${esc(existing ? existing.name : "")}"/>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label">Body Part / Focus Area *</label>
+            <select class="select-input" id="ce-area">
+              ${FOCUS_AREAS.map((a) => `<option value="${a}" ${existing && existing.focusArea === a ? "selected" : ""}>${a}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Equipment *</label>
+            <select class="select-input" id="ce-equip">
+              ${EQUIPMENT_LIST.map((eq) => `<option value="${eq}" ${existing && existing.equipment === eq ? "selected" : ""}>${eq}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label">Count By *</label>
+            <div class="segmented" style="width:100%">
+              <button type="button" style="flex:1" data-ce-ct="reps" class="${countType === "reps" ? "active" : ""}">Reps</button>
+              <button type="button" style="flex:1" data-ce-ct="timer" class="${countType === "timer" ? "active" : ""}">Timer</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Category</label>
+            <select class="select-input" id="ce-cat">
+              <option value="gym" ${existing && existing.category === "gym" ? "selected" : ""}>Gym</option>
+              <option value="calisthenics" ${existing && existing.category === "calisthenics" ? "selected" : ""}>Calisthenics</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Preparation (optional)</label>
+          <input class="text-input" id="ce-prep" placeholder="How to set up your stance and grip" value="${esc(existing ? existing.preparation || "" : "")}"/>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Notes / Key Tips (optional)</label>
+          <textarea class="textarea-input" id="ce-notes" placeholder="Form cues, tempo, reminders...">${esc(existing ? existing.notes || "" : "")}</textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" id="ce-save">${existing ? "Save Changes" : "Add Exercise"}</button>
+      </div>
+      `,
+      (root) => {
+        root.querySelectorAll("[data-ce-ct]").forEach((b) => {
+          b.onclick = () => {
+            countType = b.dataset.ceCt;
+            root.querySelectorAll("[data-ce-ct]").forEach((x) => x.classList.toggle("active", x.dataset.ceCt === countType));
+          };
+        });
+        root.querySelector("#ce-save").onclick = () => {
+          const name = root.querySelector("#ce-name").value.trim();
+          const focusArea = root.querySelector("#ce-area").value;
+          const equipment = root.querySelector("#ce-equip").value;
+          const category = root.querySelector("#ce-cat").value;
+          const prep = root.querySelector("#ce-prep").value.trim();
+          const notes = root.querySelector("#ce-notes").value.trim();
+          if (!name) return toast("Please enter an exercise name");
+
+          if (existing) {
+            existing.name = name;
+            existing.focusArea = focusArea;
+            existing.equipment = equipment;
+            existing.countType = countType;
+            existing.category = category;
+            existing.pattern = Illu.inferPattern(name, focusArea);
+            if (prep) existing.preparation = prep;
+            existing.notes = notes;
+            toast(`Updated "${name}"`);
+          } else {
+            const newEx = {
+              id: Storage.uid("custom-ex"),
+              name,
+              category,
+              focusArea,
+              secondaryMuscles: [],
+              equipment,
+              countType,
+              difficulty: "Custom",
+              pattern: Illu.inferPattern(name, focusArea),
+              preparation: prep || `Set up comfortably with ${equipment} and maintain a braced core.`,
+              execution: [
+                "Initiate the movement with smooth muscular control.",
+                countType === "timer" ? "Hold strong alignment for the target duration." : "Pause briefly at peak contraction, then return slowly.",
+              ],
+              keyTips: ["Prioritize clean technique and steady breathing."],
+              notes,
+              isCustom: true,
+            };
+            state.customExercises.unshift(newEx);
+            toast(`Added "${name}" to Exercises`);
+          }
+          save();
+          closeModal();
+          render();
+        };
+      }
+    );
+  }
+
+  // =========================================================================
+  // 4. REPORT VIEW (Total, This Week, Training Frequency Body Map, Weight Log)
+  // =========================================================================
+  function getHistoryForPeriod(period) {
+    const now = new Date();
+    if (period === "week") {
+      const start = startOfWeekSun(now);
+      return state.workoutHistory.filter((w) => new Date(w.date) >= start);
+    }
+    if (period === "month") {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      return state.workoutHistory.filter((w) => new Date(w.date) >= start);
+    }
+    if (period === "year") {
+      const start = new Date(now.getFullYear(), 0, 1);
+      return state.workoutHistory.filter((w) => new Date(w.date) >= start);
+    }
+    return state.workoutHistory;
+  }
+
+  function computeMuscleFrequency(workouts) {
+    const counts = {};
+    const lastTrained = {};
+    const sessionsByMuscle = {};
+    for (const wo of workouts) {
+      const seenInWo = new Set();
+      for (const en of wo.entries || []) {
+        const doneSets = (en.sets || []).filter((s) => s.completed).length;
+        if (!doneSets) continue;
+        const ex = getExerciseById(en.exerciseId);
+        if (!ex) continue;
+        const primary = ex.focusArea;
+        if (primary && primary !== "Full Body") {
+          counts[primary] = (counts[primary] || 0) + doneSets;
+          seenInWo.add(primary);
+          if (!lastTrained[primary] || new Date(wo.date) > new Date(lastTrained[primary])) {
+            lastTrained[primary] = wo.date;
+          }
+        }
+        (ex.secondaryMuscles || []).forEach((sm) => {
+          if (sm && sm !== "Full Body") {
+            counts[sm] = (counts[sm] || 0) + Math.max(1, Math.round(doneSets * 0.4));
+            seenInWo.add(sm);
+            if (!lastTrained[sm] || new Date(wo.date) > new Date(lastTrained[sm])) {
+              lastTrained[sm] = wo.date;
+            }
+          }
+        });
+      }
+      seenInWo.forEach((m) => (sessionsByMuscle[m] = (sessionsByMuscle[m] || 0) + 1));
+    }
+    return { counts, lastTrained, sessionsByMuscle };
+  }
+
+  function renderWeightChartSvg(entries, unit, targetKg) {
+    if (entries.length < 2) {
+      return `<div class="empty-state" style="padding:14px">Log at least 2 weight entries to see your trend line.</div>`;
+    }
+    const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+    const vals = sorted.map((e) => Storage.fromKg(e.weight, unit));
+    const extra = targetKg ? [Storage.fromKg(targetKg, unit)] : [];
+    const minV = Math.min(...vals, ...extra) - 1;
+    const maxV = Math.max(...vals, ...extra) + 1;
+    const span = Math.max(1, maxV - minV);
+
+    const W = 520, H = 160, padL = 38, padR = 14, padT = 16, padB = 26;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+
+    const xAt = (i) => padL + (i / (sorted.length - 1)) * innerW;
+    const yAt = (v) => padT + innerH - ((v - minV) / span) * innerH;
+
+    const linePts = vals.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ");
+    const areaPts = `${padL},${H - padB} ${linePts} ${xAt(vals.length - 1).toFixed(1)},${H - padB}`;
+
+    const targetLine = targetKg
+      ? `<line x1="${padL}" y1="${yAt(Storage.fromKg(targetKg, unit)).toFixed(1)}" x2="${W - padR}" y2="${yAt(Storage.fromKg(targetKg, unit)).toFixed(1)}" stroke="#f97316" stroke-width="1.5" stroke-dasharray="5 4"/>
+         <text x="${W - padR}" y="${yAt(Storage.fromKg(targetKg, unit)).toFixed(1) - 4}" text-anchor="end" fill="#f97316" font-size="10" font-weight="700">Goal ${Storage.fromKg(targetKg, unit)}</text>`
+      : "";
+
+    const dots = vals
+      .map(
+        (v, i) =>
+          `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="4" fill="#a3e635" stroke="#0b0f17" stroke-width="1.8"><title>${sorted[i].date}: ${v} ${unit}</title></circle>`
+      )
+      .join("");
+
+    const labels = [0, sorted.length - 1]
+      .filter((v, idx, arr) => arr.indexOf(v) === idx)
+      .map(
+        (i) =>
+          `<text x="${xAt(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "end"}" fill="#64748b" font-size="10">${sorted[i].date.slice(5)}</text>`
+      )
+      .join("");
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" class="weight-chart-svg" aria-label="Weight trend chart">
+        <defs>
+          <linearGradient id="wtGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#a3e635" stop-opacity="0.32"/>
+            <stop offset="100%" stop-color="#a3e635" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="rgba(148,163,184,0.14)"/>
+        <line x1="${padL}" y1="${padT + innerH / 2}" x2="${W - padR}" y2="${padT + innerH / 2}" stroke="rgba(148,163,184,0.14)"/>
+        <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="rgba(148,163,184,0.2)"/>
+        <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="#64748b" font-size="10">${maxV.toFixed(0)}</text>
+        <text x="${padL - 6}" y="${H - padB + 4}" text-anchor="end" fill="#64748b" font-size="10">${minV.toFixed(0)}</text>
+        ${targetLine}
+        <polygon points="${areaPts}" fill="url(#wtGrad)"/>
+        <polyline points="${linePts}" fill="none" stroke="#a3e635" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        ${dots}
+        ${labels}
+      </svg>
+    `;
+  }
+
+  function renderReportView(container) {
+    const unit = state.settings.unit;
+    const allWo = state.workoutHistory;
+    const totalCount = allWo.length;
+    const totalSec = allWo.reduce((s, w) => s + (w.durationSec || 0), 0);
+    const totalVol = allWo.reduce((s, w) => s + (w.totalVolume || 0), 0);
+
+    let perWeek = 0;
+    if (allWo.length) {
+      const oldest = Math.min(...allWo.map((w) => new Date(w.date).getTime()));
+      const weeks = Math.max(1, (Date.now() - oldest) / (7 * 86400 * 1000));
+      perWeek = Math.round((totalCount / weeks) * 10) / 10;
+    }
+
+    // This Week (Sun -> Sat)
+    const now = new Date();
+    const weekStart = startOfWeekSun(now);
+    const dayMins = DAYS_SHORT.map((_, d) => {
+      const targetDate = new Date(weekStart);
+      targetDate.setDate(weekStart.getDate() + d);
+      const sec = allWo
+        .filter((w) => isSameLocalDay(new Date(w.date), targetDate))
+        .reduce((sum, w) => sum + (w.durationSec || 0), 0);
+      return Math.round(sec / 60);
+    });
+    const maxDayMin = Math.max(30, ...dayMins);
+    const todayMin = dayMins[now.getDay()];
+    const weekTotalMin = dayMins.reduce((a, b) => a + b, 0);
+    const weeklyAvgMin = Math.round(weekTotalMin / 7);
+
+    // Training Frequency Body Map
+    const freqWo = getHistoryForPeriod(ui.reportPeriod);
+    const { counts, lastTrained, sessionsByMuscle } = computeMuscleFrequency(freqWo);
+    const hasHistory = Object.values(counts).some((v) => v > 0);
+    const sortedMuscles = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const topSets = sortedMuscles.length ? sortedMuscles[0][1] : 1;
+
+    const selInfo =
+      ui.selectedMuscle && counts[ui.selectedMuscle]
+        ? `<div class="card-flat flex-between">
+             <div>
+               <strong>${esc(ui.selectedMuscle)}</strong>
+               <div class="small muted">${sessionsByMuscle[ui.selectedMuscle] || 0} workout(s) • Last: ${new Date(lastTrained[ui.selectedMuscle]).toLocaleDateString()}</div>
+             </div>
+             <span class="badge badge-orange">${counts[ui.selectedMuscle]} sets</span>
+           </div>`
+        : hasHistory
+        ? `<div class="small dim" style="text-align:center">Tap any muscle region on the map to inspect details</div>`
+        : "";
+
+    // Weight Log
+    const weightsSorted = [...state.weightLog].sort((a, b) => b.date.localeCompare(a.date));
+    const currentWt = weightsSorted.length ? weightsSorted[0].weight : null;
+    const startWt = weightsSorted.length ? weightsSorted[weightsSorted.length - 1].weight : null;
+    const deltaWt = currentWt != null && startWt != null ? currentWt - startWt : 0;
+    const hasDemo = state.workoutHistory.some((w) => w.isDemo) || state.weightLog.some((w) => w.isDemo);
+
+    container.innerHTML = `
+      <section class="view-section">
+        <!-- 1. TOTAL -->
+        <div class="card">
+          <div class="section-header" style="margin-bottom:12px">
+            <div>
+              <h2 class="section-title">Total</h2>
+              <p class="section-sub">Lifetime training summary</p>
+            </div>
+            ${
+              hasDemo
+                ? `<button class="btn btn-ghost btn-sm" id="btn-clear-demo">Clear Demo Data</button>`
+                : !allWo.length
+                ? `<button class="btn btn-secondary btn-sm" id="btn-load-demo">Preview Demo Data</button>`
+                : ""
+            }
+          </div>
+          <div class="kpi-grid-4">
+            <div class="kpi-card">
+              <div class="kpi-label">Workouts</div>
+              <div class="kpi-value">${totalCount}</div>
+              <div class="kpi-sub">completed</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Time</div>
+              <div class="kpi-value">${totalSec ? Storage.formatDuration(totalSec) : "0m"}</div>
+              <div class="kpi-sub">total trained</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Volume</div>
+              <div class="kpi-value">${Storage.formatWeight(totalVol, unit, 0)}</div>
+              <div class="kpi-sub">weight × reps</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Times / Week</div>
+              <div class="kpi-value">${perWeek}</div>
+              <div class="kpi-sub">avg workouts/wk</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. THIS WEEK (Sun -> Sat, Today min, Weekly avg min) -->
+        <div class="card">
+          <div class="section-header" style="margin-bottom:10px">
+            <div>
+              <h2 class="section-title">This Week</h2>
+              <p class="section-sub">Sun → Sat (starting with Sunday through Monday &amp; Saturday)</p>
+            </div>
+            <span class="badge badge-accent">${weekTotalMin} min total</span>
+          </div>
+          <div class="week-chart">
+            ${DAYS_SHORT.map((d, i) => {
+              const pct = Math.round((dayMins[i] / maxDayMin) * 100);
+              const isToday = i === now.getDay();
+              return `
+                <div class="week-bar-col ${isToday ? "is-today" : ""}">
+                  <span class="week-bar-val">${dayMins[i] ? dayMins[i] + "m" : ""}</span>
+                  <div class="week-bar-track"><div class="week-bar-fill" style="height:${pct}%"></div></div>
+                  <span class="week-bar-day">${d}</span>
+                </div>
+              `;
+            }).join("")}
+          </div>
+          <div class="kpi-grid-2" style="margin-top:12px">
+            <div class="kpi-card">
+              <div class="kpi-label">Today (min)</div>
+              <div class="kpi-value" style="color:var(--sky)">${todayMin} min</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Weekly Average (min)</div>
+              <div class="kpi-value" style="color:var(--accent)">${weeklyAvgMin} min</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. TRAINING FREQUENCY (Body map + Week / Month / Year / Total) -->
+        <div class="card">
+          <div class="section-header flex-wrap" style="margin-bottom:10px">
+            <div>
+              <h2 class="section-title">Training Frequency</h2>
+              <p class="section-sub">Muscle heatmap built from your workout history</p>
+            </div>
+            <div class="segmented">
+              ${[
+                ["week", "This Week"],
+                ["month", "This Month"],
+                ["year", "This Year"],
+                ["total", "Total"],
+              ]
+                .map(
+                  ([k, lbl]) =>
+                    `<button data-period="${k}" class="${ui.reportPeriod === k ? "active" : ""}">${lbl}</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+
+          ${
+            !hasHistory
+              ? `<div class="empty-state" style="margin-bottom:12px">
+                   <strong>No history yet for this period</strong>
+                   <span>Complete a workout (or tap "Preview Demo Data" above) to light up your body map!</span>
+                 </div>`
+              : ""
+          }
+
+          ${BodyMap.renderBodyMap(counts, { selectedMuscle: ui.selectedMuscle, hasHistory })}
+          <div class="mt-8">${selInfo}</div>
+
+          ${
+            sortedMuscles.length
+              ? `<div class="muscle-breakdown">
+                  ${sortedMuscles
+                    .map(([m, val]) => {
+                      const pct = Math.round((val / topSets) * 100);
+                      const col = BodyMap.getHeatColor(val / topSets, true);
+                      return `
+                        <div class="mb-row">
+                          <span class="bold">${esc(m)}</span>
+                          <div class="mb-track"><div class="mb-fill" style="width:${pct}%;background:${col}"></div></div>
+                          <span class="small muted" style="text-align:right">${val} sets</span>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                 </div>`
+              : ""
+          }
+        </div>
+
+        <!-- 4. WEIGHT LOG -->
+        <div class="card">
+          <div class="section-header" style="margin-bottom:10px">
+            <div>
+              <h2 class="section-title">Weight Log</h2>
+              <p class="section-sub">Track body weight progress over time</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btn-set-goal-wt">Goal: ${state.settings.targetWeight ? Storage.formatWeight(state.settings.targetWeight, unit) : "Set"}</button>
+          </div>
+
+          <div class="kpi-grid-2" style="margin-bottom:12px">
+            <div class="kpi-card">
+              <div class="kpi-label">Current Weight</div>
+              <div class="kpi-value">${currentWt != null ? Storage.formatWeight(currentWt, unit) : "—"}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Change from Start</div>
+              <div class="kpi-value" style="color:${deltaWt <= 0 ? "var(--accent)" : "var(--orange)"}">${
+                weightsSorted.length >= 2 ? `${deltaWt > 0 ? "+" : ""}${Storage.fromKg(deltaWt, unit)} ${unit}` : "—"
+              }</div>
+            </div>
+          </div>
+
+          <form id="weight-form" class="weight-form" style="margin-bottom:12px">
+            <input type="number" step="0.1" min="20" max="400" class="text-input" id="wt-val" placeholder="Weight (${unit})" required/>
+            <input type="date" class="text-input" id="wt-date" value="${Storage.todayIsoDate()}" required/>
+            <input type="text" class="text-input" id="wt-note" placeholder="Optional note..."/>
+            <button type="submit" class="btn btn-primary">Log</button>
+          </form>
+
+          <div class="card-flat" style="margin-bottom:12px">
+            ${renderWeightChartSvg(state.weightLog, unit, state.settings.targetWeight)}
+          </div>
+
+          <div class="history-list">
+            ${
+              weightsSorted.length
+                ? weightsSorted
+                    .map(
+                      (entry) => `
+                      <div class="history-item">
+                        <div>
+                          <strong>${Storage.formatWeight(entry.weight, unit)}</strong>
+                          ${entry.isDemo ? '<span class="badge">Demo</span>' : ""}
+                          <div class="small muted">${esc(entry.date)}${entry.note ? ` • ${esc(entry.note)}` : ""}</div>
+                        </div>
+                        <button class="btn btn-ghost btn-sm" data-del-wt="${esc(entry.id)}" title="Delete">✕</button>
+                      </div>
+                    `
+                    )
+                    .join("")
+                : '<div class="small muted">No weight logs yet. Add your first weigh-in above.</div>'
+            }
+          </div>
+        </div>
+      </section>
+    `;
+
+    container.querySelectorAll("[data-period]").forEach((b) => {
+      b.onclick = () => {
+        ui.reportPeriod = b.dataset.period;
+        render();
+      };
+    });
+    container.querySelectorAll("[data-muscle]").forEach((el) => {
+      el.onclick = () => {
+        const m = el.getAttribute("data-muscle");
+        ui.selectedMuscle = ui.selectedMuscle === m ? null : m;
+        render();
+      };
+    });
+
+    const loadDemo = document.getElementById("btn-load-demo");
+    if (loadDemo) {
+      loadDemo.onclick = () => {
+        const demo = Defaults.createDemoHistory(state.sessions);
+        state.workoutHistory.push(...demo.workouts);
+        state.weightLog.push(...demo.weights);
+        save();
+        render();
+        toast("Loaded sample workout & weight history");
+      };
+    }
+    const clearDemo = document.getElementById("btn-clear-demo");
+    if (clearDemo) {
+      clearDemo.onclick = () => {
+        state.workoutHistory = state.workoutHistory.filter((w) => !w.isDemo);
+        state.weightLog = state.weightLog.filter((w) => !w.isDemo);
+        save();
+        render();
+        toast("Cleared demo data");
+      };
+    }
+
+    document.getElementById("weight-form").onsubmit = (e) => {
+      e.preventDefault();
+      const val = Number(document.getElementById("wt-val").value);
+      const date = document.getElementById("wt-date").value || Storage.todayIsoDate();
+      const note = document.getElementById("wt-note").value.trim();
+      if (!val || val <= 0) return;
+      state.weightLog.push({
+        id: Storage.uid("wt"),
+        date,
+        weight: Storage.toKg(val, unit),
+        note,
+      });
+      save();
+      render();
+      toast(`Logged ${val} ${unit}`);
+    };
+
+    document.getElementById("btn-set-goal-wt").onclick = () => {
+      const cur = state.settings.targetWeight ? Storage.fromKg(state.settings.targetWeight, unit) : "";
+      showPromptModal({
+        title: "Target Weight Goal",
+        message: "Leave empty to clear your goal line.",
+        label: `Target weight (${unit})`,
+        value: cur,
+        placeholder: unit === "lb" ? "e.g., 160" : "e.g., 70",
+        step: "0.1",
+        min: "20",
+        allowEmpty: true,
+        onConfirm: (trimmed) => {
+          if (!trimmed) state.settings.targetWeight = null;
+          else if (!isNaN(Number(trimmed)) && Number(trimmed) > 0) state.settings.targetWeight = Storage.toKg(Number(trimmed), unit);
+          save();
+          render();
+          toast("Target weight updated");
+        },
+      });
+    };
+
+    container.querySelectorAll("[data-del-wt]").forEach((b) => {
+      b.onclick = () => {
+        state.weightLog = state.weightLog.filter((x) => x.id !== b.dataset.delWt);
+        save();
+        render();
+        toast("Weight entry deleted");
+      };
+    });
+  }
+
+  // =========================================================================
+  // 5. LIVE WORKOUT RUNNER (Sets, History Pre-fill, Thumbnail Guide, Replace,
+  //    Superset, Enforced Big Rest Overlay w/ Up Next Preview)
+  // =========================================================================
+  function ensureWorkoutTick() {
+    if (ui.workoutTickHandle) clearInterval(ui.workoutTickHandle);
+    ui.workoutTickHandle = setInterval(() => {
+      if (!ui.activeWorkout) return;
+      const elapsed = Math.floor((Date.now() - ui.activeWorkout.startTime) / 1000);
+      const clock = document.getElementById("wo-clock");
+      if (clock) clock.textContent = Storage.formatClock(elapsed);
+      if (ui.workoutMinimized) {
+        const bt = document.getElementById("active-banner-timer");
+        if (bt) bt.textContent = Storage.formatClock(elapsed);
+      }
+    }, 1000);
+  }
+
+  function buildWorkoutEntry(cfg, sessionId) {
+    const ex = getExerciseById(cfg.exerciseId);
+    const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
+    const lastSets = getLastSetsForExercise(cfg.exerciseId, sessionId);
+    const setsCount = Math.max(1, Number(cfg.sets) || (lastSets ? lastSets.length : 3));
+
+    const sets = Array.from({ length: setsCount }, (_, i) => {
+      const prev = lastSets ? lastSets[i] || lastSets[lastSets.length - 1] : null;
+      if (isTimer) {
+        return {
+          durationSec: prev && prev.durationSec ? prev.durationSec : cfg.targetSec || 45,
+          weight: prev && prev.weight != null ? prev.weight : cfg.targetWeight || 0,
+          prev: prev ? { durationSec: prev.durationSec, weight: prev.weight || 0 } : null,
+          completed: false,
+        };
+      }
+      return {
+        reps: prev && prev.reps ? prev.reps : cfg.targetReps || 10,
+        weight: prev && prev.weight != null ? prev.weight : cfg.targetWeight || 0,
+        prev: prev ? { reps: prev.reps, weight: prev.weight || 0 } : null,
+        completed: false,
+      };
+    });
+
+    return {
+      exerciseId: cfg.exerciseId,
+      countType: isTimer ? "timer" : "reps",
+      restSec: cfg.restSec ?? 60,
+      supersetGroup: cfg.supersetGroup || null,
+      sets,
+    };
+  }
+
+  function startWorkout(sessionId) {
+    const sess = getSessionById(sessionId);
+    if (!sess) return;
+    const launch = () => {
+      stopRestTimer();
+      stopSetTimer();
+      const wuList = Array.isArray(sess.warmup) && sess.warmup.length ? sess.warmup : Defaults.getWarmupForFocus(sess.focus);
+      const cdList = Array.isArray(sess.cooldown) && sess.cooldown.length ? sess.cooldown : Defaults.getStretchesForFocus(sess.focus);
+      ui.activeWorkout = {
+        sessionId: sess.id,
+        sessionName: sess.name,
+        startTime: Date.now(),
+        restBetweenExSec: sess.restBetweenExSec ?? 90,
+        warmup: { skipped: false, drills: wuList.map((d) => ({ ...d, completed: false })) },
+        cooldown: { skipped: false, drills: cdList.map((d) => ({ ...d, completed: false })) },
+        entries: sess.exercises.map((cfg) => buildWorkoutEntry(cfg, sess.id)),
+      };
+      ui.workoutMinimized = false;
+      persistActiveWorkout();
+      ensureWorkoutTick();
+      renderWorkoutOverlay();
+      updateActiveBanner();
+    };
+    if (ui.activeWorkout) {
+      showConfirmModal({
+        title: "Replace Active Workout?",
+        message: `"${ui.activeWorkout.sessionName}" is still in progress. Start "${sess.name}" instead?`,
+        confirmText: "Replace",
+        danger: true,
+        onConfirm: launch,
+      });
+      return;
+    }
+    launch();
+  }
+
+  // Computes what comes next (handles same-exercise sets, superset rotation, next exercise, or done)
+  function computeUpNext(wo, exIdx, setIdx) {
+    const current = wo.entries[exIdx];
+    if (!current) return { type: "done" };
+
+    // 1. Superset rotation: check if another exercise in the same superset has an unfinished set at this round
+    if (current.supersetGroup) {
+      const groupIndices = wo.entries
+        .map((e, i) => (e.supersetGroup === current.supersetGroup ? i : -1))
+        .filter((i) => i >= 0);
+      const pos = groupIndices.indexOf(exIdx);
+
+      // Next partner exercise in the SAME round
+      for (let step = 1; step < groupIndices.length; step++) {
+        const partnerIdx = groupIndices[(pos + step) % groupIndices.length];
+        const partner = wo.entries[partnerIdx];
+        if (partner.sets[setIdx] && !partner.sets[setIdx].completed) {
+          return {
+            type: "superset",
+            exIdx: partnerIdx,
+            setIdx,
+            isBetweenEx: false,
+            restSec: 15, // quick transition inside superset
+            label: `SUPERSET ${current.supersetGroup} • NEXT EXERCISE`,
+          };
+        }
+      }
+
+      // Otherwise full round finished -> rest and jump back to first unfinished set in superset
+      for (const gi of groupIndices) {
+        const sIdx = wo.entries[gi].sets.findIndex((s) => !s.completed);
+        if (sIdx >= 0) {
+          return {
+            type: "set",
+            exIdx: gi,
+            setIdx: sIdx,
+            isBetweenEx: false,
+            restSec: current.restSec ?? 60,
+            label: `SUPERSET ${current.supersetGroup} • NEXT ROUND`,
+          };
+        }
+      }
+    }
+
+    // 2. Next unfinished set of the same exercise
+    const nextSetSame = current.sets.findIndex((s, i) => i > setIdx && !s.completed);
+    if (nextSetSame >= 0) {
+      return {
+        type: "set",
+        exIdx,
+        setIdx: nextSetSame,
+        isBetweenEx: false,
+        restSec: current.restSec ?? 60,
+        label: `UP NEXT • SET ${nextSetSame + 1}`,
+      };
+    }
+    const anyLeftSame = current.sets.findIndex((s) => !s.completed);
+    if (anyLeftSame >= 0) {
+      return {
+        type: "set",
+        exIdx,
+        setIdx: anyLeftSame,
+        isBetweenEx: false,
+        restSec: current.restSec ?? 60,
+        label: `UP NEXT • SET ${anyLeftSame + 1}`,
+      };
+    }
+
+    // 3. Exercise finished -> move to next unfinished exercise (use restBetweenExSec!)
+    for (let i = exIdx + 1; i < wo.entries.length; i++) {
+      const sIdx = wo.entries[i].sets.findIndex((s) => !s.completed);
+      if (sIdx >= 0) {
+        return {
+          type: "exercise",
+          exIdx: i,
+          setIdx: sIdx,
+          isBetweenEx: true,
+          restSec: wo.restBetweenExSec ?? 90,
+          label: "NEXT EXERCISE",
+        };
+      }
+    }
+    for (let i = 0; i < exIdx; i++) {
+      const sIdx = wo.entries[i].sets.findIndex((s) => !s.completed);
+      if (sIdx >= 0) {
+        return {
+          type: "exercise",
+          exIdx: i,
+          setIdx: sIdx,
+          isBetweenEx: true,
+          restSec: wo.restBetweenExSec ?? 90,
+          label: "NEXT EXERCISE",
+        };
+      }
+    }
+
+    return { type: "done" };
+  }
+
+  function startRestTimer(seconds, upNext = null) {
+    stopRestTimer();
+    const secs = Math.max(0, Number(seconds) || 0);
+    if (secs <= 0) {
+      renderWorkoutOverlay();
+      return;
+    }
+    ui.restTimer = { remaining: secs, total: secs, upNext, handle: null };
+    ui.restTimer.handle = setInterval(() => {
+      if (!ui.restTimer) return;
+      ui.restTimer.remaining -= 1;
+      updateRestOverlayTick();
+      if (ui.restTimer.remaining <= 0) {
+        const focusExIdx = ui.restTimer.upNext && ui.restTimer.upNext.exIdx != null ? ui.restTimer.upNext.exIdx : ui.lastFocusExIdx;
+        stopRestTimer();
+        if (state.settings.soundEnabled) Audio.playTimerDone();
+        toast("Rest complete — go crush the next set!");
+        renderWorkoutOverlay({ focusExIdx });
+      }
+    }, 1000);
+    renderWorkoutOverlay();
+  }
+
+  function updateRestOverlayTick() {
+    if (!ui.restTimer) return;
+    const t = ui.restTimer;
+    const timeEl = document.getElementById("rest-time-big");
+    if (timeEl) timeEl.textContent = Storage.formatClock(t.remaining);
+    const ring = document.getElementById("rest-ring-fg");
+    if (ring) {
+      const circ = 2 * Math.PI * 98;
+      const frac = Math.max(0, Math.min(1, t.remaining / Math.max(1, t.total)));
+      ring.style.strokeDashoffset = String(circ * (1 - frac));
+    }
+  }
+
+  function stopRestTimer() {
+    if (ui.restTimer && ui.restTimer.handle) clearInterval(ui.restTimer.handle);
+    ui.restTimer = null;
+  }
+
+  function stopSetTimer() {
+    if (ui.setTimer && ui.setTimer.handle) clearInterval(ui.setTimer.handle);
+    ui.setTimer = null;
+  }
+
+  function toggleSetTimer(exIdx, setIdx) {
+    if (ui.setTimer && ui.setTimer.exIdx === exIdx && ui.setTimer.setIdx === setIdx) {
+      stopSetTimer();
+      renderWorkoutOverlay();
+      return;
+    }
+    stopSetTimer();
+    const st = ui.activeWorkout.entries[exIdx].sets[setIdx];
+    ui.setTimer = { exIdx, setIdx, remaining: Math.max(1, Number(st.durationSec) || 45), handle: null };
+    ui.setTimer.handle = setInterval(() => {
+      ui.setTimer.remaining -= 1;
+      const btn = document.querySelector(`[data-st-btn="${exIdx}:${setIdx}"]`);
+      if (btn) btn.textContent = `⏸ ${ui.setTimer.remaining}s`;
+      if (ui.setTimer.remaining <= 0) {
+        const entry = ui.activeWorkout.entries[exIdx];
+        entry.sets[setIdx].completed = true;
+        stopSetTimer();
+        persistActiveWorkout();
+        if (state.settings.soundEnabled) Audio.playTimerDone();
+        const upNext = computeUpNext(ui.activeWorkout, exIdx, setIdx);
+        if (upNext.type === "done") {
+          toast("All sets done! Ready to finish!");
+          renderWorkoutOverlay();
+        } else {
+          startRestTimer(upNext.restSec, upNext);
+        }
+      }
+    }, 1000);
+    renderWorkoutOverlay();
+  }
+
+  function openReplaceExerciseModal(exIdx) {
+    const wo = ui.activeWorkout;
+    if (!wo) return;
+    const currentEntry = wo.entries[exIdx];
+    const currentEx = getExerciseById(currentEntry.exerciseId);
+    let filterSameArea = true;
+    let q = "";
+    let saveToSession = true;
+
+    function renderHits(root) {
+      const list = root.querySelector("#rep-list");
+      if (!list) return;
+      const hits = allExercises()
+        .filter((e) => {
+          if (e.id === currentEntry.exerciseId) return false;
+          if (filterSameArea && currentEx && e.focusArea !== currentEx.focusArea) return false;
+          if (q) {
+            const hay = `${e.name} ${e.focusArea} ${e.equipment}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .slice(0, 40);
+
+      list.innerHTML = hits.length
+        ? hits
+            .map(
+              (e) => `
+              <button class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-rep-pick="${esc(e.id)}">
+                <div class="thumb-mini">
+                  ${Illu.renderThumb(e)}
+                </div>
+                <div style="min-width:0;flex:1">
+                  <strong>${esc(e.name)}</strong>
+                  <div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)} • ${e.countType === "timer" ? "Timer" : "Reps"}</div>
+                </div>
+                <span class="badge badge-accent">Swap</span>
+              </button>`
+            )
+            .join("")
+        : '<div class="small muted">No matching exercises found. Try turning off the focus area filter.</div>';
+
+      list.querySelectorAll("[data-rep-pick]").forEach((btn) => {
+        btn.onclick = () => {
+          const newId = btn.dataset.repPick;
+          const newEx = getExerciseById(newId);
+          if (!newEx) return;
+          const setsCount = currentEntry.sets.length;
+          const newCfg = {
+            exerciseId: newEx.id,
+            sets: setsCount,
+            targetReps: newEx.countType === "timer" ? undefined : 10,
+            targetSec: newEx.countType === "timer" ? 45 : undefined,
+            targetWeight: 0,
+            restSec: currentEntry.restSec ?? 60,
+            supersetGroup: currentEntry.supersetGroup || null,
+          };
+          wo.entries[exIdx] = buildWorkoutEntry(newCfg, wo.sessionId);
+          persistActiveWorkout();
+
+          // Persist replacement directly into session template so next time tracks it!
+          if (saveToSession) {
+            const sess = getSessionById(wo.sessionId);
+            if (sess && sess.exercises) {
+              const targetIdx = sess.exercises.findIndex((c) => c.exerciseId === currentEntry.exerciseId);
+              if (targetIdx >= 0) {
+                sess.exercises[targetIdx] = { ...sess.exercises[targetIdx], ...newCfg };
+              } else if (sess.exercises[exIdx]) {
+                sess.exercises[exIdx] = { ...sess.exercises[exIdx], ...newCfg };
+              }
+              save();
+            }
+          }
+
+          closeModal();
+          renderWorkoutOverlay();
+          toast(
+            saveToSession
+              ? `Replaced with ${newEx.name} (saved for next time)`
+              : `Replaced with ${newEx.name} (this workout only)`
+          );
+        };
+      });
+    }
+
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Replace Exercise</h3>
+          <div class="small muted">Swapping: ${esc(currentEx ? currentEx.name : currentEntry.exerciseId)}</div>
+        </div>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="ss-pick-row selected" style="padding:9px 12px">
+          <input type="checkbox" id="rep-save-sess" checked/>
+          <span class="small bold">Save replacement to "${esc(wo.sessionName)}" for next time</span>
+        </label>
+        <div class="flex-row">
+          <input class="text-input" id="rep-search" placeholder="Search 500+ exercises..." style="flex:1"/>
+          <button class="btn ${filterSameArea ? "btn-primary" : "btn-secondary"} btn-sm" id="rep-area-toggle">
+            ${currentEx ? esc(currentEx.focusArea) : "Same"}
+          </button>
+        </div>
+        <div class="history-list" id="rep-list" style="max-height:48vh;overflow-y:auto"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>Cancel</button>
+      </div>
+      `,
+      (root) => {
+        const si = root.querySelector("#rep-search");
+        const saveChk = root.querySelector("#rep-save-sess");
+        const toggleBtn = root.querySelector("#rep-area-toggle");
+        saveChk.onchange = () => (saveToSession = saveChk.checked);
+        si.oninput = () => {
+          q = si.value.trim().toLowerCase();
+          renderHits(root);
+        };
+        toggleBtn.onclick = () => {
+          filterSameArea = !filterSameArea;
+          toggleBtn.className = `btn ${filterSameArea ? "btn-primary" : "btn-secondary"} btn-sm`;
+          toggleBtn.textContent = filterSameArea && currentEx ? currentEx.focusArea : "All Areas";
+          renderHits(root);
+        };
+        renderHits(root);
+      }
+    );
+  }
+
+  function renderRestOverlayHtml(wo, unit) {
+    if (!ui.restTimer) return "";
+    const t = ui.restTimer;
+    const circ = 2 * Math.PI * 98;
+    const frac = Math.max(0, Math.min(1, t.remaining / Math.max(1, t.total)));
+    const offset = circ * (1 - frac);
+
+    let upNextHtml = "";
+    if (t.upNext && t.upNext.type !== "done") {
+      const nextEntry = wo.entries[t.upNext.exIdx];
+      const nextEx = nextEntry ? getExerciseById(nextEntry.exerciseId) : null;
+      const nextSet = nextEntry && nextEntry.sets[t.upNext.setIdx];
+      let targetStr = "";
+      if (nextSet) {
+        targetStr =
+          nextEntry.countType === "timer"
+            ? `Set ${t.upNext.setIdx + 1} • ${nextSet.durationSec}s hold${nextSet.weight > 0 ? ` @ ${Storage.formatWeight(nextSet.weight, unit)}` : ""}`
+            : `Set ${t.upNext.setIdx + 1} • ${nextSet.weight > 0 ? Storage.formatWeight(nextSet.weight, unit) : "Bodyweight"} × ${nextSet.reps} reps`;
+      }
+      upNextHtml = `
+        <div class="rest-up-next">
+          <div class="rest-up-next-thumb">${nextEx ? Illu.renderThumb(nextEx) : ""}</div>
+          <div class="rest-up-next-info">
+            <div class="rest-up-next-label">${esc(t.upNext.label || "UP NEXT")}</div>
+            <div class="rest-up-next-name">${esc(nextEx ? nextEx.name : "")}</div>
+            <div class="rest-up-next-target">${esc(targetStr)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="rest-overlay" role="alertdialog" aria-label="Rest timer">
+        <div class="rest-overlay-kicker">${t.upNext && t.upNext.isBetweenEx ? "REST BETWEEN EXERCISES" : "REST TIME — RECOVER"}</div>
+        <div class="rest-ring-wrap">
+          <svg viewBox="0 0 224 224" class="rest-ring-svg">
+            <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+            <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="rest-ring-fg"
+              style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${offset.toFixed(1)}"/>
+          </svg>
+          <div class="rest-ring-center">
+            <div class="rest-time-big" id="rest-time-big">${Storage.formatClock(t.remaining)}</div>
+            <div class="rest-time-sub">of ${Storage.formatClock(t.total)}</div>
+          </div>
+        </div>
+        ${upNextHtml}
+        <div class="rest-controls">
+          <button class="btn btn-secondary" id="rest-minus">-15s</button>
+          <button class="btn btn-secondary" id="rest-plus">+15s</button>
+          <button class="btn btn-primary" id="rest-skip">Skip Rest →</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderWorkoutOverlay(opts = {}) {
+    const ov = document.getElementById("workout-overlay");
+    if (!ui.activeWorkout || ui.workoutMinimized) {
+      ov.classList.add("hidden");
+      syncBodyScrollLock();
+      return;
+    }
+    const prevBody = ov.querySelector(".wo-body");
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
+
+    ov.classList.remove("hidden");
+    syncBodyScrollLock();
+    const wo = ui.activeWorkout;
+    const unit = state.settings.unit;
+    const elapsed = Math.floor((Date.now() - wo.startTime) / 1000);
+
+    const exCards = wo.entries
+      .map((entry, exIdx) => {
+        const ex = getExerciseById(entry.exerciseId);
+        const isTimer = entry.countType === "timer";
+        const ssCol = entry.supersetGroup ? getSupersetColor(entry.supersetGroup) : "";
+        const nextEntry = wo.entries[exIdx + 1];
+        const sameSupersetNext = entry.supersetGroup && nextEntry && nextEntry.supersetGroup === entry.supersetGroup;
+        const plateHint = formatPlateHint(ex, entry, unit);
+
+        const rows = entry.sets
+          .map((st, sIdx) => {
+            const running = ui.setTimer && ui.setTimer.exIdx === exIdx && ui.setTimer.setIdx === sIdx;
+            return `
+              <div class="wo-set-row ${st.completed ? "done" : ""}">
+                <span class="wo-set-num">${sIdx + 1}</span>
+                <span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, unit)}</span>
+                <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${Storage.fromKg(st.weight || 0, unit)}" data-wo-wt="${exIdx}:${sIdx}" aria-label="Weight"/>
+                ${
+                  isTimer
+                    ? `<button class="timer-set-btn ${running ? "running" : ""}" data-st-btn="${exIdx}:${sIdx}">${running ? `⏸ ${ui.setTimer.remaining}s` : `▶ ${st.durationSec}s`}</button>`
+                    : `<input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${st.reps ?? 10}" data-wo-rep="${exIdx}:${sIdx}" aria-label="Reps"/>`
+                }
+                <button class="check-btn ${st.completed ? "done" : ""}" data-wo-check="${exIdx}:${sIdx}" aria-label="Complete set">✓</button>
+              </div>
+            `;
+          })
+          .join("");
+
+        const connector =
+          exIdx < wo.entries.length - 1
+            ? sameSupersetNext
+              ? `<div class="ex-rest-connector"><span class="ex-rest-pill" style="border-color:${ssCol};color:${ssCol}">⇄ Superset ${esc(entry.supersetGroup)} — No long rest</span></div>`
+              : `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${wo.restBetweenExSec ?? 90}s ✎</button></div>`
+            : "";
+
+        return `
+          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            <div class="wo-ex-head">
+              <button type="button" class="guide-avatar-btn" data-wo-info="${esc(entry.exerciseId)}" title="Tap for exercise guide">
+                ${ex ? Illu.renderThumb(ex) : ""}
+                <span class="guide-avatar-badge">?</span>
+              </button>
+              <div style="min-width:0;flex:1">
+                <div class="flex-row flex-wrap" style="gap:5px">
+                  <strong>${esc(ex ? ex.name : entry.exerciseId)}</strong>
+                  ${
+                    entry.supersetGroup
+                      ? `<span class="badge badge-ss" style="border-color:${ssCol};color:${ssCol}">SS ${esc(entry.supersetGroup)}</span>`
+                      : ""
+                  }
+                </div>
+                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)}` : ""} • Rest ${entry.restSec}s</div>
+              </div>
+              <div class="wo-ex-actions">
+                <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise">⇄ Replace</button>
+              </div>
+            </div>
+            ${
+              plateHint
+                ? `<div class="plate-hint-row"><button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button></div>`
+                : ""
+            }
+            <div class="wo-set-header">
+              <span>Set</span>
+              <span style="text-align:center">Prev</span>
+              <span style="text-align:center">${unit.toUpperCase()}</span>
+              <span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>
+              <span style="text-align:center">Done</span>
+            </div>
+            ${rows}
+            <div class="flex-between">
+              <button class="btn btn-ghost btn-sm" data-wo-addset="${exIdx}">+ Add Set</button>
+              ${entry.sets.length > 1 ? `<button class="btn btn-ghost btn-sm dim" data-wo-rmset="${exIdx}">− Remove Set</button>` : ""}
+            </div>
+          </div>
+          ${connector}
+        `;
+      })
+      .join("");
+
+    const renderPhaseCard = (phaseKey, title, kicker) => {
+      const phase = wo[phaseKey];
+      if (!phase || !Array.isArray(phase.drills) || !phase.drills.length) return "";
+      const doneCount = phase.drills.filter((d) => d.completed).length;
+      const allDone = doneCount === phase.drills.length;
+      const cls = phaseKey === "warmup" ? "warmup" : "stretch";
+      if (phase.skipped || allDone) {
+        return `
+          <div class="phase-card ${cls} collapsed">
+            <span class="small bold">${title}: ${phase.skipped ? "Skipped" : `Complete (${doneCount}/${phase.drills.length}) ✓`}</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-phase-undo="${phaseKey}">Undo</button>
+          </div>`;
+      }
+      const rows = phase.drills
+        .map((raw, i) => {
+          const d = Defaults.enrichDrill(raw, phaseKey);
+          const running = ui.phaseTimer && ui.phaseTimer.phaseKey === phaseKey && ui.phaseTimer.idx === i;
+          const fake = { name: d.name, focusArea: d.focusArea, equipment: d.equipment, pattern: d.pattern };
+          return `
+            <div class="phase-drill-row ${d.completed ? "done" : ""}">
+              <button type="button" class="guide-avatar-btn" data-phase-guide="${phaseKey}:${i}" title="Tap for guide">
+                ${Illu.renderThumb(fake)}
+                <span class="guide-avatar-badge">?</span>
+              </button>
+              <div class="phase-drill-info">
+                <strong class="small">${esc(d.name)}</strong>
+                <div class="small dim">${esc(d.tip || "")}</div>
+              </div>
+              <button type="button" class="timer-set-btn ${running ? "running" : ""}" style="min-width:60px" data-phase-timer="${phaseKey}:${i}">${running ? `⏸ ${ui.phaseTimer.remaining}s` : `▶ ${d.durationSec}s`}</button>
+              <button type="button" class="check-btn ${d.completed ? "done" : ""}" data-phase-chk="${phaseKey}:${i}" aria-label="Done">✓</button>
+            </div>`;
+        })
+        .join("");
+
+      return `
+        <div class="phase-card ${cls}" data-phase-card="${phaseKey}">
+          <div class="flex-between flex-wrap" style="gap:6px">
+            <div>
+              <div class="phase-kicker">${kicker} (${doneCount}/${phase.drills.length})</div>
+              <strong style="font-size:15px">${title}</strong>
+            </div>
+            <div class="flex-row" style="gap:4px">
+              <button type="button" class="btn btn-ghost btn-sm" data-phase-all="${phaseKey}">Done All</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-phase-skip="${phaseKey}">Skip</button>
+            </div>
+          </div>
+          ${rows}
+        </div>`;
+    };
+
+    ov.innerHTML = `
+      <header class="wo-header">
+        <button class="btn btn-ghost btn-sm" id="wo-min" title="Minimize">↓</button>
+        <div class="wo-title-wrap">
+          <h2>${esc(wo.sessionName)}</h2>
+          <span class="wo-clock" id="wo-clock">${Storage.formatClock(elapsed)}</span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="wo-finish">Finish</button>
+      </header>
+      <div class="wo-body">
+        <div class="wo-toolbar">
+          <div class="flex-row" style="gap:6px">
+            <span class="small muted bold">Rest between ex:</span>
+            <label class="inline-rest-chip" title="Rest time between exercises">
+              <input type="text" inputmode="none" readonly id="wo-between-rest-in" value="${wo.restBetweenExSec ?? 90}" aria-label="Rest between exercises seconds"/>
+              <span class="small muted bold">s</span>
+            </label>
+          </div>
+          <div class="flex-row" style="gap:6px">
+            ${wo.entries.length >= 2 ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn">⇄ Superset</button>` : ""}
+            <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
+          </div>
+        </div>
+        ${renderPhaseCard("warmup", "Pre-Workout Warm-Up", "WARM-UP")}
+        ${exCards}
+        ${renderPhaseCard("cooldown", "Post-Workout Stretching", "COOL-DOWN & STRETCH")}
+        <div class="flex-between" style="margin-top:4px">
+          <button class="btn btn-danger btn-sm" id="wo-cancel">Cancel Workout</button>
+          <button class="btn btn-secondary btn-sm" id="wo-add-ex">+ Add Exercise</button>
+        </div>
+      </div>
+      ${renderRestOverlayHtml(wo, unit)}
+    `;
+
+    // Restore scroll position or smoothly scroll to the focused/next exercise card
+    const newBody = ov.querySelector(".wo-body");
+    if (newBody) {
+      newBody.scrollTop = prevScroll;
+      if (opts.focusExIdx != null) {
+        const card = newBody.querySelector(`[data-ex-card="${opts.focusExIdx}"]`);
+        if (card) {
+          card.scrollIntoView({ behavior: "smooth", block: "center" });
+          setTimeout(() => card.classList.remove("just-active"), 1800);
+        }
+      }
+    }
+
+    ov.querySelector("#wo-min").onclick = () => {
+      ui.workoutMinimized = true;
+      renderWorkoutOverlay();
+      updateActiveBanner();
+    };
+    ov.querySelector("#wo-cancel").onclick = () => {
+      showConfirmModal({
+        title: "Discard Workout?",
+        message: "Your sets from this active session will not be saved.",
+        confirmText: "Discard",
+        cancelText: "Keep Going",
+        danger: true,
+        onConfirm: () => {
+          stopRestTimer();
+          stopSetTimer();
+          if (ui.phaseTimer && ui.phaseTimer.handle) clearInterval(ui.phaseTimer.handle);
+          ui.phaseTimer = null;
+          closeNumpad();
+          clearInterval(ui.workoutTickHandle);
+          ui.activeWorkout = null;
+          persistActiveWorkout();
+          renderWorkoutOverlay();
+          updateActiveBanner();
+        },
+      });
+    };
+    ov.querySelector("#wo-finish").onclick = finishWorkout;
+    ov.querySelector("#wo-add-ex").onclick = () => openQuickAddExerciseToWorkout();
+    const topAdd = ov.querySelector("#wo-add-ex-top");
+    if (topAdd) topAdd.onclick = () => openQuickAddExerciseToWorkout();
+
+    const saveBetweenRest = (val) => {
+      const clean = Math.max(0, Math.min(600, Number(val) || 0));
+      wo.restBetweenExSec = clean;
+      const sess = getSessionById(wo.sessionId);
+      if (sess) sess.restBetweenExSec = clean;
+      persistActiveWorkout();
+      ov.querySelectorAll("[data-edit-between-rest]").forEach((el) => {
+        el.textContent = `Rest between exercises: ${clean}s ✎`;
+      });
+    };
+    const inlineRest = ov.querySelector("#wo-between-rest-in");
+    if (inlineRest) {
+      inlineRest.onclick = () => {
+        openNumpad({
+          label: "Rest Between Exercises",
+          value: wo.restBetweenExSec ?? 90,
+          unitSuffix: "s",
+          allowDecimal: false,
+          step: 15,
+          inputEl: inlineRest,
+          onDone: (num) => {
+            saveBetweenRest(num);
+            inlineRest.value = wo.restBetweenExSec;
+            toast(`Rest between exercises: ${wo.restBetweenExSec}s`);
+          },
+        });
+      };
+    }
+
+    // Warm-up & Stretching phase handlers
+    const stopPhaseTimer = () => {
+      if (ui.phaseTimer && ui.phaseTimer.handle) clearInterval(ui.phaseTimer.handle);
+      ui.phaseTimer = null;
+    };
+    ov.querySelectorAll("[data-phase-guide]").forEach((b) => {
+      b.onclick = () => {
+        const [pk, idxStr] = b.dataset.phaseGuide.split(":");
+        const d = wo[pk] && wo[pk].drills[Number(idxStr)];
+        if (d) openDrillGuideModal(d, pk);
+      };
+    });
+    ov.querySelectorAll("[data-phase-skip]").forEach((b) => {
+      b.onclick = () => {
+        const pk = b.dataset.phaseSkip;
+        stopPhaseTimer();
+        wo[pk].skipped = true;
+        persistActiveWorkout();
+        toast(pk === "warmup" ? "Warm-Up skipped" : "Stretching skipped");
+        renderWorkoutOverlay(pk === "warmup" ? { focusExIdx: 0 } : {});
+      };
+    });
+    ov.querySelectorAll("[data-phase-all]").forEach((b) => {
+      b.onclick = () => {
+        const pk = b.dataset.phaseAll;
+        stopPhaseTimer();
+        wo[pk].drills.forEach((d) => (d.completed = true));
+        persistActiveWorkout();
+        if (state.settings.soundEnabled) Audio.playBeep();
+        renderWorkoutOverlay(pk === "warmup" ? { focusExIdx: 0 } : {});
+      };
+    });
+    ov.querySelectorAll("[data-phase-undo]").forEach((b) => {
+      b.onclick = () => {
+        const pk = b.dataset.phaseUndo;
+        wo[pk].skipped = false;
+        wo[pk].drills.forEach((d) => (d.completed = false));
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-phase-chk]").forEach((b) => {
+      b.onclick = () => {
+        const [pk, idxStr] = b.dataset.phaseChk.split(":");
+        const d = wo[pk].drills[Number(idxStr)];
+        d.completed = !d.completed;
+        stopPhaseTimer();
+        persistActiveWorkout();
+        if (d.completed && state.settings.soundEnabled) Audio.playBeep();
+        const allDone = wo[pk].drills.every((x) => x.completed);
+        renderWorkoutOverlay(pk === "warmup" && allDone ? { focusExIdx: 0 } : {});
+      };
+    });
+    ov.querySelectorAll("[data-phase-timer]").forEach((b) => {
+      b.onclick = () => {
+        const [pk, idxStr] = b.dataset.phaseTimer.split(":");
+        const idx = Number(idxStr);
+        if (ui.phaseTimer && ui.phaseTimer.phaseKey === pk && ui.phaseTimer.idx === idx) {
+          stopPhaseTimer();
+          renderWorkoutOverlay();
+          return;
+        }
+        stopPhaseTimer();
+        const d = wo[pk].drills[idx];
+        ui.phaseTimer = { phaseKey: pk, idx, remaining: d.durationSec || 30, handle: null };
+        ui.phaseTimer.handle = setInterval(() => {
+          ui.phaseTimer.remaining -= 1;
+          const btnEl = ov.querySelector(`[data-phase-timer="${pk}:${idx}"]`);
+          if (btnEl) btnEl.textContent = `⏸ ${ui.phaseTimer.remaining}s`;
+          if (ui.phaseTimer.remaining <= 0) {
+            d.completed = true;
+            stopPhaseTimer();
+            persistActiveWorkout();
+            if (state.settings.soundEnabled) Audio.playTimerDone();
+            const allDone = wo[pk].drills.every((x) => x.completed);
+            renderWorkoutOverlay(pk === "warmup" && allDone ? { focusExIdx: 0 } : {});
+          }
+        }, 1000);
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-edit-between-rest]").forEach((b) => {
+      b.onclick = () => {
+        showPromptModal({
+          title: "Rest Between Exercises",
+          message: "Applies automatically after finishing the last set of an exercise.",
+          label: "Duration (seconds)",
+          value: wo.restBetweenExSec ?? 90,
+          step: "15",
+          min: "0",
+          max: "600",
+          presets: [
+            { label: "30s", value: 30 },
+            { label: "45s", value: 45 },
+            { label: "60s", value: 60 },
+            { label: "90s", value: 90 },
+            { label: "120s", value: 120 },
+            { label: "180s", value: 180 },
+          ],
+          onConfirm: (raw) => {
+            saveBetweenRest(raw);
+            if (inlineRest) inlineRest.value = wo.restBetweenExSec;
+            toast(`Rest between exercises: ${wo.restBetweenExSec}s`);
+          },
+        });
+      };
+    });
+
+    const ssBtn = ov.querySelector("#wo-superset-btn");
+    if (ssBtn) {
+      ssBtn.onclick = () =>
+        openSupersetModal(wo.entries, () => {
+          const sess = getSessionById(wo.sessionId);
+          if (sess) {
+            wo.entries.forEach((en) => {
+              const cfg = sess.exercises.find((c) => c.exerciseId === en.exerciseId);
+              if (cfg) {
+                if (en.supersetGroup) cfg.supersetGroup = en.supersetGroup;
+                else delete cfg.supersetGroup;
+              }
+            });
+          }
+          persistActiveWorkout();
+          renderWorkoutOverlay();
+        });
+    }
+
+    ov.querySelectorAll("[data-wo-info]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.woInfo)));
+    ov.querySelectorAll("[data-open-plates]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.openPlates);
+        const ex = getExerciseById(wo.entries[eI].exerciseId);
+        const firstUnfinished = wo.entries[eI].sets.findIndex((s) => !s.completed);
+        const sI = firstUnfinished >= 0 ? firstUnfinished : 0;
+        if (isKettlebellLike(ex)) openKettlebellPickerModal(eI, sI);
+        else openPlateCalculatorModal(eI, sI);
+      };
+    });
+    ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = () => openReplaceExerciseModal(Number(b.dataset.woReplace))));
+    ov.querySelectorAll("[data-wo-wt]").forEach((inp) => {
+      inp.onclick = () => {
+        const [eI, sI] = inp.dataset.woWt.split(":").map(Number);
+        ui.lastFocusExIdx = eI;
+        const ex = getExerciseById(wo.entries[eI].exerciseId);
+        const equipButton = isBarbellLike(ex)
+          ? { label: "Barbell Plates", onClick: () => openPlateCalculatorModal(eI, sI) }
+          : isDumbbellLike(ex)
+          ? { label: "Dumbbell Load", onClick: () => openPlateCalculatorModal(eI, sI) }
+          : isKettlebellLike(ex)
+          ? { label: "Kettlebell", onClick: () => openKettlebellPickerModal(eI, sI) }
+          : null;
+
+        openNumpad({
+          label: `${ex ? ex.name : ""} • Set ${sI + 1} Weight`,
+          value: inp.value,
+          unitSuffix: unit,
+          allowDecimal: true,
+          step: unit === "lb" ? 5 : 2.5,
+          inputEl: inp,
+          equipButton,
+          onChange: (num) => {
+            wo.entries[eI].sets[sI].weight = Storage.toKg(num, unit);
+            persistActiveWorkout();
+            const card = ov.querySelector(`[data-ex-card="${eI}"]`);
+            const hintBtn = card && card.querySelector("[data-open-plates]");
+            if (hintBtn && ex) hintBtn.textContent = `◎ ${formatPlateHint(ex, wo.entries[eI], unit)}`;
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-rep]").forEach((inp) => {
+      inp.onclick = () => {
+        const [eI, sI] = inp.dataset.woRep.split(":").map(Number);
+        ui.lastFocusExIdx = eI;
+        const ex = getExerciseById(wo.entries[eI].exerciseId);
+        openNumpad({
+          label: `${ex ? ex.name : ""} • Set ${sI + 1} Reps`,
+          value: inp.value,
+          unitSuffix: "reps",
+          allowDecimal: false,
+          step: 1,
+          inputEl: inp,
+          onChange: (num) => {
+            wo.entries[eI].sets[sI].reps = Math.max(0, Math.round(num));
+            persistActiveWorkout();
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-st-btn]").forEach((btn) => {
+      btn.onclick = () => {
+        const [eI, sI] = btn.dataset.stBtn.split(":").map(Number);
+        ui.lastFocusExIdx = eI;
+        toggleSetTimer(eI, sI);
+      };
+    });
+    ov.querySelectorAll("[data-wo-check]").forEach((btn) => {
+      btn.onclick = () => {
+        const [eI, sI] = btn.dataset.woCheck.split(":").map(Number);
+        ui.lastFocusExIdx = eI;
+        const entry = wo.entries[eI];
+        const st = entry.sets[sI];
+        st.completed = !st.completed;
+        persistActiveWorkout();
+        if (st.completed) {
+          if (state.settings.soundEnabled) Audio.playBeep();
+          const upNext = computeUpNext(wo, eI, sI);
+          if (upNext.type === "done") {
+            toast("All sets complete! Tap Finish to save.");
+            renderWorkoutOverlay({ focusExIdx: eI });
+          } else {
+            startRestTimer(upNext.restSec, upNext);
+          }
+        } else {
+          renderWorkoutOverlay({ focusExIdx: eI });
+        }
+      };
+    });
+    ov.querySelectorAll("[data-wo-addset]").forEach((btn) => {
+      btn.onclick = () => {
+        const eI = Number(btn.dataset.woAddset);
+        const entry = wo.entries[eI];
+        const last = entry.sets[entry.sets.length - 1] || {};
+        entry.sets.push({ ...last, completed: false });
+        persistActiveWorkout();
+        renderWorkoutOverlay({ focusExIdx: eI });
+      };
+    });
+    ov.querySelectorAll("[data-wo-rmset]").forEach((btn) => {
+      btn.onclick = () => {
+        const eI = Number(btn.dataset.woRmset);
+        wo.entries[eI].sets.pop();
+        persistActiveWorkout();
+        renderWorkoutOverlay({ focusExIdx: eI });
+      };
+    });
+    const rm = ov.querySelector("#rest-minus");
+    if (rm) rm.onclick = () => {
+      ui.restTimer.remaining = Math.max(1, ui.restTimer.remaining - 15);
+      updateRestOverlayTick();
+    };
+    const rp = ov.querySelector("#rest-plus");
+    if (rp) rp.onclick = () => {
+      ui.restTimer.remaining += 15;
+      ui.restTimer.total = Math.max(ui.restTimer.total, ui.restTimer.remaining);
+      updateRestOverlayTick();
+    };
+    const rs = ov.querySelector("#rest-skip");
+    if (rs) rs.onclick = () => {
+      const focusExIdx = ui.restTimer && ui.restTimer.upNext && ui.restTimer.upNext.exIdx != null
+        ? ui.restTimer.upNext.exIdx
+        : ui.lastFocusExIdx;
+      stopRestTimer();
+      renderWorkoutOverlay({ focusExIdx });
+    };
+  }
+
+  function openQuickAddExerciseToWorkout() {
+    let q = "";
+    function draw() {
+      const hits = allExercises()
+        .filter((e) => !q || e.name.toLowerCase().includes(q) || e.focusArea.toLowerCase().includes(q))
+        .slice(0, 30);
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">Add Exercise to Workout</h3>
+          <button class="icon-btn" data-close-modal>✕</button>
+        </div>
+        <div class="modal-body">
+          <input class="text-input" id="qa-search" placeholder="Search 500+ exercises..." value="${esc(q)}"/>
+          <div class="history-list" style="max-height:50vh;overflow-y:auto">
+            ${hits
+              .map(
+                (e) => `
+              <button class="history-item" style="width:100%;text-align:left;cursor:pointer" data-qa-pick="${esc(e.id)}">
+                <div><strong>${esc(e.name)}</strong><div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)}</div></div>
+                <span class="badge badge-accent">+ Add</span>
+              </button>`
+              )
+              .join("")}
+          </div>
+        </div>
+        `,
+        (root) => {
+          const si = root.querySelector("#qa-search");
+          si.focus();
+          si.oninput = () => {
+            q = si.value.trim().toLowerCase();
+            draw();
+          };
+          root.querySelectorAll("[data-qa-pick]").forEach((b) => {
+            b.onclick = () => {
+              const ex = getExerciseById(b.dataset.qaPick);
+              if (!ex) return;
+              ui.activeWorkout.entries.push(
+                buildWorkoutEntry(
+                  {
+                    exerciseId: ex.id,
+                    sets: 3,
+                    targetReps: ex.countType === "timer" ? undefined : 10,
+                    targetSec: ex.countType === "timer" ? 45 : undefined,
+                    targetWeight: 0,
+                    restSec: 60,
+                  },
+                  ui.activeWorkout.sessionId
+                )
+              );
+              persistActiveWorkout();
+              closeModal();
+              renderWorkoutOverlay();
+              toast(`Added ${ex.name}`);
+            };
+          });
+        }
+      );
+    }
+    draw();
+  }
+
+  function finishWorkout() {
+    const wo = ui.activeWorkout;
+    if (!wo) return;
+    let totalSets = 0;
+    let totalVolume = 0;
+    wo.entries.forEach((en) => {
+      en.sets.forEach((s) => {
+        if (s.completed) {
+          totalSets += 1;
+          if (s.reps) totalVolume += (Number(s.weight) || 0) * s.reps;
+        }
+      });
+    });
+
+    if (totalSets === 0) {
+      showConfirmModal({
+        title: "Save Empty Workout?",
+        message: "No sets are checked off yet. Save this workout anyway?",
+        confirmText: "Save Anyway",
+        onConfirm: () => commitFinishWorkout(wo, totalSets, totalVolume),
+      });
+      return;
+    }
+    commitFinishWorkout(wo, totalSets, totalVolume);
+  }
+
+  function commitFinishWorkout(wo, totalSets, totalVolume) {
+
+    const durationSec = Math.max(10, Math.floor((Date.now() - wo.startTime) / 1000));
+    state.workoutHistory.push({
+      id: Storage.uid("wo"),
+      sessionId: wo.sessionId,
+      sessionName: wo.sessionName,
+      date: new Date().toISOString(),
+      durationSec,
+      totalVolume,
+      totalSets,
+      entries: wo.entries,
+    });
+    save();
+    stopRestTimer();
+    stopSetTimer();
+    clearInterval(ui.workoutTickHandle);
+    ui.activeWorkout = null;
+    ui.workoutMinimized = false;
+    persistActiveWorkout();
+    renderWorkoutOverlay();
+    updateActiveBanner();
+    if (state.settings.soundEnabled) Audio.playWorkoutDone();
+
+    openModal(
+      `
+      <div class="modal-header">
+        <h3 class="modal-title">Workout Complete!</h3>
+        <button class="icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="modal-body" style="text-align:center">
+        <div style="font-size:44px;line-height:1">💪</div>
+        <h2 style="margin:4px 0 0">${esc(wo.sessionName)}</h2>
+        <div class="kpi-grid-2" style="margin-top:8px">
+          <div class="kpi-card">
+            <div class="kpi-label">Duration</div>
+            <div class="kpi-value">${Storage.formatDuration(durationSec)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Volume</div>
+            <div class="kpi-value">${Storage.formatWeight(totalVolume, state.settings.unit, 0)}</div>
+          </div>
+        </div>
+        <div class="small muted">${totalSets} completed sets saved to your Exercise Records &amp; Body Map.</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>Close</button>
+        <button class="btn btn-primary" id="btn-go-report-after">View Report</button>
+      </div>
+      `,
+      (root) => {
+        root.querySelector("#btn-go-report-after").onclick = () => {
+          closeModal();
+          switchTab("report");
+        };
+      }
+    );
+    render();
+  }
+
+  // =========================================================================
+  // 6. SETTINGS & BACKUP MODAL
+  // =========================================================================
+  function openSettingsModal() {
+    openModal(
+      `
+      <div class="modal-header">
+        <h3 class="modal-title">Settings &amp; Backup</h3>
+        <button class="icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="install-card">
+          <div>
+            <strong>Install Fit Me on Mobile</strong>
+            <div class="small muted">${
+              ui.deferredInstallPrompt
+                ? "Add to your home screen for offline workouts &amp; saved history."
+                : "iPhone Safari: tap Share → Add to Home Screen. Android Chrome: menu → Install App."
+            }</div>
+          </div>
+          ${
+            ui.deferredInstallPrompt
+              ? `<button class="btn btn-primary btn-sm" id="btn-pwa-install">Install</button>`
+              : `<span class="badge badge-accent">PWA Ready</span>`
+          }
+        </div>
+        <div class="flex-between card-flat">
+          <div>
+            <strong>Weight Unit</strong>
+            <div class="small muted">Display weights in kilograms or pounds</div>
+          </div>
+          <div class="segmented">
+            <button data-set-unit="kg" class="${state.settings.unit === "kg" ? "active" : ""}">kg</button>
+            <button data-set-unit="lb" class="${state.settings.unit === "lb" ? "active" : ""}">lb</button>
+          </div>
+        </div>
+        <div class="flex-between card-flat">
+          <div>
+            <strong>Timer Chimes</strong>
+            <div class="small muted">Subtle sound when timers finish</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="set-sound">${state.settings.soundEnabled ? "On" : "Off"}</button>
+        </div>
+        <div class="flex-between card-flat">
+          <div>
+            <strong>Export Backup (JSON)</strong>
+            <div class="small muted">Save plans, custom exercises &amp; logs</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="set-export">Export</button>
+        </div>
+        <div class="flex-between card-flat">
+          <div>
+            <strong>Import Backup (JSON)</strong>
+            <div class="small muted">Restore a previously exported file</div>
+          </div>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer">
+            Import<input type="file" accept="application/json" id="set-import" style="display:none"/>
+          </label>
+        </div>
+        <div class="flex-between card-flat">
+          <div>
+            <strong>Reset All Data</strong>
+            <div class="small muted">Clear history, logs, and custom items</div>
+          </div>
+          <button class="btn btn-danger btn-sm" id="set-reset">Reset</button>
+        </div>
+      </div>
+      `,
+      (root) => {
+        const instBtn = root.querySelector("#btn-pwa-install");
+        if (instBtn && ui.deferredInstallPrompt) {
+          instBtn.onclick = async () => {
+            ui.deferredInstallPrompt.prompt();
+            await ui.deferredInstallPrompt.userChoice;
+            ui.deferredInstallPrompt = null;
+            openSettingsModal();
+          };
+        }
+        root.querySelectorAll("[data-set-unit]").forEach((b) => {
+          b.onclick = () => {
+            state.settings.unit = b.dataset.setUnit;
+            save();
+            openSettingsModal();
+            render();
+          };
+        });
+        root.querySelector("#set-sound").onclick = () => {
+          state.settings.soundEnabled = !state.settings.soundEnabled;
+          save();
+          openSettingsModal();
+        };
+        root.querySelector("#set-export").onclick = () => {
+          const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `fit-me-backup-${Storage.todayIsoDate()}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          toast("Backup exported");
+        };
+        root.querySelector("#set-import").onchange = (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(reader.result);
+              if (!parsed || typeof parsed !== "object") throw new Error("Invalid file");
+              localStorage.setItem(Storage.STORAGE_KEY, JSON.stringify(parsed));
+              state = Storage.loadState();
+              applyTheme();
+              closeModal();
+              render();
+              toast("Backup imported");
+            } catch {
+              toast("Could not read backup JSON");
+            }
+          };
+          reader.readAsText(file);
+        };
+        root.querySelector("#set-reset").onclick = () => {
+          showConfirmModal({
+            title: "Reset All Data?",
+            message: "This clears all workout history, weight logs, custom exercises, and plans back to defaults. Cannot be undone.",
+            confirmText: "Reset Everything",
+            danger: true,
+            onConfirm: () => {
+              localStorage.removeItem(Storage.STORAGE_KEY);
+              state = Storage.createInitialState();
+              save();
+              applyTheme();
+              render();
+              toast("App reset to defaults");
+            },
+          });
+        };
+      }
+    );
+  }
+
+  // =========================================================================
+  // INIT
+  // =========================================================================
+  function init() {
+    applyTheme();
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.onclick = () => switchTab(btn.dataset.tab);
+    });
+    document.getElementById("btn-theme-toggle").onclick = () => {
+      state.settings.theme = state.settings.theme === "light" ? "dark" : "light";
+      save();
+      applyTheme();
+    };
+    document.getElementById("btn-settings").onclick = openSettingsModal;
+    document.getElementById("active-banner").onclick = () => {
+      if (!ui.activeWorkout) return;
+      ui.workoutMinimized = false;
+      renderWorkoutOverlay();
+      updateActiveBanner();
+    };
+
+    // Register Service Worker for offline mobile PWA support
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      ui.deferredInstallPrompt = e;
+    });
+
+    // Resume an in-progress workout after browser reload / mobile app switch
+    if (state.activeWorkout && Array.isArray(state.activeWorkout.entries)) {
+      ui.activeWorkout = state.activeWorkout;
+      ui.workoutMinimized = true;
+      ensureWorkoutTick();
+    }
+
+    render();
+  }
+
+  init();
+})();

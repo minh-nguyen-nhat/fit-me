@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Fit Me" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <title>Fit Me — Gym &amp; Calisthenics Tracker</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css?v=13" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11" />
+          </svg>
+        </span>
+        <div>
+          <h1 class="brand-title">Fit Me</h1>
+          <p class="header-subtitle" id="header-subtitle">Plan &amp; Schedule</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="btn-theme-toggle" title="Toggle theme" aria-label="Toggle theme">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="theme-icon">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btn-settings" title="Settings &amp; Backup" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Workout Mini Banner (when minimized) -->
+    <div id="active-banner" class="active-banner hidden" role="button" tabindex="0">
+      <div class="pulse-dot"></div>
+      <div class="active-banner-info">
+        <strong id="active-banner-title">Active Workout</strong>
+        <span id="active-banner-timer">00:00</span>
+      </div>
+      <span class="active-banner-cta">Resume →</span>
+    </div>
+
+    <!-- Main Scrollable Content -->
+    <main id="app-main" class="app-main">
+      <!-- Dynamic view rendered by js/app.js -->
+    </main>
+
+    <!-- 4-Icon Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button class="nav-item active" data-tab="plan" aria-current="page">
+        <span class="nav-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="3"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+            <path d="M9 15l2 2 4-4"/>
+          </svg>
+        </span>
+        <span class="nav-label">Plan</span>
+      </button>
+
+      <button class="nav-item" data-tab="training">
+        <span class="nav-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"/>
+          </svg>
+        </span>
+        <span class="nav-label">Training</span>
+      </button>
+
+      <button class="nav-item" data-tab="exercises">
+        <span class="nav-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            <line x1="9" y1="7" x2="16" y2="7"/>
+            <line x1="9" y1="11" x2="14" y2="11"/>
+          </svg>
+        </span>
+        <span class="nav-label">Exercises</span>
+      </button>
+
+      <button class="nav-item" data-tab="report">
+        <span class="nav-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 20V10"/>
+            <path d="M12 20V4"/>
+            <path d="M6 20v-6"/>
+            <line x1="2" y1="20" x2="22" y2="20"/>
+          </svg>
+        </span>
+        <span class="nav-label">Report</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Full-screen Live Workout Runner Overlay -->
+  <div id="workout-overlay" class="workout-overlay hidden" role="dialog" aria-modal="true" aria-label="Active workout session"></div>
+
+  <!-- Modal / Bottom Sheet Host -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Custom Mobile Numeric Keypad Host -->
+  <div id="numpad-root" class="numpad-root hidden" role="dialog" aria-label="Numeric keypad"></div>
+
+  <!-- Toast Host -->
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <!-- Scripts (zero external dependencies) -->
+  <script src="js/exercises-data.js"></script>
+  <script src="js/exercise-illustrations.js?v=13"></script>
+  <script src="js/body-map.js?v=7"></script>
+  <script src="js/default-data.js?v=7"></script>
+  <script src="js/storage.js?v=7"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/app.js?v=13"></script>
+</body>
+</html>
