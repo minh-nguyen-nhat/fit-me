@@ -1,0 +1,236 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Project: fit-1e3c8 (Fit Me fitness tracker)
+// Auth: Firebase Authentication (Google Sign-In)
+//
+// Collection: users/{userId}/fitme
+// Document ID: 'state' (single synced state document per user)
+// Fields:
+//   - version: number (optional, 1..1000) - sync schema version (e.g. 1)
+//   - updatedAt: timestamp or ISO 8601 string (optional) - last sync time
+//     - If timestamp: must be <= request.time + 5m (supports serverTimestamp())
+//     - If string: ISO 8601 format, max 40 chars (format check only; prefer timestamp)
+//   - updatedBy: string (optional, max 128 chars) - device/uid tag
+//   - ownerUid: string (optional, immutable if present) - must equal request.auth.uid
+//   - payload: map (required) - Fit Me app state snapshot with allowed keys:
+//       - version: number (optional, 1..1000)
+//       - settings: map (optional) with allowed keys:
+//           - unit: string ('kg' | 'lb')
+//           - theme: string ('dark' | 'light')
+//           - targetWeight: number (> 0, <= 1000) or null
+//           - soundEnabled: bool
+//           - barbellWeightKg: number (0..500)
+//           - dumbbellHandleKg: number (0..200)
+//           - fitnessProfile: map with allowed keys:
+//               - deadliftKg: string (max 32 chars)
+//               - pushups: string (max 32 chars)
+//               - pullups: string (max 32 chars)
+//           - activePlanId: string (max 128 chars) or null
+//       - customExercises: list (optional, max 500 entries)
+//       - exerciseNotes: map (optional, max 2000 entries)
+//       - sessions: list (optional, max 200 entries)
+//       - plans: list (optional, max 100 entries)
+//       - workoutHistory: list (optional, max 5000 entries)
+//       - weightLog: list (optional, max 5000 entries)
+//       - activeWorkout: map (optional, max 50 keys) or null
+//
+// Notes / Known Boundaries:
+//   - Firestore Security Rules (CEL) cannot iterate dynamically sized lists/maps,
+//     so nested entries inside customExercises, sessions, plans, workoutHistory,
+//     weightLog, exerciseNotes, and activeWorkout are bounded by container size
+//     limits plus Firestore's 1 MiB document size limit rather than per-element
+//     deep schemas.
+//   - No separate /users/{userId} parent document is required for access.
+//   - All other paths and docIds are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path {userId}
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the existing document via ownerUid
+    function isDocOwner() {
+      return isAuthenticated() &&
+        'ownerUid' in resource.data &&
+        resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Ensure ownerUid, if provided, matches the authenticated user
+    function uidUnchanged() {
+      return !('ownerUid' in request.resource.data) ||
+        (request.resource.data.ownerUid is string &&
+         request.resource.data.ownerUid == request.auth.uid);
+    }
+
+    // Ensure ownerUid cannot be altered or removed once stored on update
+    function uidNotModified() {
+      return (!('ownerUid' in resource.data) && uidUnchanged()) ||
+        ('ownerUid' in resource.data &&
+         'ownerUid' in request.resource.data &&
+         request.resource.data.ownerUid == resource.data.ownerUid);
+    }
+
+    // Validate required fields exist on a map
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate a map contains only allowed keys
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that a map is a map and contains only allowed keys
+    function isValidMap(mapData, allowedKeys) {
+      return mapData is map && mapData.keys().hasOnly(allowedKeys);
+    }
+
+    // Validate an optional string field with min/max length bounds
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate a list type and maximum size
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    // Validate ISO 8601 date-time string format (format check only, not calendar logic)
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    // Validate updatedAt as server/client timestamp (not far in future) or ISO 8601 string
+    function isValidUpdatedAt(val) {
+      return (val is timestamp && val <= request.time + duration.value(5, 'm')) ||
+        isValidDateString(val);
+    }
+
+    // ===============================================================
+    // Domain Validators (called on both create and update)
+    // ===============================================================
+
+    function isValidFitnessProfile(profile) {
+      return isValidMap(profile, ['deadliftKg', 'pushups', 'pullups']) &&
+        isValidOptionalString(profile, 'deadliftKg', 0, 32) &&
+        isValidOptionalString(profile, 'pushups', 0, 32) &&
+        isValidOptionalString(profile, 'pullups', 0, 32);
+    }
+
+    function isValidSettings(settings) {
+      return isValidMap(settings, [
+          'unit',
+          'theme',
+          'targetWeight',
+          'soundEnabled',
+          'barbellWeightKg',
+          'dumbbellHandleKg',
+          'fitnessProfile',
+          'activePlanId'
+        ]) &&
+        (!('unit' in settings) || settings.unit in ['kg', 'lb']) &&
+        (!('theme' in settings) || settings.theme in ['dark', 'light']) &&
+        (!('targetWeight' in settings) ||
+          settings.targetWeight == null ||
+          (settings.targetWeight is number && settings.targetWeight > 0 && settings.targetWeight <= 1000)) &&
+        (!('soundEnabled' in settings) || settings.soundEnabled is bool) &&
+        (!('barbellWeightKg' in settings) ||
+          (settings.barbellWeightKg is number && settings.barbellWeightKg >= 0 && settings.barbellWeightKg <= 500)) &&
+        (!('dumbbellHandleKg' in settings) ||
+          (settings.dumbbellHandleKg is number && settings.dumbbellHandleKg >= 0 && settings.dumbbellHandleKg <= 200)) &&
+        (!('fitnessProfile' in settings) || isValidFitnessProfile(settings.fitnessProfile)) &&
+        (!('activePlanId' in settings) ||
+          settings.activePlanId == null ||
+          (settings.activePlanId is string && settings.activePlanId.size() <= 128));
+    }
+
+    function isValidPayload(payload) {
+      return isValidMap(payload, [
+          'version',
+          'settings',
+          'customExercises',
+          'exerciseNotes',
+          'sessions',
+          'plans',
+          'workoutHistory',
+          'weightLog',
+          'activeWorkout'
+        ]) &&
+        (!('version' in payload) ||
+          (payload.version is number && payload.version >= 1 && payload.version <= 1000)) &&
+        (!('settings' in payload) || isValidSettings(payload.settings)) &&
+        (!('customExercises' in payload) || isValidList(payload.customExercises, 500)) &&
+        (!('exerciseNotes' in payload) ||
+          (payload.exerciseNotes is map && payload.exerciseNotes.size() <= 2000)) &&
+        (!('sessions' in payload) || isValidList(payload.sessions, 200)) &&
+        (!('plans' in payload) || isValidList(payload.plans, 100)) &&
+        (!('workoutHistory' in payload) || isValidList(payload.workoutHistory, 5000)) &&
+        (!('weightLog' in payload) || isValidList(payload.weightLog, 5000)) &&
+        (!('activeWorkout' in payload) ||
+          payload.activeWorkout == null ||
+          (payload.activeWorkout is map && payload.activeWorkout.size() <= 50));
+    }
+
+    function isValidFitMeState(data) {
+      return hasRequiredFields(data, ['payload']) &&
+        hasOnlyAllowedFields(data, ['version', 'updatedAt', 'updatedBy', 'ownerUid', 'payload']) &&
+        (!('version' in data) ||
+          (data.version is number && data.version >= 1 && data.version <= 1000)) &&
+        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt)) &&
+        isValidOptionalString(data, 'updatedBy', 0, 128) &&
+        uidUnchanged() &&
+        isValidPayload(data.payload);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Per-user synced Fit Me app state (strictly docId == 'state')
+    match /users/{userId}/fitme/{docId} {
+      allow read: if isOwner(userId) && docId == 'state';
+
+      allow create: if isOwner(userId) &&
+        docId == 'state' &&
+        isValidFitMeState(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+        docId == 'state' &&
+        (!('ownerUid' in resource.data) || isDocOwner()) &&
+        uidNotModified() &&
+        isValidFitMeState(request.resource.data);
+
+      allow delete: if isOwner(userId) &&
+        docId == 'state' &&
+        (!('ownerUid' in resource.data) || isDocOwner());
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
