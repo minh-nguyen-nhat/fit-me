@@ -3,15 +3,13 @@
 // and loads instantaneously even without network access.
 
 (function () {
-  const FIREBASE_CONFIG = {
-    apiKey: "AIzaSyBIDO4C6b_S3TX9KGKwxbyVsYQNeErsxPw",
-    authDomain: "fit-1e3c8.firebaseapp.com",
-    projectId: "fit-1e3c8",
-    storageBucket: "fit-1e3c8.firebasestorage.app",
-    messagingSenderId: "725209415622",
-    appId: "1:725209415622:web:6a1ab095b248d60d95fcc7",
-    measurementId: "G-RL3HPFWL2S",
-  };
+  function getFirebaseConfig() {
+    const cfg = window.FIT_ME_FIREBASE_CONFIG;
+    if (!cfg || !cfg.apiKey || !cfg.projectId || String(cfg.apiKey).startsWith("YOUR_")) {
+      return null;
+    }
+    return cfg;
+  }
 
   const SDK_VER = "10.14.1";
   const DEVICE_ID_KEY = "fit_me_device_id";
@@ -124,6 +122,15 @@
     window.FitSyncCallbacks = callbacks;
     if (initPromise) return initPromise;
 
+    const firebaseConfig = getFirebaseConfig();
+    if (!firebaseConfig) {
+      setStatus({
+        state: "signed_out",
+        error: "Cloud Sync not configured (missing Firebase environment config).",
+      });
+      return;
+    }
+
     if (!navigator.onLine) {
       setStatus({ state: "offline" });
     } else {
@@ -138,7 +145,7 @@
           import(`https://www.gstatic.com/firebasejs/${SDK_VER}/firebase-firestore.js`),
         ]);
 
-        const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
+        const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(firebaseConfig);
         const auth = authMod.getAuth(app);
         const db = fsMod.getFirestore(app);
         sdk = { app, auth, db, authMod, fsMod };
@@ -393,7 +400,7 @@
   }
 
   window.FitFirebaseSync = {
-    config: FIREBASE_CONFIG,
+    isConfigured: () => Boolean(getFirebaseConfig()),
     getStatus: () => ({ ...status }),
     onStatusChange,
     init,

@@ -51,9 +51,23 @@ A fast, offline-ready, mobile-first **gym & calisthenics fitness tracker PWA** b
 
 ## Run Locally
 ```bash
+cp js/firebase-config.example.js js/firebase-config.js  # optional: fill in for Google Sync
 python3 -m http.server 8765 --directory .
 ```
 Then open `http://127.0.0.1:8765/`.
+
+## Firebase Google Cloud Sync (GitHub Actions Secrets)
+No Firebase keys are committed to git. `js/firebase-config.js` is gitignored and generated at deploy time by [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) from repository secrets (**Settings → Secrets and variables → Actions**):
+- `FIREBASE_API_KEY`
+- `FIREBASE_AUTH_DOMAIN`
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_STORAGE_BUCKET`
+- `FIREBASE_MESSAGING_SENDER_ID`
+- `FIREBASE_APP_ID`
+- `FIREBASE_MEASUREMENT_ID`
+
+Also publish `firestore.rules` in Firebase Console (or run `npx -y firebase-tools@latest deploy --only firestore:rules`), enable **Google Sign-In**, and add your domain (`minh-nguyen-nhat.github.io`) to **Authorized domains**.
+If secrets are not set, the app still deploys cleanly and runs in local-only offline mode.
 
 ## Regenerate the 500-Exercise Library
 ```bash
