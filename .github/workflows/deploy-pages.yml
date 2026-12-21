@@ -26,6 +26,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Generate Firebase config from secret
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN || 'fit-1e3c8.firebaseapp.com' }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || 'fit-1e3c8' }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET || 'fit-1e3c8.firebasestorage.app' }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID || '725209415622' }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID || '1:725209415622:web:6a1ab095b248d60d95fcc7' }}
+          FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_MEASUREMENT_ID || 'G-RL3HPFWL2S' }}
+        run: |
+          if [ -n "$FIREBASE_API_KEY" ]; then
+            cat > js/firebase-config.js <<EOF
+          window.FIT_ME_FIREBASE_CONFIG = {
+            apiKey: "${FIREBASE_API_KEY}",
+            authDomain: "${FIREBASE_AUTH_DOMAIN}",
+            projectId: "${FIREBASE_PROJECT_ID}",
+            storageBucket: "${FIREBASE_STORAGE_BUCKET}",
+            messagingSenderId: "${FIREBASE_MESSAGING_SENDER_ID}",
+            appId: "${FIREBASE_APP_ID}",
+            measurementId: "${FIREBASE_MEASUREMENT_ID}"
+          };
+          EOF
+          else
+            echo "FIREBASE_API_KEY secret not set; deploying in local-only mode."
+            echo "window.FIT_ME_FIREBASE_CONFIG = null;" > js/firebase-config.js
+          fi
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
