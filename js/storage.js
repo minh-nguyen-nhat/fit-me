@@ -41,6 +41,9 @@
         else s.cooldown = s.cooldown.map((d) => window.FitDefaults.enrichDrill(d, "cooldown"));
         if (!s.difficulty) s.difficulty = "medium";
         if (s.restBetweenExSec == null) s.restBetweenExSec = 90;
+        if (!Array.isArray(s.focusAreas) || !s.focusAreas.length) {
+          s.focusAreas = s.focus ? [s.focus] : ["Full Body"];
+        }
       });
       return {
         ...base,
