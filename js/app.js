@@ -44,9 +44,13 @@
     exSearch: "",
     exCategory: "all", // all | gym | calisthenics | custom
     exArea: "All",
+    exEquipment: "All",
     exCountType: "all", // all | reps | timer
     exLimit: 40,
     reportPeriod: "total", // week | month | year | total
+    reportTab: "overview", // overview | history
+    historySearch: "",
+    expandedHistoryId: null,
     selectedMuscle: null,
     activeWorkout: null, // { sessionId, sessionName, startTime, restBetweenExSec, entries: [...] }
     workoutMinimized: false,
@@ -56,6 +60,174 @@
     exDetailTab: "guide", // guide | records
     deferredInstallPrompt: null,
   };
+
+  // Multi-focus helpers (#10)
+  function getSessionFocusAreas(sess) {
+    if (!sess) return ["Full Body"];
+    if (Array.isArray(sess.focusAreas) && sess.focusAreas.length) return sess.focusAreas;
+    const raw = String(sess.focus || "").trim();
+    if (!raw) return ["Full Body"];
+    const lower = raw.toLowerCase();
+    if (lower === "upper body") return ["Chest", "Back", "Shoulders", "Biceps", "Triceps"];
+    if (lower === "lower body") return ["Quads", "Hamstrings", "Glutes", "Calves"];
+    const parts = raw.split(",").map((p) => p.trim()).filter(Boolean);
+    return parts.length ? parts : ["Full Body"];
+  }
+
+  function getCombinedDrillsForFocus(areas, phaseKey) {
+    const list = Array.isArray(areas) && areas.length ? areas : ["Full Body"];
+    const seen = new Set();
+    const out = [];
+    list.forEach((a) => {
+      const src = phaseKey === "warmup" ? Defaults.getWarmupForFocus(a) : Defaults.getStretchesForFocus(a);
+      (src || []).forEach((d) => {
+        if (!seen.has(d.name)) {
+          seen.add(d.name);
+          out.push(JSON.parse(JSON.stringify(d)));
+        }
+      });
+    });
+    return out.slice(0, phaseKey === "warmup" ? 5 : 4);
+  }
+
+  // Smart ranking & suggestion engine for adding exercises to a session (#13)
+  function rankExercisesForSession(exercises, sessionFocusAreas, existingEntries = []) {
+    const focusSet = new Set(
+      (sessionFocusAreas || []).flatMap((a) => {
+        const l = String(a).toLowerCase();
+        if (l === "upper body") return ["Chest", "Back", "Shoulders", "Biceps", "Triceps"];
+        if (l === "lower body") return ["Quads", "Hamstrings", "Glutes", "Calves"];
+        return [a];
+      })
+    );
+    const hasFullBody = focusSet.has("Full Body");
+    const usedIds = new Set(existingEntries.map((e) => e.exerciseId));
+    const areaCounts = {};
+    const equipCounts = {};
+    const patternSet = new Set();
+    existingEntries.forEach((en) => {
+      const ex = getExerciseById(en.exerciseId);
+      if (!ex) return;
+      areaCounts[ex.focusArea] = (areaCounts[ex.focusArea] || 0) + 1;
+      equipCounts[ex.equipment] = (equipCounts[ex.equipment] || 0) + 1;
+      if (ex.pattern) patternSet.add(ex.pattern);
+    });
+
+    return exercises
+      .map((ex) => {
+        let score = 0;
+        let reason = "";
+        let tagType = "rec";
+        const isAdded = usedIds.has(ex.id);
+        const primaryMatch = hasFullBody || focusSet.has(ex.focusArea);
+        const secondaryMatch = Array.isArray(ex.secondaryMuscles) && ex.secondaryMuscles.some((m) => focusSet.has(m));
+        const curAreaCount = areaCounts[ex.focusArea] || 0;
+
+        if (primaryMatch) {
+          score += 100;
+          if (!hasFullBody && curAreaCount === 0) {
+            score += 55;
+            reason = `Covers ${ex.focusArea}`;
+          } else if (!hasFullBody && curAreaCount === 1) {
+            score += 20;
+            reason = `More ${ex.focusArea}`;
+          } else {
+            reason = ex.focusArea;
+          }
+        } else if (secondaryMatch) {
+          score += 42;
+          reason = "Synergy";
+          tagType = "synergy";
+        } else if (ex.focusArea === "Core" && existingEntries.length >= 2 && !areaCounts.Core) {
+          score += 28;
+          reason = "Core finisher";
+          tagType = "synergy";
+        }
+
+        if (ex.pattern && !patternSet.has(ex.pattern)) score += 16;
+        if (["Barbell", "Dumbbell", "Bodyweight", "Pull-up Bar"].includes(ex.equipment)) score += 10;
+        if (equipCounts[ex.equipment] >= 3) score -= 8;
+        if (ex.difficulty === "Beginner" || ex.difficulty === "Intermediate") score += 4;
+        if (isAdded) {
+          score -= 120;
+          reason = "Added";
+          tagType = "added";
+        }
+        return { ex, score, reason, tagType, primaryMatch, isAdded };
+      })
+      .sort((a, b) => b.score - a.score || a.ex.name.localeCompare(b.ex.name));
+  }
+
+  // Browser / Mobile Hardware Back Button Guard (#9)
+  let currentModalOnClose = null;
+  let lastBackHandledAt = 0;
+  function pushBackGuard() {
+    try {
+      if (!window.history || !window.history.pushState) return;
+      if (window.history.state && window.history.state.fitmeGuard === "active") return;
+      window.history.pushState({ fitmeGuard: "active" }, "");
+    } catch {}
+  }
+
+  function handleBackNavigation() {
+    const now = Date.now();
+    if (now - lastBackHandledAt < 80) return;
+    lastBackHandledAt = now;
+
+    // 1. Custom select popover
+    if (activeSelectMenu) {
+      closeCustomSelect();
+      return;
+    }
+    // 2. Rest overlay (keep workout, just skip? No — better minimize workout overlay)
+    // 3. Mobile numpad
+    const numpadRoot = document.getElementById("numpad-root");
+    if (numpadRoot && !numpadRoot.classList.contains("hidden")) {
+      closeNumpad();
+      return;
+    }
+    // 4. Open modal / sheet
+    const modalRoot = document.getElementById("modal-root");
+    if (modalRoot && !modalRoot.classList.contains("hidden")) {
+      const cb = currentModalOnClose;
+      currentModalOnClose = null;
+      closeModal();
+      if (cb) cb();
+      return;
+    }
+    // 5. Full-screen live workout overlay -> minimize instead of exiting!
+    if (ui.activeWorkout && !ui.workoutMinimized) {
+      ui.workoutMinimized = true;
+      renderWorkoutOverlay();
+      updateActiveBanner();
+      toast("Workout minimized (tap top bar to resume)");
+      return;
+    }
+    // 6. Report sub-tab History -> back to Overview
+    if (ui.tab === "report" && ui.reportTab === "history") {
+      ui.reportTab = "overview";
+      render();
+      return;
+    }
+    // 7. Non-home tab -> back to Plan
+    if (ui.tab !== "plan") {
+      switchTab("plan", { fromPop: true });
+      return;
+    }
+  }
+
+  function hasAnyOverlayOrSubpage() {
+    const modalRoot = document.getElementById("modal-root");
+    const numpadRoot = document.getElementById("numpad-root");
+    return Boolean(
+      activeSelectMenu ||
+        (numpadRoot && !numpadRoot.classList.contains("hidden")) ||
+        (modalRoot && !modalRoot.classList.contains("hidden")) ||
+        (ui.activeWorkout && !ui.workoutMinimized) ||
+        (ui.tab === "report" && ui.reportTab === "history") ||
+        ui.tab !== "plan"
+    );
+  }
 
   function persistActiveWorkout() {
     state.activeWorkout = ui.activeWorkout || null;
@@ -228,7 +400,11 @@
 
       const wrap = document.createElement("div");
       wrap.className = "cselect-wrap";
-      if (sel.style.flex) wrap.style.flex = sel.style.flex;
+      if (sel.style.flex) {
+        wrap.style.flex = sel.style.flex === "1" ? "1 1 0%" : sel.style.flex;
+        wrap.style.minWidth = "0";
+        wrap.style.width = "auto";
+      }
       if (sel.style.minWidth) wrap.style.minWidth = sel.style.minWidth;
 
       sel.style.display = "none";
@@ -359,14 +535,29 @@
     closeCustomSelect();
     const root = document.getElementById("modal-root");
     root.classList.toggle("is-dialog", Boolean(opts.isDialog));
-    root.innerHTML = `<div class="modal-sheet ${opts.isDialog ? "dialog-compact" : ""}">${html}</div>`;
+    const sheetCls = ["modal-sheet"];
+    if (opts.isDialog) sheetCls.push("dialog-compact");
+    if (opts.sheetClass) sheetCls.push(opts.sheetClass);
+    root.innerHTML = `<div class="${sheetCls.join(" ")}">${html}</div>`;
     root.classList.remove("hidden");
+    currentModalOnClose = opts.onClose || null;
+    pushBackGuard();
     syncBodyScrollLock();
     root.onclick = (e) => {
-      if (e.target === root) closeModal();
+      if (e.target === root) {
+        const cb = currentModalOnClose;
+        currentModalOnClose = null;
+        closeModal();
+        if (cb) cb();
+      }
     };
     root.querySelectorAll("[data-close-modal]").forEach((btn) => {
-      btn.onclick = closeModal;
+      btn.onclick = () => {
+        const cb = currentModalOnClose;
+        currentModalOnClose = null;
+        closeModal();
+        if (cb) cb();
+      };
     });
     if (onBind) onBind(root);
     enhanceSelects(root);
@@ -374,6 +565,7 @@
 
   function closeModal() {
     closeCustomSelect();
+    currentModalOnClose = null;
     const root = document.getElementById("modal-root");
     root.classList.add("hidden");
     root.classList.remove("is-dialog");
@@ -668,6 +860,7 @@
     let fresh = true;
     activeNumpad = { inputEl };
     if (inputEl) inputEl.classList.add("numpad-active-input");
+    pushBackGuard();
 
     const root = document.getElementById("numpad-root");
     const stepLabel = step % 1 === 0 ? String(step) : String(step);
@@ -1024,8 +1217,9 @@
   }
 
   // Navigation
-  function switchTab(tab) {
+  function switchTab(tab, opts = {}) {
     ui.tab = tab;
+    if (!opts.fromPop && tab !== "plan") pushBackGuard();
     document.querySelectorAll(".nav-item").forEach((btn) => {
       const active = btn.dataset.tab === tab;
       btn.classList.toggle("active", active);
@@ -1035,7 +1229,7 @@
       plan: "Plan & Weekly Schedule",
       training: "Training Sessions",
       exercises: `${allExercises().length} Gym & Calisthenics Exercises`,
-      report: "Progress & Analytics",
+      report: ui.reportTab === "history" ? "Workout History" : "Progress & Analytics",
     };
     document.getElementById("header-subtitle").textContent = titles[tab] || "";
     render();
@@ -1056,7 +1250,7 @@
       document.getElementById("header-subtitle").textContent = `${allExercises().length} Gym & Calisthenics Exercises`;
       renderExercisesView(main);
     } else if (ui.tab === "report") {
-      document.getElementById("header-subtitle").textContent = "Progress & Analytics";
+      document.getElementById("header-subtitle").textContent = ui.reportTab === "history" ? "Workout History" : "Progress & Analytics";
       renderReportView(main);
     }
     enhanceSelects(main);
@@ -1359,6 +1553,9 @@
         })
         .join("");
       const moreCount = Math.max(0, s.exercises.length - 4);
+      const areas = getSessionFocusAreas(s);
+      const areaBadges = areas.slice(0, 3).map((a) => `<span class="badge badge-accent">${esc(a)}</span>`).join("") +
+        (areas.length > 3 ? `<span class="badge badge-accent">+${areas.length - 3}</span>` : "");
       return `
         <article class="session-card" style="--sess-color:${esc(s.color || "#a3e635")}">
           <div class="session-card-head">
@@ -1369,7 +1566,7 @@
             <span class="badge">${s.isDefault ? "Default" : "Custom"}</span>
           </div>
           <div class="flex-row flex-wrap">
-            <span class="badge badge-accent">${esc(s.focus || "Mixed")}</span>
+            ${areaBadges}
             <span class="badge">${s.exercises.length} ex</span>
             <span class="badge">Warm-Up</span>
             <span class="badge">Stretch</span>
@@ -1406,28 +1603,6 @@
       `;
     };
 
-    const recentHtml = state.workoutHistory
-      .slice()
-      .sort((a, b) => new Date(b.date) - new Date(a.date))
-      .slice(0, 6)
-      .map((w) => {
-        const dt = new Date(w.date);
-        const dateStr = dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-        return `
-          <div class="history-item">
-            <div>
-              <strong>${esc(w.sessionName)}</strong> ${w.isDemo ? '<span class="badge">Demo</span>' : ""}
-              <div class="small muted">${dateStr} • ${Storage.formatDuration(w.durationSec)} • ${w.totalSets || 0} sets</div>
-            </div>
-            <div class="flex-row">
-              <span class="badge badge-accent">${Storage.formatWeight(w.totalVolume || 0, state.settings.unit, 0)}</span>
-              <button class="btn btn-ghost btn-sm" title="Delete log" data-del-wo="${esc(w.id)}">✕</button>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
-
     container.innerHTML = `
       <section class="view-section">
         <div class="section-header flex-wrap" style="gap:8px">
@@ -1435,7 +1610,8 @@
             <h2 class="section-title">Default Sessions</h2>
             <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
           </div>
-          <div class="flex-row" style="gap:6px">
+          <div class="flex-row flex-wrap" style="gap:6px">
+            <button class="btn btn-secondary btn-sm" id="btn-go-history">History (${state.workoutHistory.length})</button>
             <button class="btn btn-secondary btn-sm" id="btn-level-guide">◎ Level Guide</button>
             <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
           </div>
@@ -1456,21 +1632,13 @@
                 <button class="btn btn-secondary btn-sm" id="btn-new-session-empty">+ Create Custom Session</button>
               </div>`
         }
-
-        <div class="card" style="margin-top:6px">
-          <div class="section-header" style="margin-bottom:10px">
-            <h3 class="section-title">Recent Workouts</h3>
-            <button class="btn btn-ghost btn-sm" data-go-report>View Report →</button>
-          </div>
-          <div class="history-list">
-            ${recentHtml || '<div class="small muted">Your completed training sessions will appear here.</div>'}
-          </div>
-        </div>
       </section>
     `;
 
     const openNew = () => openSessionBuilder(null);
     document.getElementById("btn-new-session").onclick = openNew;
+    const histBtn = document.getElementById("btn-go-history");
+    if (histBtn) histBtn.onclick = () => { ui.reportTab = "history"; switchTab("report"); };
     const guideBtn = document.getElementById("btn-level-guide");
     if (guideBtn) {
       guideBtn.onclick = () =>
@@ -1498,7 +1666,6 @@
     });
     const emptyBtn = document.getElementById("btn-new-session-empty");
     if (emptyBtn) emptyBtn.onclick = openNew;
-    container.querySelector("[data-go-report]").onclick = () => switchTab("report");
     container.querySelectorAll("[data-start-session]").forEach((b) => (b.onclick = () => startWorkout(b.dataset.startSession)));
     container.querySelectorAll("[data-edit-session]").forEach((b) => (b.onclick = () => openSessionBuilder(getSessionById(b.dataset.editSession))));
     container.querySelectorAll("[data-dup-session]").forEach((b) => {
@@ -1669,6 +1836,7 @@
           name: "",
           description: "",
           focus: "Full Body",
+          focusAreas: ["Full Body"],
           color: SESSION_COLORS[Math.floor(Math.random() * SESSION_COLORS.length)],
           restBetweenExSec: 90,
           isDefault: false,
@@ -1677,19 +1845,50 @@
           exercises: [],
         };
     if (draft.restBetweenExSec == null) draft.restBetweenExSec = 90;
-    if (!Array.isArray(draft.warmup) || !draft.warmup.length) draft.warmup = Defaults.getWarmupForFocus(draft.focus);
-    if (!Array.isArray(draft.cooldown) || !draft.cooldown.length) draft.cooldown = Defaults.getStretchesForFocus(draft.focus);
+    draft.focusAreas = getSessionFocusAreas(draft);
+    draft.focus = draft.focusAreas[0] || "Full Body";
+    if (!Array.isArray(draft.warmup) || !draft.warmup.length) draft.warmup = getCombinedDrillsForFocus(draft.focusAreas, "warmup");
+    if (!Array.isArray(draft.cooldown) || !draft.cooldown.length) draft.cooldown = getCombinedDrillsForFocus(draft.focusAreas, "cooldown");
 
-    let builderTab = "setup"; // "setup" | "picker" (single scroll surface!)
+    // Ensure every exercise row has a clean per-set weights array (in kg) (#2)
+    function ensureSetWeights(cfg) {
+      const n = Math.max(1, Number(cfg.sets) || 3);
+      if (!Array.isArray(cfg.setWeights)) {
+        const base = Number(cfg.targetWeight) || 0;
+        cfg.setWeights = Array.from({ length: n }, () => base);
+      } else if (cfg.setWeights.length < n) {
+        const fill = cfg.setWeights.length ? cfg.setWeights[cfg.setWeights.length - 1] : Number(cfg.targetWeight) || 0;
+        while (cfg.setWeights.length < n) cfg.setWeights.push(fill);
+      } else if (cfg.setWeights.length > n) {
+        cfg.setWeights = cfg.setWeights.slice(0, n);
+      }
+      return cfg.setWeights;
+    }
+    draft.exercises.forEach(ensureSetWeights);
+
+    let builderTab = "setup"; // "setup" | "picker" | "mobility"
     let pickerSearch = "";
+    let pickerArea = "All"; // "All" | focus area name
+    let pickerEquip = "All"; // "All" | equipment name
+    let pickerMode = "smart"; // "smart" | "focus" | "all"
 
     function draw() {
+      const unit = state.settings.unit;
       const exRows = draft.exercises
         .map((cfg, idx) => {
+          ensureSetWeights(cfg);
           const ex = getExerciseById(cfg.exerciseId);
           const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
-          const unit = state.settings.unit;
           const ssCol = cfg.supersetGroup ? getSupersetColor(cfg.supersetGroup) : "";
+          const setWeightPills = cfg.setWeights
+            .map(
+              (wtKg, sIdx) => `
+              <label class="set-wt-pill">
+                <span>S${sIdx + 1}</span>
+                <input type="number" min="0" step="0.5" value="${Storage.fromKg(wtKg || 0, unit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
+              </label>`
+            )
+            .join("");
           return `
             <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
               <div class="builder-ex-top">
@@ -1717,57 +1916,119 @@
                     ? `<label>Sec<input type="number" min="5" max="600" value="${cfg.targetSec || 45}" data-cfg="${idx}:targetSec"/></label>`
                     : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
                 }
-                <label>Wt (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
+                <label>Base (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
                 <label>Rest (s)<input type="number" min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>
+              </div>
+              <div class="set-weights-strip">
+                <div class="set-weights-head">
+                  <span>Weight per set (${unit})</span>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;min-height:22px" data-sync-wt="${idx}">Fill from S1</button>
+                </div>
+                <div class="set-weights-grid">${setWeightPills}</div>
               </div>
             </div>
           `;
         })
         .join("");
 
+      const renderPickerItem = (item) => {
+        const e = item.ex;
+        const tag = item.reason
+          ? `<span class="smart-tag ${item.tagType === "added" ? "added" : item.tagType === "synergy" ? "synergy" : ""}">${esc(item.reason)}</span>`
+          : "";
+        return `
+          <button class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-add-ex="${esc(e.id)}">
+            <div class="thumb-mini">${Illu.renderThumb(e)}</div>
+            <div style="min-width:0;flex:1">
+              <div class="flex-row flex-wrap" style="gap:4px">
+                <strong>${esc(e.name)}</strong>
+                ${tag}
+              </div>
+              <div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)} • ${e.countType === "timer" ? "Timer" : "Reps"}</div>
+            </div>
+            <span class="badge ${item.isAdded ? "" : "badge-accent"}">${item.isAdded ? "+ Again" : "+ Add"}</span>
+          </button>`;
+      };
+
       const pickerResultsHtml = () => {
         const q = pickerSearch.trim().toLowerCase();
-        const hits = allExercises()
-          .filter((e) => !q || e.name.toLowerCase().includes(q) || e.focusArea.toLowerCase().includes(q) || e.equipment.toLowerCase().includes(q))
-          .slice(0, 40);
-        return hits.length
-          ? hits
-              .map(
-                (e) => `
-                <button class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-add-ex="${esc(e.id)}">
-                  <div class="thumb-mini">${Illu.renderThumb(e)}</div>
-                  <div style="min-width:0;flex:1">
-                    <strong>${esc(e.name)}</strong>
-                    <div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)} • ${e.countType === "timer" ? "Timer" : "Reps"}</div>
-                  </div>
-                  <span class="badge badge-accent">+ Add</span>
-                </button>`
-              )
-              .join("")
-          : '<div class="small muted">No matching exercises</div>';
+        const filtered = allExercises().filter((e) => {
+          if (pickerArea !== "All" && e.focusArea !== pickerArea) return false;
+          if (pickerEquip !== "All" && e.equipment !== pickerEquip) return false;
+          if (q) {
+            const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        const ranked = rankExercisesForSession(filtered, draft.focusAreas, draft.exercises);
+
+        if (!ranked.length) return '<div class="empty-state">No matching exercises. Try clearing search or filters.</div>';
+
+        // Flat ranked list when searching or filtering explicitly
+        if (q || pickerArea !== "All" || pickerEquip !== "All" || pickerMode === "all") {
+          return ranked.slice(0, 60).map(renderPickerItem).join("");
+        }
+
+        if (pickerMode === "focus") {
+          const matches = ranked.filter((x) => x.primaryMatch);
+          return matches.length
+            ? `<div class="picker-group-label match"><span>🎯 Matching ${esc(draft.focusAreas.join(", "))}</span><span>${matches.length}</span></div>` +
+              matches.slice(0, 60).map(renderPickerItem).join("")
+            : '<div class="empty-state">No exact focus matches yet. Switch to All or Smart.</div>';
+        }
+
+        // Smart grouped mode (#13)
+        const unadded = ranked.filter((x) => !x.isAdded);
+        const rec = unadded.slice(0, 8);
+        const recIds = new Set(rec.map((x) => x.ex.id));
+        const matchingRest = unadded.filter((x) => x.primaryMatch && !recIds.has(x.ex.id)).slice(0, 28);
+        const matchIds = new Set(matchingRest.map((x) => x.ex.id));
+        const others = ranked.filter((x) => !recIds.has(x.ex.id) && !matchIds.has(x.ex.id)).slice(0, 25);
+
+        let html = "";
+        if (rec.length) {
+          html += `<div class="picker-group-label rec"><span>✨ Recommended to Complete Session</span><span>${rec.length}</span></div>`;
+          html += rec.map(renderPickerItem).join("");
+        }
+        if (matchingRest.length) {
+          html += `<div class="picker-group-label match"><span>🎯 More ${esc(draft.focusAreas.slice(0, 2).join(", "))}${draft.focusAreas.length > 2 ? "…" : ""}</span><span>${matchingRest.length}</span></div>`;
+          html += matchingRest.map(renderPickerItem).join("");
+        }
+        if (others.length) {
+          html += `<div class="picker-group-label"><span>All Other Exercises</span><span>${others.length}+</span></div>`;
+          html += others.map(renderPickerItem).join("");
+        }
+        return html;
       };
+
+      const focusChips = FOCUS_AREAS.map((f) => {
+        const active = draft.focusAreas.includes(f);
+        return `<button type="button" class="focus-select-chip ${active ? "active" : ""}" data-sb-focus-chip="${esc(f)}">${active ? "✓ " : ""}${esc(f)}</button>`;
+      }).join("");
 
       const setupBody = `
         <div class="form-group">
           <label class="form-label">Session Name</label>
           <input class="text-input" id="sb-name" placeholder="e.g., Push Day A, Calisthenics Core" value="${esc(draft.name)}"/>
         </div>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label class="form-label">Focus Area</label>
-            <select class="select-input" id="sb-focus">
-              ${FOCUS_AREAS.map((f) => `<option ${f === draft.focus ? "selected" : ""}>${f}</option>`).join("")}
-            </select>
+        <div class="form-group">
+          <div class="flex-between">
+            <label class="form-label">Focus Areas (${draft.focusAreas.length} selected)</label>
+            <span class="small dim">Tap multiple</span>
           </div>
+          <div class="focus-chip-grid">${focusChips}</div>
+        </div>
+        <div class="form-row-2">
           <div class="form-group">
             <label class="form-label">Rest Between Ex (s)</label>
             <input type="number" min="0" step="15" max="600" class="text-input" id="sb-rest-between" value="${draft.restBetweenExSec ?? 90}"/>
           </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Accent Color</label>
-          <div class="color-swatches">
-            ${SESSION_COLORS.map((c) => `<button type="button" class="swatch ${c === draft.color ? "active" : ""}" style="background:${c}" data-color="${c}"></button>`).join("")}
+          <div class="form-group">
+            <label class="form-label">Accent Color</label>
+            <div class="color-swatches" style="padding-top:6px">
+              ${SESSION_COLORS.map((c) => `<button type="button" class="swatch ${c === draft.color ? "active" : ""}" style="background:${c}" data-color="${c}"></button>`).join("")}
+            </div>
           </div>
         </div>
         <div class="form-group">
@@ -1785,8 +2046,25 @@
       `;
 
       const pickerBody = `
-        <input class="text-input" id="sb-picker-search" placeholder="Search 500+ exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
-        <div class="history-list" id="sb-picker-list">${pickerResultsHtml()}</div>
+        <div class="picker-body-flex">
+          <input type="search" class="text-input" id="sb-picker-search" placeholder="Search 500+ exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
+          <div class="filter-select-row">
+            <select class="select-input" id="sb-picker-area" aria-label="Filter by focus area">
+              <option value="All" ${pickerArea === "All" ? "selected" : ""}>All Focus Areas</option>
+              ${FOCUS_AREAS.map((f) => `<option value="${esc(f)}" ${pickerArea === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
+            </select>
+            <select class="select-input" id="sb-picker-equip" aria-label="Filter by equipment">
+              <option value="All" ${pickerEquip === "All" ? "selected" : ""}>All Equipment</option>
+              ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${pickerEquip === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="segmented" style="align-self:flex-start">
+            <button type="button" data-sb-pmode="smart" class="${pickerMode === "smart" ? "active" : ""}">★ Recommended</button>
+            <button type="button" data-sb-pmode="focus" class="${pickerMode === "focus" ? "active" : ""}">Focus Match</button>
+            <button type="button" data-sb-pmode="all" class="${pickerMode === "all" ? "active" : ""}">All</button>
+          </div>
+          <div class="history-list picker-scroll-list" id="sb-picker-list">${pickerResultsHtml()}</div>
+        </div>
       `;
 
       const renderBuilderPhaseList = (phaseKey, label, catalog) => {
@@ -1818,16 +2096,16 @@
               <button type="button" class="btn btn-ghost btn-sm" data-sb-drill-reset="${phaseKey}">Reset Default</button>
             </div>
             <div class="history-list">${rows || `<div class="small muted">No ${label.toLowerCase()} drills added yet.</div>`}</div>
-            <div class="flex-row" style="gap:6px">
-              <select class="select-input" data-sb-drill-pick="${phaseKey}" style="flex:1">
+            <div class="phase-add-row">
+              <select class="select-input" data-sb-drill-pick="${phaseKey}">
                 <option value="">Choose from library...</option>
                 ${catalog.map((d, ci) => `<option value="${ci}">${esc(d.name)} (${d.durationSec}s)</option>`).join("")}
               </select>
               <button type="button" class="btn btn-secondary btn-sm" data-sb-drill-add="${phaseKey}">+ Add</button>
             </div>
-            <div class="flex-row" style="gap:6px">
-              <input type="text" class="text-input" data-sb-custom-name="${phaseKey}" placeholder="Or add custom drill name..." style="flex:1"/>
-              <input type="number" min="5" max="600" step="5" class="text-input" data-sb-custom-sec="${phaseKey}" value="40" style="width:66px;text-align:center"/>
+            <div class="phase-custom-row">
+              <input type="text" class="text-input" data-sb-custom-name="${phaseKey}" placeholder="Or custom drill name..."/>
+              <input type="number" min="5" max="600" step="5" class="text-input" data-sb-custom-sec="${phaseKey}" value="40" style="text-align:center;padding:8px 4px"/>
               <button type="button" class="btn btn-primary btn-sm" data-sb-custom-add="${phaseKey}">Add</button>
             </div>
           </div>`;
@@ -1850,7 +2128,7 @@
           <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
           <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Warm-Up</button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
           ${builderTab === "setup" ? setupBody : builderTab === "picker" ? pickerBody : mobilityBody}
         </div>
         <div class="modal-footer">
@@ -1862,6 +2140,23 @@
           root.querySelectorAll("[data-sb-tab]").forEach((t) => {
             t.onclick = () => {
               builderTab = t.dataset.sbTab;
+              draw();
+            };
+          });
+
+          // Multi-select Focus Area chips (#10)
+          root.querySelectorAll("[data-sb-focus-chip]").forEach((chip) => {
+            chip.onclick = () => {
+              const area = chip.dataset.sbFocusChip;
+              const cur = new Set(draft.focusAreas);
+              if (cur.has(area)) {
+                if (cur.size <= 1) return toast("Keep at least 1 focus area selected");
+                cur.delete(area);
+              } else {
+                cur.add(area);
+              }
+              draft.focusAreas = Array.from(cur);
+              draft.focus = draft.focusAreas[0] || "Full Body";
               draw();
             };
           });
@@ -1892,8 +2187,8 @@
           root.querySelectorAll("[data-sb-drill-reset]").forEach((b) => {
             b.onclick = () => {
               const pk = b.dataset.sbDrillReset;
-              draft[pk] = pk === "warmup" ? Defaults.getWarmupForFocus(draft.focus) : Defaults.getStretchesForFocus(draft.focus);
-              toast(`Reset ${pk === "warmup" ? "Warm-Up" : "Stretching"} to ${draft.focus} defaults`);
+              draft[pk] = getCombinedDrillsForFocus(draft.focusAreas, pk);
+              toast(`Reset ${pk === "warmup" ? "Warm-Up" : "Stretching"} for ${draft.focusAreas.join(", ")}`);
               draw();
             };
           });
@@ -1929,8 +2224,6 @@
           if (nameIn) nameIn.oninput = () => (draft.name = nameIn.value);
           const descIn = root.querySelector("#sb-desc");
           if (descIn) descIn.oninput = () => (draft.description = descIn.value);
-          const focusIn = root.querySelector("#sb-focus");
-          if (focusIn) focusIn.onchange = () => (draft.focus = focusIn.value);
           const restBetweenIn = root.querySelector("#sb-rest-between");
           if (restBetweenIn) restBetweenIn.oninput = () => (draft.restBetweenExSec = Math.max(0, Number(restBetweenIn.value) || 0));
 
@@ -1952,17 +2245,43 @@
           if (ssBtn) {
             ssBtn.onclick = () => openSupersetModal(draft.exercises, () => draw());
           }
+
+          function refreshPicker(r) {
+            const list = r.querySelector("#sb-picker-list");
+            if (list) {
+              list.innerHTML = pickerResultsHtml();
+              bindAddButtons(r);
+            }
+          }
           const ps = root.querySelector("#sb-picker-search");
           if (ps) {
-            ps.focus();
-            ps.setSelectionRange(ps.value.length, ps.value.length);
             ps.oninput = () => {
               pickerSearch = ps.value;
-              const list = root.querySelector("#sb-picker-list");
-              list.innerHTML = pickerResultsHtml();
-              bindAddButtons(root);
+              refreshPicker(root);
             };
           }
+          const paSel = root.querySelector("#sb-picker-area");
+          if (paSel) {
+            paSel.onchange = () => {
+              pickerArea = paSel.value;
+              refreshPicker(root);
+            };
+          }
+          const peSel = root.querySelector("#sb-picker-equip");
+          if (peSel) {
+            peSel.onchange = () => {
+              pickerEquip = peSel.value;
+              refreshPicker(root);
+            };
+          }
+          root.querySelectorAll("[data-sb-pmode]").forEach((btn) => {
+            btn.onclick = () => {
+              pickerMode = btn.dataset.sbPmode;
+              root.querySelectorAll("[data-sb-pmode]").forEach((b) => b.classList.toggle("active", b === btn));
+              refreshPicker(root);
+            };
+          });
+
           function bindAddButtons(r) {
             r.querySelectorAll("[data-add-ex]").forEach((b) => {
               b.onclick = () => {
@@ -1972,6 +2291,7 @@
                   exerciseId: ex.id,
                   sets: 3,
                   targetWeight: 0,
+                  setWeights: [0, 0, 0],
                   restSec: 60,
                 };
                 if (ex.countType === "timer") entry.targetSec = 45;
@@ -1980,6 +2300,7 @@
                 toast(`Added ${ex.name}`);
                 const tabBtn = root.querySelector('[data-sb-tab="setup"]');
                 if (tabBtn) tabBtn.textContent = `Session (${draft.exercises.length})`;
+                refreshPicker(r);
               };
             });
           }
@@ -2008,10 +2329,48 @@
           });
           root.querySelectorAll("[data-cfg]").forEach((inp) => {
             inp.oninput = () => {
-              const [i, field] = inp.dataset.cfg.split(":");
+              const [iStr, field] = inp.dataset.cfg.split(":");
+              const i = Number(iStr);
               const val = Number(inp.value) || 0;
-              draft.exercises[Number(i)][field] =
-                field === "targetWeight" ? Storage.toKg(val, state.settings.unit) : val;
+              const cfg = draft.exercises[i];
+              if (field === "targetWeight") {
+                const kg = Storage.toKg(val, unit);
+                cfg.targetWeight = kg;
+                ensureSetWeights(cfg);
+                cfg.setWeights = cfg.setWeights.map(() => kg);
+                root.querySelectorAll(`[data-set-wt^="${i}:"]`).forEach((swIn) => {
+                  swIn.value = val;
+                });
+              } else if (field === "sets") {
+                cfg.sets = Math.max(1, Math.min(20, Math.round(val) || 1));
+                ensureSetWeights(cfg);
+              } else {
+                cfg[field] = val;
+              }
+            };
+            if (inp.dataset.cfg.endsWith(":sets")) {
+              inp.onchange = () => draw();
+            }
+          });
+          root.querySelectorAll("[data-set-wt]").forEach((inp) => {
+            inp.oninput = () => {
+              const [iStr, sStr] = inp.dataset.setWt.split(":");
+              const cfg = draft.exercises[Number(iStr)];
+              ensureSetWeights(cfg);
+              cfg.setWeights[Number(sStr)] = Storage.toKg(Number(inp.value) || 0, unit);
+              cfg.targetWeight = cfg.setWeights[0] || 0;
+            };
+          });
+          root.querySelectorAll("[data-sync-wt]").forEach((btn) => {
+            btn.onclick = () => {
+              const i = Number(btn.dataset.syncWt);
+              const cfg = draft.exercises[i];
+              ensureSetWeights(cfg);
+              const firstKg = cfg.setWeights[0] || 0;
+              cfg.setWeights = cfg.setWeights.map(() => firstKg);
+              cfg.targetWeight = firstKg;
+              draw();
+              toast(`All sets set to ${Storage.formatWeight(firstKg, unit)}`);
             };
           });
           root.querySelector("#sb-save").onclick = () => {
@@ -2025,6 +2384,7 @@
               draw();
               return toast("Add at least one exercise");
             }
+            draft.focus = draft.focusAreas[0] || "Full Body";
             if (existing) {
               Object.assign(existing, draft);
               toast(`Updated "${draft.name}"`);
@@ -2037,7 +2397,8 @@
             if (onCreated && !existing) onCreated(draft);
             else render();
           };
-        }
+        },
+        { sheetClass: "modal-picker-tall" }
       );
     }
     draw();
@@ -2053,6 +2414,7 @@
       if (ui.exCategory === "gym" && e.category !== "gym") return false;
       if (ui.exCategory === "calisthenics" && e.category !== "calisthenics") return false;
       if (ui.exArea !== "All" && e.focusArea !== ui.exArea) return false;
+      if (ui.exEquipment !== "All" && e.equipment !== ui.exEquipment) return false;
       if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
       if (q) {
         const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category}`.toLowerCase();
@@ -2101,15 +2463,20 @@
           </div>
         </div>
 
-        <div class="chip-row" id="ex-area-chips">
-          ${["All", ...FOCUS_AREAS]
-            .map((a) => `<button class="filter-chip ${ui.exArea === a ? "active" : ""}" data-ex-area="${a}">${a}</button>`)
-            .join("")}
+        <div class="filter-select-row">
+          <select class="select-input" id="ex-area-sel" aria-label="Filter by focus area">
+            <option value="All" ${ui.exArea === "All" ? "selected" : ""}>All Focus Areas</option>
+            ${FOCUS_AREAS.map((a) => `<option value="${esc(a)}" ${ui.exArea === a ? "selected" : ""}>${esc(a)}</option>`).join("")}
+          </select>
+          <select class="select-input" id="ex-equip-sel" aria-label="Filter by equipment">
+            <option value="All" ${ui.exEquipment === "All" ? "selected" : ""}>All Equipment</option>
+            ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${ui.exEquipment === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
+          </select>
         </div>
 
         <div class="flex-between">
           <span class="small muted">Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises</span>
-          ${ui.exSearch || ui.exArea !== "All" || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
+          ${ui.exSearch || ui.exArea !== "All" || ui.exEquipment !== "All" || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
         </div>
 
         <div class="ex-list" id="ex-list-grid">
@@ -2198,19 +2565,29 @@
         render();
       };
     });
-    container.querySelectorAll("[data-ex-area]").forEach((b) => {
-      b.onclick = () => {
-        ui.exArea = b.dataset.exArea;
+    const areaSel = document.getElementById("ex-area-sel");
+    if (areaSel) {
+      areaSel.onchange = () => {
+        ui.exArea = areaSel.value;
         ui.exLimit = 40;
         render();
       };
-    });
+    }
+    const equipSel = document.getElementById("ex-equip-sel");
+    if (equipSel) {
+      equipSel.onchange = () => {
+        ui.exEquipment = equipSel.value;
+        ui.exLimit = 40;
+        render();
+      };
+    }
     const clearBtn = document.getElementById("btn-clear-filters");
     if (clearBtn) {
       clearBtn.onclick = () => {
         ui.exSearch = "";
         ui.exCategory = "all";
         ui.exArea = "All";
+        ui.exEquipment = "All";
         ui.exCountType = "all";
         ui.exLimit = 40;
         render();
@@ -2259,6 +2636,10 @@
             ? `<div class="small muted">Secondary muscles: <strong style="color:var(--text)">${ex.secondaryMuscles.map(esc).join(", ")}</strong></div>`
             : ""
         }
+        <div class="card-flat note-top-card">
+          <label class="form-label" for="ex-note-in" style="color:var(--accent);margin-bottom:6px;display:block">✎ Personal Notes (auto-saved)</label>
+          <textarea class="textarea-input" id="ex-note-in" placeholder="Seat height, grip cue, pain-free angle, tempo...">${esc(userNote)}</textarea>
+        </div>
         <div class="card-flat">
           <div class="form-label" style="color:var(--accent);margin-bottom:5px">Preparation</div>
           <p style="margin:0;font-size:13.5px;line-height:1.48">${esc(ex.preparation || "Set up with stable posture, neutral spine, and braced core.")}</p>
@@ -2274,10 +2655,6 @@
           <ul class="guide-list">
             ${(Array.isArray(ex.keyTips) ? ex.keyTips : [ex.keyTips]).filter(Boolean).map((s) => `<li>${esc(s)}</li>`).join("")}
           </ul>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Personal Notes (auto-saved)</label>
-          <textarea class="textarea-input" id="ex-note-in" placeholder="Seat height, grip cue, pain-free angle, tempo...">${esc(userNote)}</textarea>
         </div>
       `;
 
@@ -2729,8 +3106,177 @@
     const deltaWt = currentWt != null && startWt != null ? currentWt - startWt : 0;
     const hasDemo = state.workoutHistory.some((w) => w.isDemo) || state.weightLog.some((w) => w.isDemo);
 
+    // History list helper (#8)
+    const renderHistoryListHtml = () => {
+      const q = (ui.historySearch || "").trim().toLowerCase();
+      const sorted = allWo
+        .slice()
+        .sort((a, b) => new Date(b.date) - new Date(a.date))
+        .filter((w) => {
+          if (!q) return true;
+          if (String(w.sessionName || "").toLowerCase().includes(q)) return true;
+          return (w.entries || []).some((en) => {
+            const ex = getExerciseById(en.exerciseId);
+            return ex && ex.name.toLowerCase().includes(q);
+          });
+        });
+      if (!sorted.length) {
+        return `<div class="empty-state"><strong>${q ? "No matching workouts" : "No workout history yet"}</strong><span>${q ? "Try another search keyword." : "Completed training sessions will appear here with full set details."}</span></div>`;
+      }
+      return sorted
+        .map((w) => {
+          const dt = new Date(w.date);
+          const dateStr = dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+          const timeStr = dt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+          const isOpen = ui.expandedHistoryId === w.id;
+          const entriesHtml = isOpen
+            ? (w.entries || [])
+                .map((en) => {
+                  const ex = getExerciseById(en.exerciseId);
+                  const chips = (en.sets || [])
+                    .filter((s) => s.completed !== false)
+                    .map((s) =>
+                      s.durationSec != null
+                        ? `${s.durationSec}s${s.weight > 0 ? ` @ ${Storage.formatWeight(s.weight, unit)}` : ""}`
+                        : `${s.reps || 0} × ${s.weight > 0 ? Storage.formatWeight(s.weight, unit) : "BW"}`
+                    )
+                    .map((txt) => `<span class="history-set-chip">${esc(txt)}</span>`)
+                    .join("");
+                  if (!chips) return "";
+                  return `
+                    <div class="history-ex-line">
+                      <strong>${esc(ex ? ex.name : en.exerciseId)}</strong>
+                      <div class="history-set-chips">${chips}</div>
+                    </div>`;
+                })
+                .filter(Boolean)
+                .join("") || `<div class="small muted" style="padding-top:8px">No completed set breakdown saved.</div>`
+            : "";
+          return `
+            <div class="history-card-exp ${isOpen ? "open" : ""}">
+              <button type="button" class="history-card-head" data-hist-toggle="${esc(w.id)}">
+                <div style="min-width:0;flex:1">
+                  <div class="flex-row flex-wrap" style="gap:5px">
+                    <strong>${esc(w.sessionName)}</strong>
+                    ${w.isDemo ? '<span class="badge">Demo</span>' : ""}
+                    ${w.sessionId === "quick-log" ? '<span class="badge badge-sky">Quick Log</span>' : ""}
+                  </div>
+                  <div class="small muted">${dateStr} • ${timeStr} • ${Storage.formatDuration(w.durationSec)} • ${w.totalSets || 0} ${w.totalSets === 1 ? "set" : "sets"}</div>
+                </div>
+                <div class="flex-row" style="gap:6px;flex-shrink:0">
+                  <span class="badge badge-accent">${Storage.formatWeight(w.totalVolume || 0, unit, 0)}</span>
+                  <span class="small dim">${isOpen ? "▴" : "▾"}</span>
+                </div>
+              </button>
+              ${
+                isOpen
+                  ? `<div class="history-card-detail">
+                       ${entriesHtml}
+                       <div class="flex-between" style="padding-top:8px;border-top:1px dashed var(--border)">
+                         <span class="small dim">Tap header to collapse</span>
+                         <button type="button" class="btn btn-danger btn-sm" data-hist-del="${esc(w.id)}">Delete Log</button>
+                       </div>
+                     </div>`
+                  : ""
+              }
+            </div>`;
+        })
+        .join("");
+    };
+
+    const subTabBar = `
+      <div class="segmented" style="align-self:flex-start">
+        <button type="button" data-rep-tab="overview" class="${ui.reportTab === "overview" ? "active" : ""}">Overview</button>
+        <button type="button" data-rep-tab="history" class="${ui.reportTab === "history" ? "active" : ""}">History (${allWo.length})</button>
+      </div>
+    `;
+
+    if (ui.reportTab === "history") {
+      container.innerHTML = `
+        <section class="view-section">
+          <div class="flex-between flex-wrap" style="gap:8px">
+            ${subTabBar}
+            ${
+              hasDemo
+                ? `<button class="btn btn-ghost btn-sm" id="btn-clear-demo">Clear Demo</button>`
+                : ""
+            }
+          </div>
+          <div class="card">
+            <div class="section-header" style="margin-bottom:10px">
+              <div>
+                <h2 class="section-title">Workout History</h2>
+                <p class="section-sub">All completed sessions — tap any workout to view sets &amp; weights</p>
+              </div>
+            </div>
+            <input type="search" class="text-input" id="hist-search-in" placeholder="Filter by session or exercise name..." value="${esc(ui.historySearch || "")}" style="width:100%;margin-bottom:10px"/>
+            <div class="history-list" id="hist-list-wrap">${renderHistoryListHtml()}</div>
+          </div>
+        </section>
+      `;
+      container.querySelectorAll("[data-rep-tab]").forEach((b) => {
+        b.onclick = () => {
+          ui.reportTab = b.dataset.repTab;
+          if (ui.reportTab === "history") pushBackGuard();
+          render();
+        };
+      });
+      const clearDemoH = document.getElementById("btn-clear-demo");
+      if (clearDemoH) {
+        clearDemoH.onclick = () => {
+          state.workoutHistory = state.workoutHistory.filter((w) => !w.isDemo);
+          state.weightLog = state.weightLog.filter((w) => !w.isDemo);
+          save();
+          render();
+          toast("Cleared demo data");
+        };
+      }
+      const bindHistItems = () => {
+        container.querySelectorAll("[data-hist-toggle]").forEach((b) => {
+          b.onclick = () => {
+            const id = b.dataset.histToggle;
+            ui.expandedHistoryId = ui.expandedHistoryId === id ? null : id;
+            render();
+          };
+        });
+        container.querySelectorAll("[data-hist-del]").forEach((b) => {
+          b.onclick = () => {
+            showConfirmModal({
+              title: "Delete Workout Log?",
+              message: "This removes the workout from your history and reports.",
+              confirmText: "Delete",
+              danger: true,
+              onConfirm: () => {
+                state.workoutHistory = state.workoutHistory.filter((w) => w.id !== b.dataset.histDel);
+                if (ui.expandedHistoryId === b.dataset.histDel) ui.expandedHistoryId = null;
+                save();
+                render();
+                toast("Workout log removed");
+              },
+            });
+          };
+        });
+      };
+      bindHistItems();
+      const hs = document.getElementById("hist-search-in");
+      if (hs) {
+        hs.oninput = () => {
+          ui.historySearch = hs.value;
+          const wrap = document.getElementById("hist-list-wrap");
+          if (wrap) {
+            wrap.innerHTML = renderHistoryListHtml();
+            bindHistItems();
+          }
+        };
+      }
+      return;
+    }
+
     container.innerHTML = `
       <section class="view-section">
+        <div class="flex-between flex-wrap" style="gap:8px">
+          ${subTabBar}
+        </div>
         <!-- 1. TOTAL -->
         <div class="card">
           <div class="section-header" style="margin-bottom:12px">
@@ -2885,8 +3431,10 @@
           <form id="weight-form" class="weight-form" style="margin-bottom:12px">
             <input type="number" step="0.1" min="20" max="400" class="text-input" id="wt-val" placeholder="Weight (${unit})" required/>
             <input type="date" class="text-input" id="wt-date" value="${Storage.todayIsoDate()}" required/>
-            <input type="text" class="text-input" id="wt-note" placeholder="Optional note..."/>
-            <button type="submit" class="btn btn-primary">Log</button>
+            <div class="weight-form-actions">
+              <input type="text" class="text-input" id="wt-note" placeholder="Optional note..."/>
+              <button type="submit" class="btn btn-primary">Log</button>
+            </div>
           </form>
 
           <div class="card-flat" style="margin-bottom:12px">
@@ -2917,6 +3465,13 @@
       </section>
     `;
 
+    container.querySelectorAll("[data-rep-tab]").forEach((b) => {
+      b.onclick = () => {
+        ui.reportTab = b.dataset.repTab;
+        if (ui.reportTab === "history") pushBackGuard();
+        render();
+      };
+    });
     container.querySelectorAll("[data-period]").forEach((b) => {
       b.onclick = () => {
         ui.reportPeriod = b.dataset.period;
@@ -3024,20 +3579,44 @@
     const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
     const lastSets = getLastSetsForExercise(cfg.exerciseId, sessionId);
     const setsCount = Math.max(1, Number(cfg.sets) || (lastSets ? lastSets.length : 3));
+    const hasConfiguredWeights = Array.isArray(cfg.setWeights) && cfg.setWeights.length > 0;
+    const hasConfiguredReps = Array.isArray(cfg.setReps) && cfg.setReps.length > 0;
+    const hasConfiguredSecs = Array.isArray(cfg.setSecs) && cfg.setSecs.length > 0;
 
     const sets = Array.from({ length: setsCount }, (_, i) => {
       const prev = lastSets ? lastSets[i] || lastSets[lastSets.length - 1] : null;
+      const cfgSetWt = hasConfiguredWeights && cfg.setWeights[i] != null ? Number(cfg.setWeights[i]) : null;
+      const startWeight =
+        cfgSetWt != null
+          ? cfgSetWt
+          : prev && prev.weight != null
+          ? prev.weight
+          : cfg.targetWeight || 0;
       if (isTimer) {
+        const cfgSetSec = hasConfiguredSecs && cfg.setSecs[i] != null ? Number(cfg.setSecs[i]) : null;
+        const startSec =
+          cfgSetSec != null
+            ? cfgSetSec
+            : prev && prev.durationSec
+            ? prev.durationSec
+            : cfg.targetSec || 45;
         return {
-          durationSec: prev && prev.durationSec ? prev.durationSec : cfg.targetSec || 45,
-          weight: prev && prev.weight != null ? prev.weight : cfg.targetWeight || 0,
+          durationSec: startSec,
+          weight: startWeight,
           prev: prev ? { durationSec: prev.durationSec, weight: prev.weight || 0 } : null,
           completed: false,
         };
       }
+      const cfgSetRep = hasConfiguredReps && cfg.setReps[i] != null ? Number(cfg.setReps[i]) : null;
+      const startRep =
+        cfgSetRep != null
+          ? cfgSetRep
+          : prev && prev.reps
+          ? prev.reps
+          : cfg.targetReps || 10;
       return {
-        reps: prev && prev.reps ? prev.reps : cfg.targetReps || 10,
-        weight: prev && prev.weight != null ? prev.weight : cfg.targetWeight || 0,
+        reps: startRep,
+        weight: startWeight,
         prev: prev ? { reps: prev.reps, weight: prev.weight || 0 } : null,
         completed: false,
       };
@@ -3058,11 +3637,13 @@
     const launch = () => {
       stopRestTimer();
       stopSetTimer();
-      const wuList = Array.isArray(sess.warmup) && sess.warmup.length ? sess.warmup : Defaults.getWarmupForFocus(sess.focus);
-      const cdList = Array.isArray(sess.cooldown) && sess.cooldown.length ? sess.cooldown : Defaults.getStretchesForFocus(sess.focus);
+      const focusAreas = getSessionFocusAreas(sess);
+      const wuList = Array.isArray(sess.warmup) && sess.warmup.length ? sess.warmup : getCombinedDrillsForFocus(focusAreas, "warmup");
+      const cdList = Array.isArray(sess.cooldown) && sess.cooldown.length ? sess.cooldown : getCombinedDrillsForFocus(focusAreas, "cooldown");
       ui.activeWorkout = {
         sessionId: sess.id,
         sessionName: sess.name,
+        focusAreas,
         startTime: Date.now(),
         restBetweenExSec: sess.restBetweenExSec ?? 90,
         warmup: { skipped: false, drills: wuList.map((d) => ({ ...d, completed: false })) },
@@ -3070,6 +3651,7 @@
         entries: sess.exercises.map((cfg) => buildWorkoutEntry(cfg, sess.id)),
       };
       ui.workoutMinimized = false;
+      pushBackGuard();
       persistActiveWorkout();
       ensureWorkoutTick();
       renderWorkoutOverlay();
@@ -3264,12 +3846,162 @@
     renderWorkoutOverlay();
   }
 
+  // Replace / Add Warm-Up or Stretch drill mid-workout & save to session (#5)
+  function openReplaceDrillModal(phaseKey, drillIdx = null) {
+    const wo = ui.activeWorkout;
+    if (!wo || !wo[phaseKey]) return;
+    const isWarmup = phaseKey === "warmup";
+    const catalog = isWarmup ? Defaults.ALL_WARMUPS : Defaults.ALL_STRETCHES;
+    const existingDrill = drillIdx != null ? wo[phaseKey].drills[drillIdx] : null;
+    let q = "";
+    let saveToSession = true;
+
+    function applyDrill(item) {
+      const enriched = { ...Defaults.enrichDrill(item, phaseKey), completed: false };
+      if (drillIdx != null) wo[phaseKey].drills[drillIdx] = enriched;
+      else wo[phaseKey].drills.push(enriched);
+      persistActiveWorkout();
+
+      if (saveToSession) {
+        const sess = getSessionById(wo.sessionId);
+        if (sess) {
+          if (!Array.isArray(sess[phaseKey])) sess[phaseKey] = [];
+          const clean = { ...enriched };
+          delete clean.completed;
+          if (drillIdx != null && sess[phaseKey][drillIdx]) sess[phaseKey][drillIdx] = clean;
+          else if (drillIdx != null && existingDrill) {
+            const matchIdx = sess[phaseKey].findIndex((d) => d.name === existingDrill.name);
+            if (matchIdx >= 0) sess[phaseKey][matchIdx] = clean;
+            else sess[phaseKey].push(clean);
+          } else {
+            sess[phaseKey].push(clean);
+          }
+          save();
+        }
+      }
+      closeModal();
+      renderWorkoutOverlay();
+      toast(
+        `${drillIdx != null ? "Swapped to" : "Added"} ${enriched.name}${saveToSession ? " (saved for next time)" : ""}`
+      );
+    }
+
+    function renderHits(root) {
+      const list = root.querySelector("#rep-drill-list");
+      if (!list) return;
+      const hits = catalog.filter(
+        (d) => !q || `${d.name} ${d.focusArea || ""} ${d.tip || ""}`.toLowerCase().includes(q)
+      );
+      list.innerHTML = hits.length
+        ? hits
+            .map((raw, ci) => {
+              const d = Defaults.enrichDrill(raw, phaseKey);
+              const fake = { name: d.name, focusArea: d.focusArea, equipment: d.equipment, pattern: d.pattern };
+              return `
+                <button type="button" class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-pick-drill="${catalog.indexOf(raw)}">
+                  <div class="thumb-mini">${Illu.renderThumb(fake)}</div>
+                  <div style="min-width:0;flex:1">
+                    <strong>${esc(d.name)}</strong>
+                    <div class="small muted">${d.durationSec || 40}s • ${esc(d.tip || "")}</div>
+                  </div>
+                  <span class="badge badge-accent">${drillIdx != null ? "Swap" : "+ Add"}</span>
+                </button>`;
+            })
+            .join("")
+        : '<div class="small muted">No matching drills found.</div>';
+
+      list.querySelectorAll("[data-pick-drill]").forEach((btn) => {
+        btn.onclick = () => {
+          const item = JSON.parse(JSON.stringify(catalog[Number(btn.dataset.pickDrill)]));
+          applyDrill(item);
+        };
+      });
+    }
+
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">${drillIdx != null ? "Replace" : "Add"} ${isWarmup ? "Warm-Up" : "Stretch"}</h3>
+          ${existingDrill ? `<div class="small muted">Swapping: ${esc(existingDrill.name)}</div>` : ""}
+        </div>
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="overflow:hidden;padding-bottom:10px">
+        <div class="picker-body-flex">
+          <label class="ss-pick-row selected" style="padding:9px 12px">
+            <input type="checkbox" id="rd-save-sess" checked/>
+            <span class="small bold">Save change to "${esc(wo.sessionName)}" for next time</span>
+          </label>
+          <input type="search" class="text-input" id="rd-search" placeholder="Search ${isWarmup ? "warm-up" : "stretch"} drills..."/>
+          <div class="phase-custom-row">
+            <input type="text" class="text-input" id="rd-custom-name" placeholder="Or custom drill name..."/>
+            <input type="number" min="5" max="600" step="5" class="text-input" id="rd-custom-sec" value="${existingDrill ? existingDrill.durationSec || 40 : 40}" style="text-align:center;padding:8px 4px"/>
+            <button type="button" class="btn btn-primary btn-sm" id="rd-custom-add">${drillIdx != null ? "Set" : "Add"}</button>
+          </div>
+          <div class="history-list picker-scroll-list" id="rep-drill-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between">
+        <div>
+          ${
+            drillIdx != null && wo[phaseKey].drills.length > 1
+              ? `<button type="button" class="btn btn-danger btn-sm" id="rd-remove">Remove</button>`
+              : ""
+          }
+        </div>
+        <button class="btn btn-secondary btn-sm" data-close-modal>Cancel</button>
+      </div>
+      `,
+      (root) => {
+        const chk = root.querySelector("#rd-save-sess");
+        chk.onchange = () => (saveToSession = chk.checked);
+        const si = root.querySelector("#rd-search");
+        si.oninput = () => {
+          q = si.value.trim().toLowerCase();
+          renderHits(root);
+        };
+        const customAdd = root.querySelector("#rd-custom-add");
+        customAdd.onclick = () => {
+          const name = root.querySelector("#rd-custom-name").value.trim();
+          const sec = Math.max(5, Math.min(600, Number(root.querySelector("#rd-custom-sec").value) || 40));
+          if (!name) return toast("Enter a custom drill name");
+          applyDrill({ name, durationSec: sec, tip: "Custom mobility drill" });
+        };
+        const rmBtn = root.querySelector("#rd-remove");
+        if (rmBtn) {
+          rmBtn.onclick = () => {
+            wo[phaseKey].drills.splice(drillIdx, 1);
+            persistActiveWorkout();
+            if (saveToSession) {
+              const sess = getSessionById(wo.sessionId);
+              if (sess && Array.isArray(sess[phaseKey])) {
+                sess[phaseKey] = wo[phaseKey].drills.map((d) => {
+                  const c = { ...d };
+                  delete c.completed;
+                  return c;
+                });
+                save();
+              }
+            }
+            closeModal();
+            renderWorkoutOverlay();
+            toast(`Removed ${existingDrill.name}`);
+          };
+        }
+        renderHits(root);
+      },
+      { sheetClass: "modal-picker-tall" }
+    );
+  }
+
   function openReplaceExerciseModal(exIdx) {
     const wo = ui.activeWorkout;
     if (!wo) return;
     const currentEntry = wo.entries[exIdx];
     const currentEx = getExerciseById(currentEntry.exerciseId);
-    let filterSameArea = true;
+    let filterArea = currentEx ? currentEx.focusArea : "All";
+    let filterEquip = "All";
     let q = "";
     let saveToSession = true;
 
@@ -3279,14 +4011,15 @@
       const hits = allExercises()
         .filter((e) => {
           if (e.id === currentEntry.exerciseId) return false;
-          if (filterSameArea && currentEx && e.focusArea !== currentEx.focusArea) return false;
+          if (filterArea !== "All" && e.focusArea !== filterArea) return false;
+          if (filterEquip !== "All" && e.equipment !== filterEquip) return false;
           if (q) {
             const hay = `${e.name} ${e.focusArea} ${e.equipment}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
         })
-        .slice(0, 40);
+        .slice(0, 50);
 
       list.innerHTML = hits.length
         ? hits
@@ -3304,7 +4037,7 @@
               </button>`
             )
             .join("")
-        : '<div class="small muted">No matching exercises found. Try turning off the focus area filter.</div>';
+        : '<div class="empty-state">No matching exercises. Try switching focus area or equipment to All.</div>';
 
       list.querySelectorAll("[data-rep-pick]").forEach((btn) => {
         btn.onclick = () => {
@@ -3330,9 +4063,17 @@
             if (sess && sess.exercises) {
               const targetIdx = sess.exercises.findIndex((c) => c.exerciseId === currentEntry.exerciseId);
               if (targetIdx >= 0) {
-                sess.exercises[targetIdx] = { ...sess.exercises[targetIdx], ...newCfg };
+                const updated = { ...sess.exercises[targetIdx], ...newCfg };
+                delete updated.setWeights;
+                delete updated.setReps;
+                delete updated.setSecs;
+                sess.exercises[targetIdx] = updated;
               } else if (sess.exercises[exIdx]) {
-                sess.exercises[exIdx] = { ...sess.exercises[exIdx], ...newCfg };
+                const updated = { ...sess.exercises[exIdx], ...newCfg };
+                delete updated.setWeights;
+                delete updated.setReps;
+                delete updated.setSecs;
+                sess.exercises[exIdx] = updated;
               }
               save();
             }
@@ -3358,18 +4099,25 @@
         </div>
         <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
       </div>
-      <div class="modal-body">
-        <label class="ss-pick-row selected" style="padding:9px 12px">
-          <input type="checkbox" id="rep-save-sess" checked/>
-          <span class="small bold">Save replacement to "${esc(wo.sessionName)}" for next time</span>
-        </label>
-        <div class="flex-row">
-          <input class="text-input" id="rep-search" placeholder="Search 500+ exercises..." style="flex:1"/>
-          <button class="btn ${filterSameArea ? "btn-primary" : "btn-secondary"} btn-sm" id="rep-area-toggle">
-            ${currentEx ? esc(currentEx.focusArea) : "Same"}
-          </button>
+      <div class="modal-body" style="overflow:hidden;padding-bottom:10px">
+        <div class="picker-body-flex">
+          <label class="ss-pick-row selected" style="padding:9px 12px">
+            <input type="checkbox" id="rep-save-sess" checked/>
+            <span class="small bold">Save replacement to "${esc(wo.sessionName)}" for next time</span>
+          </label>
+          <input type="search" class="text-input" id="rep-search" placeholder="Search 500+ exercises..."/>
+          <div class="filter-select-row">
+            <select class="select-input" id="rep-area-sel" aria-label="Filter by focus area">
+              <option value="All" ${filterArea === "All" ? "selected" : ""}>All Focus Areas</option>
+              ${FOCUS_AREAS.map((f) => `<option value="${esc(f)}" ${filterArea === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
+            </select>
+            <select class="select-input" id="rep-equip-sel" aria-label="Filter by equipment">
+              <option value="All" ${filterEquip === "All" ? "selected" : ""}>All Equipment</option>
+              ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${filterEquip === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="history-list picker-scroll-list" id="rep-list"></div>
         </div>
-        <div class="history-list" id="rep-list" style="max-height:48vh;overflow-y:auto"></div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close-modal>Cancel</button>
@@ -3378,20 +4126,24 @@
       (root) => {
         const si = root.querySelector("#rep-search");
         const saveChk = root.querySelector("#rep-save-sess");
-        const toggleBtn = root.querySelector("#rep-area-toggle");
+        const areaSel = root.querySelector("#rep-area-sel");
+        const equipSel = root.querySelector("#rep-equip-sel");
         saveChk.onchange = () => (saveToSession = saveChk.checked);
         si.oninput = () => {
           q = si.value.trim().toLowerCase();
           renderHits(root);
         };
-        toggleBtn.onclick = () => {
-          filterSameArea = !filterSameArea;
-          toggleBtn.className = `btn ${filterSameArea ? "btn-primary" : "btn-secondary"} btn-sm`;
-          toggleBtn.textContent = filterSameArea && currentEx ? currentEx.focusArea : "All Areas";
+        areaSel.onchange = () => {
+          filterArea = areaSel.value;
+          renderHits(root);
+        };
+        equipSel.onchange = () => {
+          filterEquip = equipSel.value;
           renderHits(root);
         };
         renderHits(root);
-      }
+      },
+      { sheetClass: "modal-picker-tall" }
     );
   }
 
@@ -3574,7 +4326,8 @@
                 <strong class="small">${esc(d.name)}</strong>
                 <div class="small dim">${esc(d.tip || "")}</div>
               </div>
-              <button type="button" class="timer-set-btn ${running ? "running" : ""}" style="min-width:60px" data-phase-timer="${phaseKey}:${i}">${running ? `⏸ ${ui.phaseTimer.remaining}s` : `▶ ${d.durationSec}s`}</button>
+              <button type="button" class="btn btn-secondary btn-sm phase-drill-swap-btn" data-phase-swap="${phaseKey}:${i}" title="Swap drill">⇄</button>
+              <button type="button" class="timer-set-btn ${running ? "running" : ""}" style="min-width:58px" data-phase-timer="${phaseKey}:${i}">${running ? `⏸ ${ui.phaseTimer.remaining}s` : `▶ ${d.durationSec}s`}</button>
               <button type="button" class="check-btn ${d.completed ? "done" : ""}" data-phase-chk="${phaseKey}:${i}" aria-label="Done">✓</button>
             </div>`;
         })
@@ -3587,7 +4340,8 @@
               <div class="phase-kicker">${kicker} (${doneCount}/${phase.drills.length})</div>
               <strong style="font-size:15px">${title}</strong>
             </div>
-            <div class="flex-row" style="gap:4px">
+            <div class="flex-row flex-wrap" style="gap:4px">
+              <button type="button" class="btn btn-secondary btn-sm" data-phase-add="${phaseKey}">+ Add</button>
               <button type="button" class="btn btn-ghost btn-sm" data-phase-all="${phaseKey}">Done All</button>
               <button type="button" class="btn btn-secondary btn-sm" data-phase-skip="${phaseKey}">Skip</button>
             </div>
@@ -3713,6 +4467,20 @@
         const [pk, idxStr] = b.dataset.phaseGuide.split(":");
         const d = wo[pk] && wo[pk].drills[Number(idxStr)];
         if (d) openDrillGuideModal(d, pk);
+      };
+    });
+    ov.querySelectorAll("[data-phase-swap]").forEach((b) => {
+      b.onclick = () => {
+        const [pk, idxStr] = b.dataset.phaseSwap.split(":");
+        stopPhaseTimer();
+        openReplaceDrillModal(pk, Number(idxStr));
+      };
+    });
+    ov.querySelectorAll("[data-phase-add]").forEach((b) => {
+      b.onclick = () => {
+        const pk = b.dataset.phaseAdd;
+        stopPhaseTimer();
+        openReplaceDrillModal(pk, null);
       };
     });
     ov.querySelectorAll("[data-phase-skip]").forEach((b) => {
@@ -3961,74 +4729,300 @@
   }
 
   function openQuickAddExerciseToWorkout() {
+    const wo = ui.activeWorkout;
+    if (!wo) return;
+    const sess = getSessionById(wo.sessionId);
+    const focusAreas = Array.isArray(wo.focusAreas) && wo.focusAreas.length ? wo.focusAreas : getSessionFocusAreas(sess);
     let q = "";
-    function draw() {
-      const hits = allExercises()
-        .filter((e) => !q || e.name.toLowerCase().includes(q) || e.focusArea.toLowerCase().includes(q))
-        .slice(0, 30);
-      openModal(
-        `
-        <div class="modal-header">
+    let filterArea = "All";
+    let filterEquip = "All";
+
+    function renderHits(root) {
+      const list = root.querySelector("#qa-list");
+      if (!list) return;
+      const filtered = allExercises().filter((e) => {
+        if (filterArea !== "All" && e.focusArea !== filterArea) return false;
+        if (filterEquip !== "All" && e.equipment !== filterEquip) return false;
+        if (q && !`${e.name} ${e.focusArea} ${e.equipment}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const ranked = rankExercisesForSession(filtered, focusAreas, wo.entries).slice(0, 50);
+      list.innerHTML = ranked.length
+        ? ranked
+            .map(({ ex: e, reason, tagType, isAdded }) => {
+              const tag = reason
+                ? `<span class="smart-tag ${tagType === "added" ? "added" : tagType === "synergy" ? "synergy" : ""}">${esc(reason)}</span>`
+                : "";
+              return `
+                <button type="button" class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-qa-pick="${esc(e.id)}">
+                  <div class="thumb-mini">${Illu.renderThumb(e)}</div>
+                  <div style="min-width:0;flex:1">
+                    <div class="flex-row flex-wrap" style="gap:4px">
+                      <strong>${esc(e.name)}</strong>
+                      ${tag}
+                    </div>
+                    <div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)} • ${e.countType === "timer" ? "Timer" : "Reps"}</div>
+                  </div>
+                  <span class="badge ${isAdded ? "" : "badge-accent"}">${isAdded ? "+ Again" : "+ Add"}</span>
+                </button>`;
+            })
+            .join("")
+        : '<div class="empty-state">No matching exercises found.</div>';
+
+      list.querySelectorAll("[data-qa-pick]").forEach((b) => {
+        b.onclick = () => {
+          const ex = getExerciseById(b.dataset.qaPick);
+          if (!ex) return;
+          wo.entries.push(
+            buildWorkoutEntry(
+              {
+                exerciseId: ex.id,
+                sets: 3,
+                targetReps: ex.countType === "timer" ? undefined : 10,
+                targetSec: ex.countType === "timer" ? 45 : undefined,
+                targetWeight: 0,
+                restSec: 60,
+              },
+              wo.sessionId
+            )
+          );
+          persistActiveWorkout();
+          closeModal();
+          renderWorkoutOverlay({ focusExIdx: wo.entries.length - 1 });
+          toast(`Added ${ex.name}`);
+        };
+      });
+    }
+
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
           <h3 class="modal-title">Add Exercise to Workout</h3>
-          <button class="icon-btn" data-close-modal>✕</button>
+          <div class="small muted">Suggested for: ${esc(focusAreas.slice(0, 3).join(", "))}</div>
         </div>
-        <div class="modal-body">
-          <input class="text-input" id="qa-search" placeholder="Search 500+ exercises..." value="${esc(q)}"/>
-          <div class="history-list" style="max-height:50vh;overflow-y:auto">
-            ${hits
+        <button class="icon-btn" data-close-modal>✕</button>
+      </div>
+      <div class="modal-body" style="overflow:hidden;padding-bottom:10px">
+        <div class="picker-body-flex">
+          <input type="search" class="text-input" id="qa-search" placeholder="Search 500+ exercises..."/>
+          <div class="filter-select-row">
+            <select class="select-input" id="qa-area-sel" aria-label="Filter by focus area">
+              <option value="All">All Focus Areas</option>
+              ${FOCUS_AREAS.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("")}
+            </select>
+            <select class="select-input" id="qa-equip-sel" aria-label="Filter by equipment">
+              <option value="All">All Equipment</option>
+              ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}">${esc(eq)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="history-list picker-scroll-list" id="qa-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal>Cancel</button>
+      </div>
+      `,
+      (root) => {
+        const si = root.querySelector("#qa-search");
+        const areaSel = root.querySelector("#qa-area-sel");
+        const equipSel = root.querySelector("#qa-equip-sel");
+        si.oninput = () => {
+          q = si.value.trim().toLowerCase();
+          renderHits(root);
+        };
+        areaSel.onchange = () => {
+          filterArea = areaSel.value;
+          renderHits(root);
+        };
+        equipSel.onchange = () => {
+          filterEquip = equipSel.value;
+          renderHits(root);
+        };
+        renderHits(root);
+      },
+      { sheetClass: "modal-picker-tall" }
+    );
+  }
+
+  function detectSessionTargetChanges(wo) {
+    const sess = getSessionById(wo.sessionId);
+    if (!sess || !Array.isArray(sess.exercises)) return [];
+    const changes = [];
+    wo.entries.forEach((en) => {
+      const cfg = sess.exercises.find((c) => c.exerciseId === en.exerciseId);
+      if (!cfg) return;
+      const doneSets = en.sets.filter((s) => s.completed);
+      if (!doneSets.length) return;
+      const isTimer = en.countType === "timer";
+      const totalSetsCount = Math.max(Number(cfg.sets) || en.sets.length, en.sets.length);
+
+      const oldWeights = Array.isArray(cfg.setWeights) && cfg.setWeights.length
+        ? cfg.setWeights.map((w) => Number(w) || 0)
+        : Array.from({ length: totalSetsCount }, () => Number(cfg.targetWeight) || 0);
+      const oldVals = isTimer
+        ? Array.isArray(cfg.setSecs) && cfg.setSecs.length
+          ? cfg.setSecs.map((v) => Number(v) || 45)
+          : Array.from({ length: totalSetsCount }, () => Number(cfg.targetSec) || 45)
+        : Array.isArray(cfg.setReps) && cfg.setReps.length
+        ? cfg.setReps.map((v) => Number(v) || 10)
+        : Array.from({ length: totalSetsCount }, () => Number(cfg.targetReps) || 10);
+
+      const nextWeights = Array.from({ length: totalSetsCount }, (_, i) =>
+        oldWeights[i] != null ? oldWeights[i] : oldWeights[oldWeights.length - 1] || 0
+      );
+      const nextVals = Array.from({ length: totalSetsCount }, (_, i) =>
+        oldVals[i] != null ? oldVals[i] : oldVals[oldVals.length - 1] || (isTimer ? 45 : 10)
+      );
+
+      const setDiffs = [];
+      for (let i = 0; i < en.sets.length; i++) {
+        const s = en.sets[i];
+        if (!s.completed) continue;
+        const oldW = nextWeights[i] || 0;
+        const newW = Number(s.weight) || 0;
+        const oldV = nextVals[i] || (isTimer ? 45 : 10);
+        const newV = Number(isTimer ? s.durationSec : s.reps) || 0;
+
+        const wChanged = Math.abs(newW - oldW) >= 0.05;
+        const vChanged = newV > 0 && newV !== oldV;
+
+        if (wChanged || vChanged) {
+          if (wChanged) nextWeights[i] = newW;
+          if (vChanged) nextVals[i] = newV;
+          setDiffs.push({
+            setNum: i + 1,
+            oldW,
+            newW,
+            wChanged,
+            oldV,
+            newV,
+            vChanged,
+          });
+        }
+      }
+
+      if (setDiffs.length) {
+        const ex = getExerciseById(en.exerciseId);
+        changes.push({
+          cfg,
+          isTimer,
+          name: ex ? ex.name : en.exerciseId,
+          setDiffs,
+          nextWeights,
+          nextVals,
+          newSetsCount: totalSetsCount,
+        });
+      }
+    });
+    return changes;
+  }
+
+  function promptWeightUpdatesThenFinish(wo, totalSets, totalVolume) {
+    const changes = detectSessionTargetChanges(wo);
+    if (!changes.length) {
+      commitFinishWorkout(wo, totalSets, totalVolume);
+      return;
+    }
+    const unit = state.settings.unit;
+    const fmtWt = (kg) => `${Storage.fromKg(kg, unit)} ${unit}`;
+    const fmtPair = (kg, val, isTimer, wHi, vHi) => {
+      const wtHtml = wHi ? `<span class="diff-hi">${esc(fmtWt(kg))}</span>` : `<span>${esc(fmtWt(kg))}</span>`;
+      const vText = isTimer ? `${val}s` : `${val} reps`;
+      const vHtml = vHi ? `<span class="diff-hi">${esc(vText)}</span>` : `<span>${esc(vText)}</span>`;
+      return isTimer ? `${wtHtml} <span class="dim">•</span> ${vHtml}` : `${wtHtml} <span class="dim">×</span> ${vHtml}`;
+    };
+
+    const diffHtml = changes
+      .map(
+        (c, ci) => `
+        <div class="wt-diff-card">
+          <label class="wt-diff-head">
+            <input type="checkbox" class="wt-diff-chk" data-diff-idx="${ci}" checked/>
+            <strong>${esc(c.name)}</strong>
+            <span class="badge">${c.setDiffs.length} ${c.setDiffs.length === 1 ? "set" : "sets"}</span>
+          </label>
+          <div class="wt-diff-table">
+            <div class="wt-diff-tr wt-diff-th">
+              <span>Set</span>
+              <span>Old</span>
+              <span>New</span>
+            </div>
+            ${c.setDiffs
               .map(
-                (e) => `
-              <button class="history-item" style="width:100%;text-align:left;cursor:pointer" data-qa-pick="${esc(e.id)}">
-                <div><strong>${esc(e.name)}</strong><div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)}</div></div>
-                <span class="badge badge-accent">+ Add</span>
-              </button>`
+                (d) => `
+              <div class="wt-diff-tr">
+                <span class="wt-diff-set">Set ${d.setNum}</span>
+                <span class="wt-diff-old">${fmtPair(d.oldW, d.oldV, c.isTimer, false, false)}</span>
+                <span class="wt-diff-new">${fmtPair(d.newW, d.newV, c.isTimer, d.wChanged, d.vChanged)}</span>
+              </div>`
               )
               .join("")}
           </div>
+        </div>`
+      )
+      .join("");
+
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Update Session Targets?</h3>
+          <div class="small muted">Save your new weights &amp; reps to "${esc(wo.sessionName)}" for next time.</div>
         </div>
-        `,
-        (root) => {
-          const si = root.querySelector("#qa-search");
-          si.focus();
-          si.oninput = () => {
-            q = si.value.trim().toLowerCase();
-            draw();
-          };
-          root.querySelectorAll("[data-qa-pick]").forEach((b) => {
-            b.onclick = () => {
-              const ex = getExerciseById(b.dataset.qaPick);
-              if (!ex) return;
-              ui.activeWorkout.entries.push(
-                buildWorkoutEntry(
-                  {
-                    exerciseId: ex.id,
-                    sets: 3,
-                    targetReps: ex.countType === "timer" ? undefined : 10,
-                    targetSec: ex.countType === "timer" ? 45 : undefined,
-                    targetWeight: 0,
-                    restSec: 60,
-                  },
-                  ui.activeWorkout.sessionId
-                )
-              );
-              persistActiveWorkout();
-              closeModal();
-              renderWorkoutOverlay();
-              toast(`Added ${ex.name}`);
-            };
+        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="wt-diff-list">${diffHtml}</div>
+      </div>
+      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button class="btn btn-secondary" id="wu-keep-old">Keep Old</button>
+        <button class="btn btn-primary" id="wu-save-new">Save Changes</button>
+      </div>
+      `,
+      (root) => {
+        root.querySelector("#wu-keep-old").onclick = () => {
+          closeModal();
+          commitFinishWorkout(wo, totalSets, totalVolume);
+        };
+        root.querySelector("#wu-save-new").onclick = () => {
+          let updatedCount = 0;
+          root.querySelectorAll(".wt-diff-chk").forEach((chk) => {
+            if (!chk.checked) return;
+            const c = changes[Number(chk.dataset.diffIdx)];
+            if (!c) return;
+            c.cfg.setWeights = c.nextWeights.slice();
+            c.cfg.targetWeight = c.nextWeights[0] || 0;
+            if (c.isTimer) {
+              c.cfg.setSecs = c.nextVals.slice();
+              c.cfg.targetSec = c.nextVals[0] || 45;
+            } else {
+              c.cfg.setReps = c.nextVals.slice();
+              c.cfg.targetReps = c.nextVals[0] || 10;
+            }
+            if (c.newSetsCount > (c.cfg.sets || 0)) c.cfg.sets = c.newSetsCount;
+            updatedCount += 1;
           });
-        }
-      );
-    }
-    draw();
+          if (updatedCount > 0) {
+            save();
+            toast(`Saved updates for ${updatedCount} exercise${updatedCount > 1 ? "s" : ""}`);
+          }
+          closeModal();
+          commitFinishWorkout(wo, totalSets, totalVolume);
+        };
+      },
+      { isDialog: true }
+    );
   }
 
   function finishWorkout() {
     const wo = ui.activeWorkout;
     if (!wo) return;
     let totalSets = 0;
+    let totalPlanned = 0;
     let totalVolume = 0;
     wo.entries.forEach((en) => {
+      totalPlanned += en.sets.length;
       en.sets.forEach((s) => {
         if (s.completed) {
           totalSets += 1;
@@ -4040,13 +5034,26 @@
     if (totalSets === 0) {
       showConfirmModal({
         title: "Save Empty Workout?",
-        message: "No sets are checked off yet. Save this workout anyway?",
+        message: `0 of ${totalPlanned} sets are checked off yet. Save this workout anyway?`,
         confirmText: "Save Anyway",
         onConfirm: () => commitFinishWorkout(wo, totalSets, totalVolume),
       });
       return;
     }
-    commitFinishWorkout(wo, totalSets, totalVolume);
+
+    if (totalSets < totalPlanned) {
+      const left = totalPlanned - totalSets;
+      showConfirmModal({
+        title: "Unfinished Sets Remaining",
+        message: `You completed ${totalSets} of ${totalPlanned} sets (${left} remaining). Finish workout anyway?`,
+        confirmText: "Finish Anyway",
+        cancelText: "Keep Training",
+        onConfirm: () => promptWeightUpdatesThenFinish(wo, totalSets, totalVolume),
+      });
+      return;
+    }
+
+    promptWeightUpdatesThenFinish(wo, totalSets, totalVolume);
   }
 
   function commitFinishWorkout(wo, totalSets, totalVolume) {
@@ -4096,12 +5103,19 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close-modal>Close</button>
+        <button class="btn btn-secondary" id="btn-go-hist-after">History</button>
         <button class="btn btn-primary" id="btn-go-report-after">View Report</button>
       </div>
       `,
       (root) => {
+        root.querySelector("#btn-go-hist-after").onclick = () => {
+          closeModal();
+          ui.reportTab = "history";
+          switchTab("report");
+        };
         root.querySelector("#btn-go-report-after").onclick = () => {
           closeModal();
+          ui.reportTab = "overview";
           switchTab("report");
         };
       }
@@ -4407,6 +5421,34 @@
       ui.workoutMinimized = true;
       ensureWorkoutTick();
     }
+
+    // Visual viewport tracking so virtual keyboard never covers Add Exercise lists (#12)
+    const syncViewportHeight = () => {
+      const vv = window.visualViewport;
+      const vh = vv ? vv.height : window.innerHeight;
+      document.documentElement.style.setProperty("--vvh", `${Math.round(vh)}px`);
+      const kbOpen = vv ? vh < window.innerHeight * 0.78 : false;
+      document.body.classList.toggle("kb-open", kbOpen);
+    };
+    syncViewportHeight();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncViewportHeight);
+      window.visualViewport.addEventListener("scroll", syncViewportHeight);
+    }
+    window.addEventListener("resize", syncViewportHeight);
+
+    // Hardware / browser Back button handler so Back never accidentally exits the PWA (#9)
+    try {
+      window.history.replaceState({ fitmeBase: true }, "");
+    } catch {}
+    window.addEventListener("popstate", () => {
+      if (hasAnyOverlayOrSubpage()) {
+        handleBackNavigation();
+        if (hasAnyOverlayOrSubpage()) {
+          pushBackGuard();
+        }
+      }
+    });
 
     render();
   }

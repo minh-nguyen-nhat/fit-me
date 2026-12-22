@@ -499,11 +499,27 @@ html[data-theme="light"] .mini-stat {
   border-radius: 12px;
   padding: 10px 12px;
   min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 14px;
   font-weight: 500;
   color: var(--text);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+input[type="date"].text-input {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  display: block;
+}
+
+input[type="date"].text-input::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.25em;
 }
 
 .select-input:hover, .text-input:hover, .textarea-input:hover {
@@ -1101,13 +1117,36 @@ html[data-theme="light"] select option {
 /* Weight chart & log */
 .weight-form {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   gap: 8px;
+  align-items: stretch;
+}
+
+.weight-form .text-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.weight-form-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.weight-form-actions .btn {
+  min-height: 42px;
+  padding-inline: 18px;
+  white-space: nowrap;
 }
 
 @media (min-width: 600px) {
   .weight-form {
-    grid-template-columns: 120px 145px 1fr auto;
+    grid-template-columns: 118px 158px minmax(0, 1fr) auto;
+  }
+  .weight-form-actions {
+    display: contents;
   }
 }
 
@@ -2324,6 +2363,8 @@ html[data-theme="light"] select option {
   position: relative;
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cselect-trigger {
@@ -2543,4 +2584,414 @@ html[data-theme="light"] select option {
 }
 .btn-google:hover {
   background: #f1f5f9;
+}
+
+/* =========================================================================
+   Enhancements: Multi-focus, Per-set Weights, Warm-up Add Fix, Picker KB,
+   Filters, Smart Recommendations, Expandable History, Top Note Card
+   ========================================================================= */
+
+/* Keyboard-safe tall picker modals (#12) */
+.modal-sheet.modal-picker-tall {
+  height: min(88dvh, 720px);
+  height: min(calc(var(--vvh, 100vh) * 0.9), 720px);
+  max-height: calc(var(--vvh, 100dvh) - 12px);
+}
+
+.modal-sheet.modal-picker-tall .modal-body {
+  flex: 1 1 auto;
+  min-height: 220px;
+}
+
+body.kb-open .modal-root:not(.is-dialog) {
+  align-items: flex-start;
+  padding-top: 8px;
+}
+
+body.kb-open .modal-sheet.modal-picker-tall {
+  height: calc(var(--vvh, 100vh) - 16px);
+  max-height: calc(var(--vvh, 100vh) - 16px);
+  border-radius: 18px;
+}
+
+.picker-scroll-list {
+  min-height: 220px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 12px;
+}
+
+.picker-body-flex {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 240px;
+  overflow: hidden;
+}
+
+.picker-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 6px 2px 2px;
+  margin-top: 2px;
+}
+
+.picker-group-label.rec {
+  color: var(--accent);
+}
+
+.picker-group-label.match {
+  color: var(--sky);
+}
+
+.smart-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  white-space: nowrap;
+}
+
+.smart-tag.added {
+  background: var(--surface-3);
+  color: var(--text-dim);
+  border-color: var(--border);
+}
+
+.smart-tag.synergy {
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--sky);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+/* Filter dropdown row (#11) */
+.filter-select-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.filter-select-row .cselect-trigger {
+  min-height: 36px;
+  padding: 7px 30px 7px 10px;
+  font-size: 12.5px;
+  border-radius: 10px;
+}
+
+.filter-select-row .cselect-chevron {
+  right: 9px;
+}
+
+/* Multi-select Focus Area chips (#10) */
+.focus-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.focus-select-chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  transition: all 0.14s ease;
+}
+
+.focus-select-chip:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  color: var(--text);
+}
+
+.focus-select-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Per-set weights strip inside Session Builder (#2) */
+.set-weights-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.set-weights-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.set-weights-head span {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.set-weights-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.set-wt-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 8px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+
+.set-wt-pill span {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-dim);
+}
+
+.set-wt-pill input {
+  width: 48px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  outline: none;
+}
+
+/* Warm-up / Stretch add rows fix (#7) */
+.phase-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.phase-custom-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 60px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.phase-add-row .btn,
+.phase-custom-row .btn {
+  white-space: nowrap;
+  min-height: 40px;
+  padding-inline: 12px;
+}
+
+.phase-custom-row .text-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.phase-add-row .cselect-trigger {
+  min-height: 40px;
+  padding: 8px 30px 8px 10px;
+  font-size: 13px;
+}
+
+.phase-drill-row .phase-edit-sec {
+  flex: 0 0 50px;
+  width: 50px;
+}
+
+.phase-drill-row .btn-sm,
+.phase-drill-row .check-btn,
+.phase-drill-row .timer-set-btn {
+  flex-shrink: 0;
+}
+
+.phase-drill-swap-btn {
+  padding: 5px 8px;
+  font-size: 12px;
+  min-height: 30px;
+  border-radius: 8px;
+}
+
+/* Note card highlighted above Preparation (#6) */
+.note-top-card {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-2));
+}
+
+.note-top-card .textarea-input {
+  min-height: 70px;
+  width: 100%;
+  background: var(--surface);
+}
+
+/* Expandable Workout History (#8) */
+.history-card-exp {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  transition: border-color 0.14s ease;
+}
+
+.history-card-exp.open {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.history-card-head {
+  width: 100%;
+  padding: 12px 13px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-card-detail {
+  padding: 0 13px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-ex-line {
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.history-ex-line strong {
+  font-size: 13px;
+}
+
+.history-set-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.history-set-chip {
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--accent);
+}
+
+.wt-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.wt-diff-card {
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.wt-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+
+.wt-diff-head input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.wt-diff-head strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.wt-diff-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.wt-diff-tr {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 7px 12px;
+  font-size: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.wt-diff-tr:first-child {
+  border-top: none;
+}
+
+.wt-diff-th {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  padding: 5px 12px;
+  background: rgba(148, 163, 184, 0.05);
+}
+
+.wt-diff-set {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.wt-diff-old {
+  color: var(--text-dim);
+}
+
+.wt-diff-new {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.diff-hi {
+  color: var(--accent);
+  font-weight: 800;
 }
