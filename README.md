@@ -8,7 +8,7 @@ A fast, offline-ready, mobile-first **gym & calisthenics fitness tracker PWA** b
 
 ### 1. 500 Gym & Calisthenics Exercises
 - **500 unique exercises** (`335` gym, `165` calisthenics; `450` rep-based, `50` timer-based) across 12 muscle groups (`Chest`, `Back`, `Shoulders`, `Biceps`, `Triceps`, `Forearms`, `Core`, `Quads`, `Hamstrings`, `Glutes`, `Calves`, `Full Body`).
-- **Unified textbook-style SVG guidance illustrations** (`1. START` → `2. PEAK`) with consistent dark-slate ink linework, sculpted proportions, proper equipment orientation (side-view bumper plates vs. front-view barbells, dumbbells, kettlebells, cables, pull-up bars, benches), and highlighted primary target muscles.
+- **Unified textbook-style guidance illustrations** (`1. START` → `2. PEAK`) with consistent black-and-white line-art poses, compact mobile framing, SVG fallbacks with proper equipment orientation, and highlighted primary target muscles. Selected two-frame line-art illustrations are sourced from **Everkinetic** via [wger.de](https://wger.de/) under **CC BY-SA 3.0**.
 - Complete **Preparation**, step-by-step **Execution**, **Key Tips**, auto-saved personal **Notes**, and **Records** history with quick-logging and best weight/reps/hold stats.
 - **Custom Exercises**: add exercises with **Name**, **Body Part**, **Equipment**, and **Count By (`Reps` or `Timer`)**, plus optional category, setup, and notes.
 
