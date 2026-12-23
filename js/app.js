@@ -75,6 +75,9 @@
   }
 
   function getCombinedDrillsForFocus(areas, phaseKey) {
+    if (Defaults.getCombinedDrillsForFocus) {
+      return Defaults.getCombinedDrillsForFocus(areas, phaseKey);
+    }
     const list = Array.isArray(areas) && areas.length ? areas : ["Full Body"];
     const seen = new Set();
     const out = [];
@@ -87,20 +90,20 @@
         }
       });
     });
-    return out.slice(0, phaseKey === "warmup" ? 5 : 4);
+    return out.slice(0, phaseKey === "warmup" ? 6 : 5);
   }
 
-  // Smart ranking & suggestion engine for adding exercises to a session (#13)
+  // Smart ranking & suggestion engine for adding exercises to a session (#5, #13)
   function rankExercisesForSession(exercises, sessionFocusAreas, existingEntries = []) {
-    const focusSet = new Set(
-      (sessionFocusAreas || []).flatMap((a) => {
-        const l = String(a).toLowerCase();
-        if (l === "upper body") return ["Chest", "Back", "Shoulders", "Biceps", "Triceps"];
-        if (l === "lower body") return ["Quads", "Hamstrings", "Glutes", "Calves"];
-        return [a];
-      })
-    );
-    const hasFullBody = focusSet.has("Full Body");
+    const expanded = (sessionFocusAreas || []).flatMap((a) => {
+      const l = String(a).toLowerCase();
+      if (l === "upper body") return ["Chest", "Back", "Shoulders", "Biceps", "Triceps"];
+      if (l === "lower body") return ["Quads", "Hamstrings", "Glutes", "Calves"];
+      return [a];
+    });
+    const specific = expanded.filter((a) => a && a !== "Full Body");
+    const hasFullBody = specific.length === 0;
+    const focusSet = new Set(specific.length ? specific : ["Full Body"]);
     const usedIds = new Set(existingEntries.map((e) => e.exerciseId));
     const areaCounts = {};
     const equipCounts = {};
@@ -120,7 +123,7 @@
         let tagType = "rec";
         const isAdded = usedIds.has(ex.id);
         const primaryMatch = hasFullBody || focusSet.has(ex.focusArea);
-        const secondaryMatch = Array.isArray(ex.secondaryMuscles) && ex.secondaryMuscles.some((m) => focusSet.has(m));
+        const secondaryMatch = !primaryMatch && Array.isArray(ex.secondaryMuscles) && ex.secondaryMuscles.some((m) => focusSet.has(m));
         const curAreaCount = areaCounts[ex.focusArea] || 0;
 
         if (primaryMatch) {
@@ -153,7 +156,7 @@
           reason = "Added";
           tagType = "added";
         }
-        return { ex, score, reason, tagType, primaryMatch, isAdded };
+        return { ex, score, reason, tagType, primaryMatch, secondaryMatch, isAdded };
       })
       .sort((a, b) => b.score - a.score || a.ex.name.localeCompare(b.ex.name));
   }
@@ -250,12 +253,41 @@
     }
   }
 
+  function mobilityExercises() {
+    const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const warmups = (Defaults.ALL_WARMUPS || []).map((d) => ({
+      ...d,
+      id: `warmup-${slug(d.name)}`,
+      category: "warmup",
+      countType: "timer",
+      difficulty: "Mobility",
+      secondaryMuscles: [],
+      notes: d.tip || "",
+      isMobility: true,
+    }));
+    const stretches = (Defaults.ALL_STRETCHES || []).map((d) => ({
+      ...d,
+      id: `stretch-${slug(d.name)}`,
+      category: "stretch",
+      countType: "timer",
+      difficulty: "Mobility",
+      secondaryMuscles: [],
+      notes: d.tip || "",
+      isMobility: true,
+    }));
+    return [...warmups, ...stretches];
+  }
+
+  function allExercisesWithMobility() {
+    return [...allExercises(), ...mobilityExercises()];
+  }
+
   function allExercises() {
     return [...state.customExercises, ...(window.EXERCISES_DATA || [])];
   }
 
   function getExerciseById(id) {
-    return allExercises().find((e) => e.id === id) || null;
+    return allExercises().find((e) => e.id === id) || mobilityExercises().find((e) => e.id === id) || null;
   }
 
   function getSessionById(id) {
@@ -1479,12 +1511,13 @@
 
   function openSchedulePicker(dayIdx) {
     const plan = getActivePlan();
-    const listHtml = state.sessions
+    const sortedSessions = [...state.sessions].sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)));
+    const listHtml = sortedSessions
       .map(
         (s) => `
         <button class="history-item" style="width:100%;text-align:left;cursor:pointer;border-left:4px solid ${esc(s.color || "#a3e635")}" data-pick-sess="${esc(s.id)}">
           <div>
-            <strong>${esc(s.name)}</strong>
+            <strong>${s.isFavorite ? `<span style="color:#facc15;margin-right:4px">★</span>` : ""}${esc(s.name)}</strong>
             <div class="small muted">${s.exercises.length} exercises • ~${estimateSessionMin(s)} min</div>
           </div>
           <span class="badge badge-accent">+ Add</span>
@@ -1533,8 +1566,10 @@
   // 2. TRAINING VIEW (5 default sessions + custom sessions + history)
   // =========================================================================
   function renderTrainingView(container) {
-    const defaultSessions = state.sessions.filter((s) => s.isDefault);
-    const customSessions = state.sessions.filter((s) => !s.isDefault);
+    const favoriteSessions = state.sessions.filter((s) => s.isFavorite);
+    const defaultSessions = state.sessions.filter((s) => s.isDefault && !s.isFavorite);
+    const customSessions = state.sessions.filter((s) => !s.isDefault && !s.isFavorite);
+    const totalCustomCount = state.sessions.filter((s) => !s.isDefault).length;
 
     const renderSessionCard = (s) => {
       const preview = s.exercises
@@ -1557,13 +1592,16 @@
       const areaBadges = areas.slice(0, 3).map((a) => `<span class="badge badge-accent">${esc(a)}</span>`).join("") +
         (areas.length > 3 ? `<span class="badge badge-accent">+${areas.length - 3}</span>` : "");
       return `
-        <article class="session-card" style="--sess-color:${esc(s.color || "#a3e635")}">
+        <article class="session-card ${s.isFavorite ? "is-favorite" : ""}" style="--sess-color:${esc(s.color || "#a3e635")}">
           <div class="session-card-head">
-            <div>
+            <div style="min-width:0;flex:1">
               <h3 class="session-card-title">${esc(s.name)}</h3>
               <p class="session-card-desc">${esc(s.description || "")}</p>
             </div>
-            <span class="badge">${s.isDefault ? "Default" : "Custom"}</span>
+            <div class="session-head-right">
+              <button type="button" class="fav-star-btn ${s.isFavorite ? "active" : ""}" data-fav-session="${esc(s.id)}" aria-label="${s.isFavorite ? "Remove from favorites" : "Add to favorites"}" title="${s.isFavorite ? "Unstar session" : "Favorite session"}">${s.isFavorite ? "★" : "☆"}</button>
+              <span class="badge">${s.isDefault ? "Default" : "Custom"}</span>
+            </div>
           </div>
           <div class="flex-row flex-wrap">
             ${areaBadges}
@@ -1607,8 +1645,8 @@
       <section class="view-section">
         <div class="section-header flex-wrap" style="gap:8px">
           <div>
-            <h2 class="section-title">Default Sessions</h2>
-            <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
+            <h2 class="section-title">${favoriteSessions.length ? `★ Favorites (${favoriteSessions.length})` : "Default Sessions"}</h2>
+            <p class="section-sub">${favoriteSessions.length ? "Your pinned sessions (default &amp; custom) stay right on top" : "Choose Easy / Medium / Hard &amp; regenerate balanced workouts"}</p>
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
             <button class="btn btn-secondary btn-sm" id="btn-go-history">History (${state.workoutHistory.length})</button>
@@ -1616,17 +1654,34 @@
             <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
           </div>
         </div>
-        <div class="sessions-grid">${defaultSessions.map(renderSessionCard).join("")}</div>
+        ${
+          favoriteSessions.length
+            ? `<div class="sessions-grid">${favoriteSessions.map(renderSessionCard).join("")}</div>
+               <div class="section-header" style="margin-top:8px">
+                 <div>
+                   <h2 class="section-title">Default Sessions</h2>
+                   <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
+                 </div>
+               </div>`
+            : ""
+        }
+        ${
+          defaultSessions.length
+            ? `<div class="sessions-grid">${defaultSessions.map(renderSessionCard).join("")}</div>`
+            : `<div class="empty-state" style="padding:14px"><span class="small muted">All default sessions are pinned in ★ Favorites above.</span></div>`
+        }
 
         <div class="section-header" style="margin-top:8px">
           <div>
-            <h2 class="section-title">Custom Sessions (${customSessions.length})</h2>
+            <h2 class="section-title">Custom Sessions (${totalCustomCount})</h2>
             <p class="section-sub">Build workouts tailored to your goals &amp; equipment</p>
           </div>
         </div>
         ${
           customSessions.length
             ? `<div class="sessions-grid">${customSessions.map(renderSessionCard).join("")}</div>`
+            : totalCustomCount > 0
+            ? `<div class="empty-state" style="padding:14px"><span class="small muted">All custom sessions are pinned in ★ Favorites above.</span></div>`
             : `<div class="empty-state">
                 <span>No custom sessions yet. Combine any of the ${allExercises().length} exercises into your own routine.</span>
                 <button class="btn btn-secondary btn-sm" id="btn-new-session-empty">+ Create Custom Session</button>
@@ -1666,6 +1721,17 @@
     });
     const emptyBtn = document.getElementById("btn-new-session-empty");
     if (emptyBtn) emptyBtn.onclick = openNew;
+    container.querySelectorAll("[data-fav-session]").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const s = getSessionById(b.dataset.favSession);
+        if (!s) return;
+        s.isFavorite = !s.isFavorite;
+        save();
+        render();
+        toast(s.isFavorite ? `★ Added "${s.name}" to Favorites` : `Removed "${s.name}" from Favorites`);
+      };
+    });
     container.querySelectorAll("[data-start-session]").forEach((b) => (b.onclick = () => startWorkout(b.dataset.startSession)));
     container.querySelectorAll("[data-edit-session]").forEach((b) => (b.onclick = () => openSessionBuilder(getSessionById(b.dataset.editSession))));
     container.querySelectorAll("[data-dup-session]").forEach((b) => {
@@ -1871,6 +1937,7 @@
     let pickerArea = "All"; // "All" | focus area name
     let pickerEquip = "All"; // "All" | equipment name
     let pickerMode = "smart"; // "smart" | "focus" | "all"
+    let mobilityCustomized = Boolean(existing);
 
     function draw() {
       const unit = state.settings.unit;
@@ -1978,17 +2045,22 @@
             : '<div class="empty-state">No exact focus matches yet. Switch to All or Smart.</div>';
         }
 
-        // Smart grouped mode (#13)
+        // Smart grouped mode (#5, #13): always strictly prioritize selected focus areas!
         const unadded = ranked.filter((x) => !x.isAdded);
-        const rec = unadded.slice(0, 8);
+        const primaryUnadded = unadded.filter((x) => x.primaryMatch);
+        const synergyUnadded = unadded.filter((x) => !x.primaryMatch && x.secondaryMatch);
+        const rec = primaryUnadded.slice(0, 10);
+        if (rec.length < 10 && synergyUnadded.length) {
+          rec.push(...synergyUnadded.slice(0, 10 - rec.length));
+        }
         const recIds = new Set(rec.map((x) => x.ex.id));
-        const matchingRest = unadded.filter((x) => x.primaryMatch && !recIds.has(x.ex.id)).slice(0, 28);
+        const matchingRest = primaryUnadded.filter((x) => !recIds.has(x.ex.id)).slice(0, 28);
         const matchIds = new Set(matchingRest.map((x) => x.ex.id));
         const others = ranked.filter((x) => !recIds.has(x.ex.id) && !matchIds.has(x.ex.id)).slice(0, 25);
 
         let html = "";
         if (rec.length) {
-          html += `<div class="picker-group-label rec"><span>✨ Recommended to Complete Session</span><span>${rec.length}</span></div>`;
+          html += `<div class="picker-group-label rec"><span>✨ Recommended for ${esc(draft.focusAreas.slice(0, 3).join(", "))}${draft.focusAreas.length > 3 ? "…" : ""}</span><span>${rec.length}</span></div>`;
           html += rec.map(renderPickerItem).join("");
         }
         if (matchingRest.length) {
@@ -2058,10 +2130,13 @@
               ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${pickerEquip === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
             </select>
           </div>
-          <div class="segmented" style="align-self:flex-start">
-            <button type="button" data-sb-pmode="smart" class="${pickerMode === "smart" ? "active" : ""}">★ Recommended</button>
-            <button type="button" data-sb-pmode="focus" class="${pickerMode === "focus" ? "active" : ""}">Focus Match</button>
-            <button type="button" data-sb-pmode="all" class="${pickerMode === "all" ? "active" : ""}">All</button>
+          <div class="flex-between flex-wrap" style="gap:6px">
+            <div class="segmented">
+              <button type="button" data-sb-pmode="smart" class="${pickerMode === "smart" ? "active" : ""}">★ Recommended</button>
+              <button type="button" data-sb-pmode="focus" class="${pickerMode === "focus" ? "active" : ""}">Focus Match</button>
+              <button type="button" data-sb-pmode="all" class="${pickerMode === "all" ? "active" : ""}">All</button>
+            </div>
+            <span class="small dim" style="font-size:11px">For: ${esc(draft.focusAreas.slice(0, 3).join(", "))}${draft.focusAreas.length > 3 ? "…" : ""}</span>
           </div>
           <div class="history-list picker-scroll-list" id="sb-picker-list">${pickerResultsHtml()}</div>
         </div>
@@ -2144,19 +2219,30 @@
             };
           });
 
-          // Multi-select Focus Area chips (#10)
+          // Multi-select Focus Area chips (#5, #10)
           root.querySelectorAll("[data-sb-focus-chip]").forEach((chip) => {
             chip.onclick = () => {
               const area = chip.dataset.sbFocusChip;
-              const cur = new Set(draft.focusAreas);
-              if (cur.has(area)) {
-                if (cur.size <= 1) return toast("Keep at least 1 focus area selected");
-                cur.delete(area);
+              if (area === "Full Body") {
+                draft.focusAreas = ["Full Body"];
               } else {
-                cur.add(area);
+                const cur = new Set(draft.focusAreas.filter((x) => x !== "Full Body"));
+                if (cur.has(area)) {
+                  if (cur.size <= 1) return toast("Keep at least 1 focus area selected");
+                  cur.delete(area);
+                } else {
+                  cur.add(area);
+                }
+                draft.focusAreas = Array.from(cur);
               }
-              draft.focusAreas = Array.from(cur);
               draft.focus = draft.focusAreas[0] || "Full Body";
+              if (pickerArea !== "All" && !draft.focusAreas.includes(pickerArea)) {
+                pickerArea = "All";
+              }
+              if (!mobilityCustomized) {
+                draft.warmup = getCombinedDrillsForFocus(draft.focusAreas, "warmup");
+                draft.cooldown = getCombinedDrillsForFocus(draft.focusAreas, "cooldown");
+              }
               draw();
             };
           });
@@ -2181,6 +2267,7 @@
             b.onclick = () => {
               const [pk, idx] = b.dataset.sbDrillRm.split(":");
               draft[pk].splice(Number(idx), 1);
+              mobilityCustomized = true;
               draw();
             };
           });
@@ -2188,6 +2275,7 @@
             b.onclick = () => {
               const pk = b.dataset.sbDrillReset;
               draft[pk] = getCombinedDrillsForFocus(draft.focusAreas, pk);
+              mobilityCustomized = false;
               toast(`Reset ${pk === "warmup" ? "Warm-Up" : "Stretching"} for ${draft.focusAreas.join(", ")}`);
               draw();
             };
@@ -2201,6 +2289,7 @@
               const item = JSON.parse(JSON.stringify(cat[Number(sel.value)]));
               if (!Array.isArray(draft[pk])) draft[pk] = [];
               draft[pk].push(item);
+              mobilityCustomized = true;
               toast(`Added ${item.name}`);
               draw();
             };
@@ -2215,6 +2304,7 @@
               const sec = Math.max(5, Math.min(600, Number(secEl && secEl.value) || 40));
               if (!Array.isArray(draft[pk])) draft[pk] = [];
               draft[pk].push(Defaults.enrichDrill({ name, durationSec: sec, tip: "Custom mobility drill" }, pk));
+              mobilityCustomized = true;
               toast(`Added "${name}"`);
               draw();
             };
@@ -2409,15 +2499,17 @@
   // =========================================================================
   function getFilteredExercises() {
     const q = ui.exSearch.trim().toLowerCase();
-    return allExercises().filter((e) => {
+    return allExercisesWithMobility().filter((e) => {
       if (ui.exCategory === "custom" && !e.isCustom) return false;
       if (ui.exCategory === "gym" && e.category !== "gym") return false;
       if (ui.exCategory === "calisthenics" && e.category !== "calisthenics") return false;
+      if (ui.exCategory === "warmup" && e.category !== "warmup") return false;
+      if (ui.exCategory === "stretch" && e.category !== "stretch") return false;
       if (ui.exArea !== "All" && e.focusArea !== ui.exArea) return false;
       if (ui.exEquipment !== "All" && e.equipment !== ui.exEquipment) return false;
       if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
       if (q) {
-        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category}`.toLowerCase();
+        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -2440,13 +2532,13 @@
           <button class="btn btn-primary" id="btn-add-custom-ex">+ Custom</button>
         </div>
 
-        <div class="flex-between flex-wrap" style="gap:8px">
-          <div class="segmented">
-            ${["all", "gym", "calisthenics", "custom"]
+        <div class="ex-cat-scroll">
+          <div class="segmented ex-cat-seg">
+            ${["all", "gym", "calisthenics", "warmup", "stretch", "custom"]
               .map(
                 (c) =>
                   `<button data-ex-cat="${c}" class="${ui.exCategory === c ? "active" : ""}">${
-                    c === "all" ? "All" : c === "gym" ? "Gym" : c === "calisthenics" ? "Calisthenics" : "Custom"
+                    c === "all" ? "All" : c === "gym" ? "Gym" : c === "calisthenics" ? "Calis" : c === "warmup" ? "Warm-Up" : c === "stretch" ? "Stretch" : "Custom"
                   }</button>`
               )
               .join("")}
@@ -2510,6 +2602,8 @@
                 <span class="badge badge-accent">${esc(ex.focusArea)}</span>
                 <span class="badge">${esc(ex.equipment)}</span>
                 <span class="badge ${ex.countType === "timer" ? "badge-sky" : ""}">${ex.countType === "timer" ? "Timer" : "Reps"}</span>
+                ${ex.category === "warmup" ? '<span class="badge badge-orange">Warm-Up</span>' : ""}
+                ${ex.category === "stretch" ? '<span class="badge badge-sky">Stretch</span>' : ""}
                 ${ex.isCustom ? '<span class="badge badge-custom">Custom</span>' : ""}
                 ${recs ? `<span class="badge badge-orange">${recs} log${recs > 1 ? "s" : ""}</span>` : ""}
               </div>
@@ -2627,7 +2721,7 @@
           <span class="badge badge-accent">${esc(ex.focusArea)}</span>
           <span class="badge">${esc(ex.equipment)}</span>
           <span class="badge ${ex.countType === "timer" ? "badge-sky" : ""}">Count by ${ex.countType === "timer" ? "Timer" : "Reps"}</span>
-          <span class="badge">${ex.category === "calisthenics" ? "Calisthenics" : "Gym"}</span>
+          <span class="badge">${ex.category === "calisthenics" ? "Calisthenics" : ex.category === "warmup" ? "Warm-Up" : ex.category === "stretch" ? "Stretch" : "Gym"}</span>
           ${ex.difficulty ? `<span class="badge">${esc(ex.difficulty)}</span>` : ""}
           ${ex.isCustom ? '<span class="badge badge-custom">Custom</span>' : ""}
         </div>

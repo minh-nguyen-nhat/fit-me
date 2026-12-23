@@ -1,5 +1,5 @@
 // Offline Service Worker for Fit Me PWA (network-first with offline cache fallback)
-const CACHE_NAME = "fit-me-v18";
+const CACHE_NAME = "fit-me-v33";
 const ASSETS = [
   "./",
   "./index.html",
@@ -18,6 +18,16 @@ const ASSETS = [
   "./js/firebase-sync.js",
   "./js/audio.js",
   "./js/app.js",
+  "./assets/poses/bench_press.jpg",
+  "./assets/poses/incline_db_press.jpg",
+  "./assets/poses/cable_chest_fly.jpg",
+  "./assets/poses/chest_dip.jpg",
+  "./assets/poses/push_up.jpg",
+  "./assets/poses/pull_up.jpg",
+  "./assets/poses/lat_pulldown.jpg",
+  "./assets/poses/cable_face_pull.jpg",
+  "./assets/poses/cat_cow_tspine.jpg",
+  "./assets/poses/pogo_hop.jpg",
 ];
 
 self.addEventListener("install", (event) => {

@@ -721,6 +721,44 @@ html[data-theme="light"] select option {
   background: var(--sess-color, var(--accent));
 }
 
+.session-card.is-favorite {
+  border-color: rgba(250, 204, 21, 0.45);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.14);
+}
+.session-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.fav-star-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 17px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.fav-star-btn:hover {
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.45);
+}
+.fav-star-btn:active {
+  transform: scale(0.9);
+}
+.fav-star-btn.active {
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.12);
+}
+
 .session-card-head {
   display: flex;
   justify-content: space-between;
@@ -829,6 +867,41 @@ html[data-theme="light"] select option {
   border-color: var(--accent);
 }
 
+.ex-cat-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ex-cat-seg {
+  display: flex;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ex-cat-seg::-webkit-scrollbar {
+  display: none;
+}
+
+.ex-cat-seg button {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+
+@media (min-width: 600px) {
+  .ex-cat-scroll {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ex-cat-seg {
+    width: auto;
+  }
+}
+
 .ex-list {
   display: grid;
   grid-template-columns: 1fr;
@@ -871,6 +944,24 @@ html[data-theme="light"] select option {
 .ex-thumb-svg .guide-svg {
   width: 100%;
   height: 100%;
+  display: block;
+}
+
+.ex-thumb-pose-img {
+  background: #ffffff;
+  position: relative;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+.ex-thumb-pose-img img {
+  position: absolute;
+  top: 2px;
+  left: -94%;
+  width: 194%;
+  height: calc(100% - 4px);
+  max-width: none;
+  object-fit: contain;
+  object-position: center;
   display: block;
 }
 
@@ -1190,6 +1281,55 @@ html[data-theme="light"] select option {
   width: 100%;
   height: auto;
   display: block;
+}
+
+/* High-detail textbook line-art dual pose card (compact mobile-friendly sizing) */
+.pose-img-card {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  height: 146px;
+  background: #ffffff;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+@media (min-width: 520px) {
+  .pose-img-card {
+    height: 168px;
+  }
+}
+
+.pose-img-dual {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #ffffff;
+}
+
+.pose-pill {
+  position: absolute;
+  top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+  font-family: system-ui, -apple-system, sans-serif;
+  line-height: 1.25;
+}
+
+.pose-pill-start {
+  left: 8px;
+  background: #1e293b;
+}
+
+.pose-pill-peak {
+  left: calc(50% + 8px);
+  background: #ef4444;
 }
 
 /* Modal / Sheet */
