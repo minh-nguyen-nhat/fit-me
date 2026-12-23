@@ -12171,5 +12171,518 @@ window.EXERCISES_DATA = [
       "Pace your breathing to sustain crisp reps."
     ],
     "notes": "Track time under tension in seconds; focus on clean form throughout the full hold."
+  },
+  {
+    "id": "single-leg-pogo-hops",
+    "name": "Single-Leg Pogo Hops",
+    "category": "calisthenics",
+    "focusArea": "Calves",
+    "secondaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Intermediate",
+    "pattern": "pogo_hop",
+    "preparation": "Stand tall on one leg with the opposite knee slightly bent, core braced, torso upright, and arms bent at 90 degrees like running stance.",
+    "execution": [
+      "Keep your ankle stiff and pop straight upward off the ball of your foot using minimal knee bend.",
+      "Pull your toes slightly upward (dorsiflex) in mid-air to prepare a springy rebound.",
+      "Land lightly on the forefoot with a quick, quiet ground contact and immediately bounce into the next hop."
+    ],
+    "keyTips": [
+      "Think quick and bouncy—avoid letting your heel slam flat or your knee collapse inward.",
+      "Perform equal reps per leg and build volume gradually to protect Achilles tendons."
+    ],
+    "notes": "Gold-standard plyometric for running economy, ankle stiffness, and Achilles resilience."
+  },
+  {
+    "id": "double-leg-pogo-hops",
+    "name": "Double-Leg Pogo Hops",
+    "category": "calisthenics",
+    "focusArea": "Calves",
+    "secondaryMuscles": [
+      "Quads",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Beginner",
+    "pattern": "pogo_hop",
+    "preparation": "Stand tall with feet hip-width apart, soft micro-bend in knees, chest proud, and hands at hips or running posture.",
+    "execution": [
+      "Bounce straight up off the balls of both feet driven primarily by elastic ankle rebound.",
+      "Keep legs nearly straight and dorsiflex your toes upward while airborne.",
+      "Land softly on your forefeet and immediately spring back up with crisp rhythm."
+    ],
+    "keyTips": [
+      "Stay tall and quiet—avoid sinking into a deep squat between bounces.",
+      "Keep ground contact time short and crisp."
+    ],
+    "notes": "Ideal precursor before progressing to Single-Leg Pogo Hops."
+  },
+  {
+    "id": "a-skips",
+    "name": "A-Skips",
+    "category": "calisthenics",
+    "focusArea": "Quads",
+    "secondaryMuscles": [
+      "Glutes",
+      "Calves",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Beginner",
+    "pattern": "high_knees",
+    "preparation": "Stand tall with slight forward athletic posture, elbows bent at 90 degrees, and eyes looking ahead.",
+    "execution": [
+      "Drive one knee sharply up to hip height with toes pulled up while performing a small rhythmic skip on the stance foot.",
+      "Swing the opposite arm forward cheek-to-hip in tight running sync.",
+      "Snap the raised foot straight down under your center of mass and immediately switch legs."
+    ],
+    "keyTips": [
+      "Stay tall through the hips—do not lean backward as your knee drives up.",
+      "Keep foot strikes directly beneath your hips to train proper running mechanics."
+    ],
+    "notes": "Classic track drill for knee drive, rhythm, and midfoot strike posture."
+  },
+  {
+    "id": "b-skips",
+    "name": "B-Skips",
+    "category": "calisthenics",
+    "focusArea": "Hamstrings",
+    "secondaryMuscles": [
+      "Glutes",
+      "Calves",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Intermediate",
+    "pattern": "running_stride",
+    "preparation": "Start tall in athletic skipping posture, core braced, arms bent at 90 degrees.",
+    "execution": [
+      "Drive one knee up to hip height like an A-skip while skipping lightly on the grounded foot.",
+      "Smoothly extend the lower leg forward out in front of you.",
+      "Actively paw the ball of your foot downward and back underneath your hips to cycle straight into the next skip."
+    ],
+    "keyTips": [
+      "Focus on the crisp downward claw action of the hamstrings—do not kick passively.",
+      "Keep torso upright and hips level throughout."
+    ],
+    "notes": "Develops active hamstring cycle and efficient stride recovery for faster running."
+  },
+  {
+    "id": "high-knees-drill",
+    "name": "High Knees Drill",
+    "category": "calisthenics",
+    "focusArea": "Quads",
+    "secondaryMuscles": [
+      "Core",
+      "Calves",
+      "Glutes"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Beginner",
+    "pattern": "high_knees",
+    "preparation": "Stand upright with feet hip-width apart and elbows bent at 90 degrees.",
+    "execution": [
+      "Drive alternating knees briskly up to waist/hip height while bouncing lightly on the balls of your feet.",
+      "Pump arms actively from hip to chin with relaxed shoulders.",
+      "Maintain a fast, crisp cadence breathing rhythmically."
+    ],
+    "keyTips": [
+      "Avoid leaning backward—brace your abs and stay slightly stacked forward.",
+      "Land lightly on the forefoot, never flat on heels."
+    ],
+    "notes": "Great running warm-up and cadence/cardio conditioning drill."
+  },
+  {
+    "id": "butt-kicks",
+    "name": "Butt Kicks",
+    "category": "calisthenics",
+    "focusArea": "Hamstrings",
+    "secondaryMuscles": [
+      "Calves",
+      "Quads"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Beginner",
+    "pattern": "butt_kicks",
+    "preparation": "Stand tall with slight forward running lean and relaxed shoulders, arms bent at 90 degrees.",
+    "execution": [
+      "Quickly fold each leg at the knee to pull your heel cleanly up toward your glute.",
+      "Keep your thighs mostly underneath your body instead of swinging knees forward.",
+      "Pump arms smoothly in opposition while staying light on the balls of your feet."
+    ],
+    "keyTips": [
+      "Focus on crisp hamstring pull-up rather than forcefully slapping your glutes.",
+      "Keep core engaged and chest lifted."
+    ],
+    "notes": "Enhances leg turnover and dynamically warms up quads and hamstrings."
+  },
+  {
+    "id": "ankling-drill",
+    "name": "Ankling Drill",
+    "category": "calisthenics",
+    "focusArea": "Calves",
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Beginner",
+    "pattern": "ankling",
+    "preparation": "Stand tall with feet hip-width apart, arms bent loosely at sides, looking forward.",
+    "execution": [
+      "Take very short, quick steps lifting each foot only a few centimeters off the ground.",
+      "Actively push off through the toes and dorsiflex before smoothly rolling midfoot-to-toe on the next step.",
+      "Maintain rapid rhythm with tall hips and quiet relaxed shoulders."
+    ],
+    "keyTips": [
+      "All action happens cleanly at the ankle—avoid large knee lift or bouncing sideways.",
+      "Keep steps rapid and symmetrical."
+    ],
+    "notes": "Sharpens foot-strike sensitivity and lower-leg stiffness before speed work."
+  },
+  {
+    "id": "single-leg-bounds",
+    "name": "Single-Leg Bounds",
+    "category": "calisthenics",
+    "focusArea": "Glutes",
+    "secondaryMuscles": [
+      "Quads",
+      "Hamstrings",
+      "Calves"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Advanced",
+    "pattern": "bounding",
+    "preparation": "Start in a slight athletic split stance with plenty of flat runway space ahead.",
+    "execution": [
+      "Drive explosively forward and slightly upward off the front leg, opening hip extension fully.",
+      "Drive the opposite knee high and forward while pumping arms powerfully in opposition.",
+      "Land actively on the midfoot under your center of mass and transition smoothly into the next bound."
+    ],
+    "keyTips": [
+      "Prioritize horizontal distance and crisp control over frantic speed.",
+      "Use full recovery between sets—bounds are power work."
+    ],
+    "notes": "Builds maximal running power, stride length, and single-leg force absorption."
+  },
+  {
+    "id": "lateral-skater-bounds",
+    "name": "Lateral Skater Bounds",
+    "category": "calisthenics",
+    "focusArea": "Glutes",
+    "secondaryMuscles": [
+      "Quads",
+      "Calves",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Intermediate",
+    "pattern": "lateral_bound",
+    "preparation": "Stand on one leg in a slight athletic quarter-squat hinge, torso leaning lightly forward.",
+    "execution": [
+      "Push explosively sideways off your stance leg across the floor.",
+      "Land softly on the opposite leg with hip, knee, and ankle absorbing the load in alignment.",
+      "Stick the landing for 1 second (or rebound immediately for conditioning) and repeat back."
+    ],
+    "keyTips": [
+      "Keep the landing knee tracking cleanly over toes—never let it cave inward.",
+      "Swing arms naturally across your body for balance."
+    ],
+    "notes": "Strengthens lateral hip stabilizers (glute medius) to prevent runner’s knee."
+  },
+  {
+    "id": "running-strides",
+    "name": "Strides (Acceleration Runs)",
+    "category": "calisthenics",
+    "focusArea": "Full Body",
+    "secondaryMuscles": [
+      "Glutes",
+      "Hamstrings",
+      "Calves",
+      "Quads"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Beginner",
+    "pattern": "running_stride",
+    "preparation": "Find a flat 60–100m stretch of track, grass, or smooth pavement. Start from a relaxed jog.",
+    "execution": [
+      "Smoothly accelerate over the first 20–30m up to roughly 85–90% of max speed with relaxed form.",
+      "Hold tall posture, quick cadence, and fluid arm drive for 30–40m without straining.",
+      "Gradually decelerate to an easy walk and take 45–60s full recovery between reps."
+    ],
+    "keyTips": [
+      "Stay loose in jaw, face, and shoulders—never grit teeth or force speed.",
+      "Think smooth and quick, not an all-out sprint."
+    ],
+    "notes": "Neuromuscular speed tuning great at the end of easy runs or before races."
+  },
+  {
+    "id": "hill-sprints",
+    "name": "Hill Sprints",
+    "category": "calisthenics",
+    "focusArea": "Glutes",
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Quads",
+      "Calves"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Advanced",
+    "pattern": "running_stride",
+    "preparation": "Choose a safe, moderate-to-steep hill (6–10% grade) with smooth footing and walk back down for recovery.",
+    "execution": [
+      "Lean gently into the hill with strong forward torso alignment and drive powerfully off the balls of your feet.",
+      "Sprint hard with crisp high knee drive and strong arm swing for 8–12 seconds.",
+      "Decelerate safely, walk back down calmly, and rest 90–120s so every rep stays explosive."
+    ],
+    "keyTips": [
+      "Stop the set if form breaks or power drops noticeably.",
+      "Always warm up thoroughly with easy jogging and drills first."
+    ],
+    "notes": "Low-impact sprint power builder mimicking heavy lower-body strength work."
+  },
+  {
+    "id": "tempo-run",
+    "name": "Tempo Run",
+    "category": "calisthenics",
+    "focusArea": "Full Body",
+    "secondaryMuscles": [
+      "Quads",
+      "Hamstrings",
+      "Glutes",
+      "Calves"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Intermediate",
+    "pattern": "running_stride",
+    "preparation": "Complete a 5–10 minute easy jog and dynamic mobility warm-up before starting the timer.",
+    "execution": [
+      "Settle into a comfortably hard threshold effort (RPE 7/10 — short phrases only, not full conversation).",
+      "Maintain tall posture, light midfoot contact, and steady rhythm for the full timer block.",
+      "Finish with a gentle 5-minute walk/jog cool-down."
+    ],
+    "keyTips": [
+      "Avoid sprinting the first 2 minutes—build evenly into target pace.",
+      "Keep shoulders relaxed and breathing rhythmic."
+    ],
+    "notes": "Raises lactate threshold so faster running paces feel sustainably easier."
+  },
+  {
+    "id": "easy-recovery-run",
+    "name": "Easy Recovery Run",
+    "category": "calisthenics",
+    "focusArea": "Full Body",
+    "secondaryMuscles": [
+      "Calves",
+      "Quads",
+      "Glutes"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Beginner",
+    "pattern": "running_stride",
+    "preparation": "Start relaxed with comfortable running shoes and light dynamic leg swings.",
+    "execution": [
+      "Run at a genuinely conversational pace (RPE 3–4/10) where you could speak in full sentences.",
+      "Keep stride short and relaxed with soft foot strikes and dropped shoulders.",
+      "Stay consistent for the full duration to flush legs and build aerobic base."
+    ],
+    "keyTips": [
+      "Slow down on hills or warm days to stay truly aerobic.",
+      "Use this to recover actively between hard gym or speed sessions."
+    ],
+    "notes": "Foundation of weekly mileage and sustainable running fitness."
+  },
+  {
+    "id": "single-leg-soleus-calf-raise",
+    "name": "Single-Leg Bent-Knee Calf Raise (Soleus)",
+    "category": "gym",
+    "focusArea": "Calves",
+    "secondaryMuscles": [
+      "Quads"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Beginner",
+    "pattern": "calf_raise",
+    "preparation": "Stand on one foot with the ball of your foot on a step or flat floor, lightly holding a wall for balance, and bend the working knee about 25–30 degrees.",
+    "execution": [
+      "Keep that knee bent at the exact same angle as you slowly lower your heel below level.",
+      "Press smoothly straight up through the big toe mound to full calf peak and pause 1 second.",
+      "Lower over 3 slow seconds with complete control."
+    ],
+    "keyTips": [
+      "Do not straighten the knee—keeping it bent isolates the soleus muscle crucial for running endurance.",
+      "Add a dumbbell in one hand as you get stronger."
+    ],
+    "notes": "The soleus absorbs up to 6–8x bodyweight during running; essential runner prehab."
+  },
+  {
+    "id": "tibialis-wall-raises",
+    "name": "Tibialis Wall Raises",
+    "category": "calisthenics",
+    "focusArea": "Calves",
+    "secondaryMuscles": [],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Beginner",
+    "pattern": "wall_calf_stretch",
+    "preparation": "Lean your upper back and hips smoothly against a wall with straight legs and heels planted 30–50 cm out in front of you.",
+    "execution": [
+      "Lift both sets of toes as high as possible toward your shins while keeping heels planted firmly.",
+      "Hold briefly at peak squeeze along the front of your shins.",
+      "Lower smoothly under control until toes just tap lightly, then repeat."
+    ],
+    "keyTips": [
+      "Step feet slightly farther away from the wall to increase challenge.",
+      "Keep knees locked straight so shins do all the work."
+    ],
+    "notes": "Shields runners against shin splints and improves ankle deceleration control."
+  },
+  {
+    "id": "single-leg-balance-knee-drive",
+    "name": "Single-Leg Balance & Knee Drive",
+    "category": "calisthenics",
+    "focusArea": "Glutes",
+    "secondaryMuscles": [
+      "Core",
+      "Quads",
+      "Calves"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Beginner",
+    "pattern": "high_knees",
+    "preparation": "Stand tall on your right foot with core braced, slight knee softness, and running arms bent at 90 degrees.",
+    "execution": [
+      "Smoothly drive your left knee up to hip height with toes pulled up while balancing steadily on the standing leg.",
+      "Pause 2 full seconds keeping your standing hip completely level without dropping.",
+      "Lower smoothly and repeat for reps before switching sides."
+    ],
+    "keyTips": [
+      "Press your standing big toe into the floor for rock-solid foot stability.",
+      "Squeeze the standing glute firmly to prevent hip tilt."
+    ],
+    "notes": "Directly transfers to cleaner single-leg stance stability during running."
+  },
+  {
+    "id": "standing-broad-jump",
+    "name": "Standing Broad Jump",
+    "category": "calisthenics",
+    "focusArea": "Quads",
+    "secondaryMuscles": [
+      "Glutes",
+      "Hamstrings",
+      "Calves",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Intermediate",
+    "pattern": "bounding",
+    "preparation": "Stand hip-width apart with soft knees, feet flat, and arms raised overhead.",
+    "execution": [
+      "Snap arms back as you hinge quickly into a powerful quarter-squat dip.",
+      "Swing arms forcefully forward and extend hips, knees, and ankles explosively to leap forward.",
+      "Land softly in an athletic half-squat absorbing quietly through both midfeet, then reset."
+    ],
+    "keyTips": [
+      "Reset posture cleanly between each rep instead of rushing.",
+      "Push knees gently outward on landing to protect joints."
+    ],
+    "notes": "Builds horizontal explosive power linked directly to sprint acceleration."
+  },
+  {
+    "id": "split-squat-iso-hold",
+    "name": "Split-Squat Iso Hold",
+    "category": "calisthenics",
+    "focusArea": "Quads",
+    "secondaryMuscles": [
+      "Glutes",
+      "Calves",
+      "Core"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Intermediate",
+    "pattern": "lunge",
+    "preparation": "Step into a strong split stance with front foot flat and back heel elevated.",
+    "execution": [
+      "Lower calmly until both knees are bent ~90 degrees with your back knee hovering just above the floor.",
+      "Hold completely still keeping torso upright, front knee stacked over ankle, and breathing calm.",
+      "Repeat on the opposite leg."
+    ],
+    "keyTips": [
+      "Push strongly through the entire front foot—don’t drift onto toes only.",
+      "Keep hips facing square forward."
+    ],
+    "notes": "Strengthens tendons, quads, and hip stability for hilly and long-distance runs."
+  },
+  {
+    "id": "carioca-grapevine-drill",
+    "name": "Carioca (Grapevine Drill)",
+    "category": "calisthenics",
+    "focusArea": "Glutes",
+    "secondaryMuscles": [
+      "Core",
+      "Calves",
+      "Quads"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "timer",
+    "difficulty": "Beginner",
+    "pattern": "lateral_bound",
+    "preparation": "Stand sideways with soft athletic knees, arms held lightly out to the sides for balance.",
+    "execution": [
+      "Move laterally by stepping the trailing foot behind your lead foot, then side-stepping out.",
+      "Next cross the trailing foot cleanly in front while driving hips smoothly across.",
+      "Switch leading direction halfway through the timer."
+    ],
+    "keyTips": [
+      "Keep shoulders facing mostly forward so hips rotate freely beneath your torso.",
+      "Start smooth and quicken cadence as rhythm clicks."
+    ],
+    "notes": "Unlocks hip dissociation and lateral agility before speed sessions."
+  },
+  {
+    "id": "cossack-squat-mobility",
+    "name": "Cossack Squat Mobility",
+    "category": "calisthenics",
+    "focusArea": "Quads",
+    "secondaryMuscles": [
+      "Glutes",
+      "Hamstrings",
+      "Calves"
+    ],
+    "equipment": "Bodyweight",
+    "countType": "reps",
+    "difficulty": "Intermediate",
+    "pattern": "cossack_squat",
+    "preparation": "Take a wide stance (about twice shoulder width) with toes slightly turned outward and chest tall.",
+    "execution": [
+      "Shift hips sideways and sit deep onto one bent knee while keeping that heel planted flat.",
+      "Allow the opposite leg to straighten fully with toes gently pointing upward.",
+      "Drive through your bent heel to glide smoothly across to the other side."
+    ],
+    "keyTips": [
+      "Hold a rack or doorway for assistance if ankle/hip mobility is still building.",
+      "Keep spine long and chest lifted throughout."
+    ],
+    "notes": "Builds resilient adductors, hips, and ankles for runners and lifters."
   }
 ];

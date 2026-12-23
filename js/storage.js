@@ -33,17 +33,41 @@
       const parsed = JSON.parse(raw);
       const base = createInitialState();
       const sessions = Array.isArray(parsed.sessions) && parsed.sessions.length ? parsed.sessions : base.sessions;
-      // Migrate existing sessions so warm-up, stretching, and difficulty always exist
+      const defaultMap = Object.fromEntries(
+        (window.FitDefaults.DEFAULT_SESSIONS || []).map((ds) => [ds.id, ds])
+      );
+      // Migrate existing sessions so warm-up, stretching, focusAreas, difficulty, and favorites always exist
       sessions.forEach((s) => {
-        if (!Array.isArray(s.warmup) || !s.warmup.length) s.warmup = window.FitDefaults.getWarmupForFocus(s.focus);
-        else s.warmup = s.warmup.map((d) => window.FitDefaults.enrichDrill(d, "warmup"));
-        if (!Array.isArray(s.cooldown) || !s.cooldown.length) s.cooldown = window.FitDefaults.getStretchesForFocus(s.focus);
-        else s.cooldown = s.cooldown.map((d) => window.FitDefaults.enrichDrill(d, "cooldown"));
-        if (!s.difficulty) s.difficulty = "medium";
-        if (s.restBetweenExSec == null) s.restBetweenExSec = 90;
+        s.isFavorite = Boolean(s.isFavorite);
+        const def = s.isDefault ? defaultMap[s.id] : null;
+        if (def && (!Array.isArray(s.focusAreas) || s.focusAreas.length <= 1 || s.focusAreas.includes("Full Body"))) {
+          s.focusAreas = [...def.focusAreas];
+          s.focus = def.focus;
+        }
         if (!Array.isArray(s.focusAreas) || !s.focusAreas.length) {
           s.focusAreas = s.focus ? [s.focus] : ["Full Body"];
         }
+        const needDrillUpgrade = (s.mobilityVersion || 0) < 2;
+        if (!Array.isArray(s.warmup) || !s.warmup.length || (needDrillUpgrade && def)) {
+          s.warmup = window.FitDefaults.getCombinedDrillsForFocus(s.focusAreas, "warmup");
+        } else {
+          // Force refresh pattern/guide metadata from latest DRILL_GUIDES so fixed poses (e.g. Cat-Cow) apply immediately
+          s.warmup = s.warmup.map((d) => {
+            const { pattern, ...rest } = d;
+            return window.FitDefaults.enrichDrill(rest, "warmup");
+          });
+        }
+        if (!Array.isArray(s.cooldown) || !s.cooldown.length || (needDrillUpgrade && def)) {
+          s.cooldown = window.FitDefaults.getCombinedDrillsForFocus(s.focusAreas, "cooldown");
+        } else {
+          s.cooldown = s.cooldown.map((d) => {
+            const { pattern, ...rest } = d;
+            return window.FitDefaults.enrichDrill(rest, "cooldown");
+          });
+        }
+        s.mobilityVersion = 2;
+        if (!s.difficulty) s.difficulty = "medium";
+        if (s.restBetweenExSec == null) s.restBetweenExSec = 90;
       });
       return {
         ...base,
