@@ -3326,3 +3326,101 @@ body.kb-open .modal-sheet.modal-picker-tall {
   display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
   background: rgba(34,197,94,0.16); color: #22c55e; font-size: 11px; font-weight: 800; white-space: nowrap;
 }
+
+/* Mobile hero, plan toolbar, schedule chip & exercises category tabs (v46) */
+.hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.hero-top > .btn,
+.section-header > .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hero-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hero-body {
+  width: 100%;
+  min-width: 0;
+}
+.hero-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mini-stat {
+  padding: 10px 10px;
+  min-width: 0;
+}
+.mini-stat-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan-toolbar .select-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.plan-toolbar-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.plan-toolbar-actions .btn {
+  white-space: nowrap;
+}
+.scheduled-chip-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.scheduled-chip-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.scheduled-chip-meta {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.scheduled-chip-actions {
+  flex-shrink: 0;
+}
+.scheduled-chip-actions .btn {
+  white-space: nowrap;
+}
+.ex-sticky .search-wrap {
+  min-width: 0;
+}
+.ex-sticky .filter-toggle,
+.ex-sticky .btn-icon-add {
+  flex-shrink: 0;
+}
+/* Higher specificity & placed after .segmented button so Custom is never clipped */
+.segmented.ex-cat-seg {
+  display: flex;
+  width: 100%;
+  gap: 2px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.segmented.ex-cat-seg button {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 7px 5px;
+  font-size: 11px;
+  text-align: center;
+}
