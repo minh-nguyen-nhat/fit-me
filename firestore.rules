@@ -25,6 +25,7 @@ rules_version = '2';
 //           - soundEnabled: bool
 //           - barbellWeightKg: number (0..500)
 //           - dumbbellHandleKg: number (0..200)
+//           - guidedRestSec: number (0..600)
 //           - fitnessProfile: map with allowed keys:
 //               - deadliftKg: string (max 32 chars)
 //               - pushups: string (max 32 chars)
@@ -148,6 +149,7 @@ service cloud.firestore {
           'soundEnabled',
           'barbellWeightKg',
           'dumbbellHandleKg',
+          'guidedRestSec',
           'fitnessProfile',
           'activePlanId'
         ]) &&
@@ -161,6 +163,8 @@ service cloud.firestore {
           (settings.barbellWeightKg is number && settings.barbellWeightKg >= 0 && settings.barbellWeightKg <= 500)) &&
         (!('dumbbellHandleKg' in settings) ||
           (settings.dumbbellHandleKg is number && settings.dumbbellHandleKg >= 0 && settings.dumbbellHandleKg <= 200)) &&
+        (!('guidedRestSec' in settings) ||
+          (settings.guidedRestSec is number && settings.guidedRestSec >= 0 && settings.guidedRestSec <= 600)) &&
         (!('fitnessProfile' in settings) || isValidFitnessProfile(settings.fitnessProfile)) &&
         (!('activePlanId' in settings) ||
           settings.activePlanId == null ||
