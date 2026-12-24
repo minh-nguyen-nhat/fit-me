@@ -1402,7 +1402,7 @@
     const titles = {
       plan: "Plan & Weekly Schedule",
       training: "Training Sessions",
-      exercises: `${allExercises().length} Gym & Calisthenics Exercises`,
+      exercises: "Gym & Calisthenics Exercises",
       report: ui.reportTab === "history" ? "Workout History" : "Progress & Analytics",
     };
     document.getElementById("header-subtitle").textContent = titles[tab] || "";
@@ -1421,7 +1421,7 @@
       document.getElementById("header-subtitle").textContent = `${state.sessions.length} Training Sessions`;
       renderTrainingView(main);
     } else if (ui.tab === "exercises") {
-      document.getElementById("header-subtitle").textContent = `${allExercises().length} Gym & Calisthenics Exercises`;
+      document.getElementById("header-subtitle").textContent = "Gym & Calisthenics Exercises";
       renderExercisesView(main);
     } else if (ui.tab === "report") {
       document.getElementById("header-subtitle").textContent = ui.reportTab === "history" ? "Workout History" : "Progress & Analytics";
@@ -2263,12 +2263,12 @@
             <button class="btn btn-primary btn-sm" id="sb-go-picker">+ Add</button>
           </div>
         </div>
-        <div class="history-list">${exRows || '<div class="empty-state"><span>No exercises added yet.</span><button type="button" class="btn btn-secondary btn-sm" id="sb-empty-add">Browse 500+ Exercises</button></div>'}</div>
+        <div class="history-list">${exRows || '<div class="empty-state"><span>No exercises added yet.</span><button type="button" class="btn btn-secondary btn-sm" id="sb-empty-add">Browse Exercises</button></div>'}</div>
       `;
 
       const pickerBody = `
         <div class="picker-body-flex">
-          <input type="search" class="text-input" id="sb-picker-search" placeholder="Search 500+ exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
+          <input type="search" class="text-input" id="sb-picker-search" placeholder="Search exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
           <div class="filter-select-row">
             <select class="select-input" id="sb-picker-area" aria-label="Filter by focus area">
               <option value="All" ${pickerArea === "All" ? "selected" : ""}>All Focus Areas</option>
@@ -4380,7 +4380,7 @@
             <input type="checkbox" id="rep-save-sess" checked/>
             <span class="small bold">Save replacement to "${esc(wo.sessionName)}" for next time</span>
           </label>
-          <input type="search" class="text-input" id="rep-search" placeholder="Search 500+ exercises..."/>
+          <input type="search" class="text-input" id="rep-search" placeholder="Search exercises..."/>
           <div class="filter-select-row">
             <select class="select-input" id="rep-area-sel" aria-label="Filter by focus area">
               <option value="All" ${filterArea === "All" ? "selected" : ""}>All Focus Areas</option>
@@ -5338,7 +5338,7 @@
       </div>
       <div class="modal-body" style="overflow:hidden;padding-bottom:10px">
         <div class="picker-body-flex">
-          <input type="search" class="text-input" id="qa-search" placeholder="Search 500+ exercises..."/>
+          <input type="search" class="text-input" id="qa-search" placeholder="Search exercises..."/>
           <div class="filter-select-row">
             <select class="select-input" id="qa-area-sel" aria-label="Filter by focus area">
               <option value="All">All Focus Areas</option>
