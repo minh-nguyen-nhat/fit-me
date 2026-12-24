@@ -54,7 +54,25 @@
     tone(1046.5, t + 0.44, 0.35, 0.1);
   }
 
+  // Short tick for the last seconds of a countdown
+  function playCountdownTick(final = false) {
+    const ac = ensureContext();
+    if (!ac) return;
+    tone(final ? 988 : 784, ac.currentTime, final ? 0.18 : 0.1, 0.09, "triangle");
+  }
+
+  // "Go!" chime when a new set / drill starts
+  function playGo() {
+    const ac = ensureContext();
+    if (!ac) return;
+    const t = ac.currentTime;
+    tone(784, t, 0.12, 0.1, "triangle");
+    tone(1174.66, t + 0.12, 0.3, 0.12, "triangle");
+  }
+
   window.FitAudio = {
+    playCountdownTick,
+    playGo,
     playBeep,
     playTimerDone,
     playWorkoutDone,

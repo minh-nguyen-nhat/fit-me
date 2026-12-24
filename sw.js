@@ -1,5 +1,5 @@
 // Offline Service Worker for Fit Me PWA (network-first with offline cache fallback)
-const CACHE_NAME = "fit-me-v33";
+const CACHE_NAME = "fit-me-v36";
 const ASSETS = [
   "./",
   "./index.html",

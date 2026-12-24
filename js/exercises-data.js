@@ -2109,32 +2109,6 @@ window.EXERCISES_DATA = [
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
   {
-    "id": "kettlebell-gorilla-row",
-    "name": "Kettlebell Gorilla Row",
-    "category": "gym",
-    "focusArea": "Back",
-    "secondaryMuscles": [
-      "Biceps",
-      "Core",
-      "Glutes"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "reps",
-    "difficulty": "Intermediate",
-    "pattern": "row",
-    "preparation": "Hinge forward at the hips with a flat back, chest lifted, knees softly bent, and core braced tightly. (Kettlebell • Gym).",
-    "execution": [
-      "Let arms extend fully to stretch the mid-back and lats.",
-      "Drive elbows back and slightly inward toward your hips, squeezing shoulder blades together.",
-      "Pause briefly at the top, then lower slowly with total control."
-    ],
-    "keyTips": [
-      "Keep your torso angle steady—avoid jerking upright with momentum.",
-      "Pull with your elbows rather than curling with your biceps."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
     "id": "lat-pulldown-wide-grip",
     "name": "Lat Pulldown Wide Grip",
     "category": "gym",
@@ -3972,31 +3946,6 @@ window.EXERCISES_DATA = [
     "equipment": "Kettlebell",
     "countType": "reps",
     "difficulty": "Intermediate",
-    "pattern": "overhead_press",
-    "preparation": "Set your core tight, glutes squeezed, elbows slightly ahead of the load, and wrists stacked directly over forearms. (Kettlebell • Gym).",
-    "execution": [
-      "Press vertically overhead while slightly moving your chin clear of the bar path.",
-      "Once past the forehead, stack the weight directly over your ears and mid-foot.",
-      "Lower smoothly under control back to shoulder height."
-    ],
-    "keyTips": [
-      "Do not lean back excessively—keep ribs pulled down toward your pelvis.",
-      "Exhale forcefully as you drive through the sticking point."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "kettlebell-bottoms-up-press",
-    "name": "Kettlebell Bottoms-Up Press",
-    "category": "gym",
-    "focusArea": "Shoulders",
-    "secondaryMuscles": [
-      "Forearms",
-      "Core"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "reps",
-    "difficulty": "Advanced",
     "pattern": "overhead_press",
     "preparation": "Set your core tight, glutes squeezed, elbows slightly ahead of the load, and wrists stacked directly over forearms. (Kettlebell • Gym).",
     "execution": [
@@ -7064,31 +7013,6 @@ window.EXERCISES_DATA = [
     "notes": "Track time under tension in seconds; focus on clean form throughout the full hold."
   },
   {
-    "id": "kettlebell-bottoms-up-carry",
-    "name": "Kettlebell Bottoms-Up Carry",
-    "category": "gym",
-    "focusArea": "Forearms",
-    "secondaryMuscles": [
-      "Core",
-      "Shoulders"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "timer",
-    "difficulty": "Intermediate",
-    "pattern": "carry",
-    "preparation": "Pick up the load safely with a flat back, lift chest proud, pack shoulders down and back, and lock in your brace. (Kettlebell • Gym).",
-    "execution": [
-      "Maintain crisp tall posture with level hips and shoulders.",
-      "Take steady controlled steps (or hold completely still for static holds) while breathing behind a braced core.",
-      "Set the weight down carefully with bent knees once time expires."
-    ],
-    "keyTips": [
-      "Avoid leaning away from the load on single-arm holds.",
-      "Crush the handles tightly to recruit maximum grip and upper-back tension."
-    ],
-    "notes": "Track time under tension in seconds; focus on clean form throughout the full hold."
-  },
-  {
     "id": "forearm-plank",
     "name": "Forearm Plank",
     "category": "calisthenics",
@@ -8987,31 +8911,6 @@ window.EXERCISES_DATA = [
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
   {
-    "id": "double-kettlebell-front-squat",
-    "name": "Double Kettlebell Front Squat",
-    "category": "gym",
-    "focusArea": "Quads",
-    "secondaryMuscles": [
-      "Core",
-      "Glutes"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "reps",
-    "difficulty": "Intermediate",
-    "pattern": "squat",
-    "preparation": "Set feet roughly shoulder-width apart (toes angled slightly outward), brace your core 360 degrees, and keep chest tall. (Kettlebell • Gym).",
-    "execution": [
-      "Initiate by unlocking knees and hips simultaneously, tracking knees directly over your toes.",
-      "Descend under control until thighs hit parallel or deeper while heels stay firmly grounded.",
-      "Drive hard through the whole foot to stand tall and finish with glutes tight."
-    ],
-    "keyTips": [
-      "Keep weight balanced across your midfoot—don't tip onto your toes.",
-      "Inhale and brace before each rep; exhale as you clear the sticking point."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
     "id": "kettlebell-reverse-lunge",
     "name": "Kettlebell Reverse Lunge",
     "category": "gym",
@@ -9789,56 +9688,6 @@ window.EXERCISES_DATA = [
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
   {
-    "id": "stiff-legged-barbell-deadlift",
-    "name": "Stiff-Legged Barbell Deadlift",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Back"
-    ],
-    "equipment": "Barbell",
-    "countType": "reps",
-    "difficulty": "Intermediate",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Barbell • Gym).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "deficit-romanian-deadlift",
-    "name": "Deficit Romanian Deadlift",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Back"
-    ],
-    "equipment": "Barbell",
-    "countType": "reps",
-    "difficulty": "Advanced",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Barbell • Gym).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
     "id": "barbell-good-morning",
     "name": "Barbell Good Morning",
     "category": "gym",
@@ -9874,31 +9723,6 @@ window.EXERCISES_DATA = [
     "equipment": "Barbell",
     "countType": "reps",
     "difficulty": "Intermediate",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Barbell • Gym).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "single-leg-barbell-rdl",
-    "name": "Single-Leg Barbell RDL",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Core"
-    ],
-    "equipment": "Barbell",
-    "countType": "reps",
-    "difficulty": "Advanced",
     "pattern": "deadlift",
     "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Barbell • Gym).",
     "execution": [
@@ -9949,55 +9773,6 @@ window.EXERCISES_DATA = [
     "equipment": "Dumbbell",
     "countType": "reps",
     "difficulty": "Intermediate",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Dumbbell • Gym).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "b-stance-dumbbell-rdl",
-    "name": "B-Stance Dumbbell RDL",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes"
-    ],
-    "equipment": "Dumbbell",
-    "countType": "reps",
-    "difficulty": "Beginner",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Dumbbell • Gym).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "dumbbell-stiff-leg-deadlift",
-    "name": "Dumbbell Stiff-Leg Deadlift",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Back"
-    ],
-    "equipment": "Dumbbell",
-    "countType": "reps",
-    "difficulty": "Beginner",
     "pattern": "deadlift",
     "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Dumbbell • Gym).",
     "execution": [
@@ -10085,32 +9860,6 @@ window.EXERCISES_DATA = [
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
   {
-    "id": "single-arm-kettlebell-swing",
-    "name": "Single-Arm Kettlebell Swing",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Core",
-      "Back"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "reps",
-    "difficulty": "Intermediate",
-    "pattern": "kettlebell_swing",
-    "preparation": "Stand wider than shoulder-width with the weight slightly ahead of you. Hinge hips back sharply with flat back and braced lats. (Kettlebell • Gym).",
-    "execution": [
-      "Hike the weight cleanly back between your legs with wrists high.",
-      "Snap your hips forward powerfully so glutes drive the weight to chest height—arms stay relaxed.",
-      "Let gravity guide the weight down and hinge only at the very last second."
-    ],
-    "keyTips": [
-      "This is a hip hinge, NOT a squat—keep shins mostly vertical.",
-      "Finish standing straight and tall, never leaning backward."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
     "id": "seated-leg-curl-machine",
     "name": "Seated Leg Curl Machine",
     "category": "gym",
@@ -10173,56 +9922,6 @@ window.EXERCISES_DATA = [
     "keyTips": [
       "Don't let your hips pop off the pad when curling heavy.",
       "Keep ankles neutral or slightly flexed toward your shins."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "smith-machine-rdl",
-    "name": "Smith Machine RDL",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Back"
-    ],
-    "equipment": "Smith Machine",
-    "countType": "reps",
-    "difficulty": "Beginner",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Smith Machine • Gym).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "cable-pull-through",
-    "name": "Cable Pull-Through",
-    "category": "gym",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes",
-      "Core"
-    ],
-    "equipment": "Cable",
-    "countType": "reps",
-    "difficulty": "Beginner",
-    "pattern": "kettlebell_swing",
-    "preparation": "Stand wider than shoulder-width with the weight slightly ahead of you. Hinge hips back sharply with flat back and braced lats. (Cable • Gym).",
-    "execution": [
-      "Hike the weight cleanly back between your legs with wrists high.",
-      "Snap your hips forward powerfully so glutes drive the weight to chest height—arms stay relaxed.",
-      "Let gravity guide the weight down and hinge only at the very last second."
-    ],
-    "keyTips": [
-      "This is a hip hinge, NOT a squat—keep shins mostly vertical.",
-      "Finish standing straight and tall, never leaning backward."
     ],
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
@@ -10303,30 +10002,6 @@ window.EXERCISES_DATA = [
     "secondaryMuscles": [
       "Glutes",
       "Back"
-    ],
-    "equipment": "Resistance Band",
-    "countType": "reps",
-    "difficulty": "Beginner",
-    "pattern": "deadlift",
-    "preparation": "Stand with feet hip-to-shoulder width apart, hinge hips back with a neutral flat spine, grip firmly, and pull slack out of the load. (Resistance Band • Calisthenics).",
-    "execution": [
-      "Brace your abdomen hard and keep your lats engaged as if protecting your armpits.",
-      "Drive your feet through the floor, extending hips and knees together while keeping the weight close to your shins/thighs.",
-      "Stand tall with glutes squeezed at the top, then hinge hips back smoothly to return."
-    ],
-    "keyTips": [
-      "Keep a neutral spine from tailbone to neck—never round the lower back.",
-      "Let your hips do the work rather than hyperextending your back at lockout."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "band-romanian-deadlift",
-    "name": "Band Romanian Deadlift",
-    "category": "calisthenics",
-    "focusArea": "Hamstrings",
-    "secondaryMuscles": [
-      "Glutes"
     ],
     "equipment": "Resistance Band",
     "countType": "reps",
@@ -10854,30 +10529,6 @@ window.EXERCISES_DATA = [
     "keyTips": [
       "Keep shins roughly vertical at the top position for max glute leverage.",
       "Keep ribs tucked down—don't flare your chest toward the ceiling."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "kettlebell-sumo-squat",
-    "name": "Kettlebell Sumo Squat",
-    "category": "gym",
-    "focusArea": "Glutes",
-    "secondaryMuscles": [
-      "Quads"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "reps",
-    "difficulty": "Beginner",
-    "pattern": "squat",
-    "preparation": "Set feet roughly shoulder-width apart (toes angled slightly outward), brace your core 360 degrees, and keep chest tall. (Kettlebell • Gym).",
-    "execution": [
-      "Initiate by unlocking knees and hips simultaneously, tracking knees directly over your toes.",
-      "Descend under control until thighs hit parallel or deeper while heels stay firmly grounded.",
-      "Drive hard through the whole foot to stand tall and finish with glutes tight."
-    ],
-    "keyTips": [
-      "Keep weight balanced across your midfoot—don't tip onto your toes.",
-      "Inhale and brace before each rep; exhale as you clear the sticking point."
     ],
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
@@ -11958,32 +11609,6 @@ window.EXERCISES_DATA = [
     "keyTips": [
       "Avoid leaning away from the load on single-arm holds.",
       "Crush the handles tightly to recruit maximum grip and upper-back tension."
-    ],
-    "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
-  },
-  {
-    "id": "kettlebell-clean-and-jerk",
-    "name": "Kettlebell Clean and Jerk",
-    "category": "gym",
-    "focusArea": "Full Body",
-    "secondaryMuscles": [
-      "Glutes",
-      "Hamstrings",
-      "Core"
-    ],
-    "equipment": "Kettlebell",
-    "countType": "reps",
-    "difficulty": "Advanced",
-    "pattern": "overhead_press",
-    "preparation": "Set your core tight, glutes squeezed, elbows slightly ahead of the load, and wrists stacked directly over forearms. (Kettlebell • Gym).",
-    "execution": [
-      "Press vertically overhead while slightly moving your chin clear of the bar path.",
-      "Once past the forehead, stack the weight directly over your ears and mid-foot.",
-      "Lower smoothly under control back to shoulder height."
-    ],
-    "keyTips": [
-      "Do not lean back excessively—keep ribs pulled down toward your pelvis.",
-      "Exhale forcefully as you drive through the sticking point."
     ],
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
