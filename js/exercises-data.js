@@ -9834,6 +9834,31 @@ window.EXERCISES_DATA = [
     "notes": "Focus on controlled lowering (2–3s) and a crisp squeeze on every rep."
   },
   {
+    "id": "single-leg-kettlebell-rdl",
+    "name": "Single-Leg Kettlebell RDL",
+    "category": "gym",
+    "focusArea": "Hamstrings",
+    "secondaryMuscles": [
+      "Glutes",
+      "Core"
+    ],
+    "equipment": "Kettlebell",
+    "countType": "reps",
+    "difficulty": "Intermediate",
+    "pattern": "deadlift",
+    "preparation": "Stand tall on one leg with a soft knee, holding the kettlebell in the opposite hand (or same hand for balance variation) with shoulders packed and core braced.",
+    "execution": [
+      "Hinge at the hips and extend the free leg straight back while keeping your hips square to the floor.",
+      "Lower the kettlebell close to your standing shin until you feel a strong hamstring stretch.",
+      "Drive through the mid-foot and squeeze your glute to return tall, repeating all reps before switching sides."
+    ],
+    "keyTips": [
+      "Avoid rotating the lifted hip open—keep toes pointing straight down.",
+      "Move slowly and keep a neutral spine from head to heel."
+    ],
+    "notes": "Builds unilateral hamstring strength, glute stability, and balance."
+  },
+  {
     "id": "kettlebell-swing",
     "name": "Kettlebell Swing",
     "category": "gym",

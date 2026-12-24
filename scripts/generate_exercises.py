@@ -438,6 +438,7 @@ EXERCISES_BY_AREA = {
         ("Single-Leg Dumbbell RDL", "gym", "Dumbbell", "reps", "Intermediate", "deadlift", ["Glutes", "Core"]),
         ("Dumbbell Lying Leg Curl", "gym", "Dumbbell", "reps", "Intermediate", "leg_curl", []),
         ("Kettlebell Romanian Deadlift", "gym", "Kettlebell", "reps", "Beginner", "deadlift", ["Glutes", "Back"]),
+        ("Single-Leg Kettlebell RDL", "gym", "Kettlebell", "reps", "Intermediate", "deadlift", ["Glutes", "Core"]),
         ("Kettlebell Swing", "gym", "Kettlebell", "reps", "Intermediate", "kettlebell_swing", ["Glutes", "Back", "Core"]),
         ("Seated Leg Curl Machine", "gym", "Machine", "reps", "Beginner", "leg_curl", []),
         ("Lying Leg Curl Machine", "gym", "Machine", "reps", "Beginner", "leg_curl", []),

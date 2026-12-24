@@ -1409,7 +1409,7 @@ html[data-theme="light"] select option {
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  padding: 2px 8px;
+  padding: 2px 10px;
 }
 
 .inline-rest-chip:focus-within {
@@ -1418,7 +1418,10 @@ html[data-theme="light"] select option {
 }
 
 .inline-rest-chip input {
-  width: 44px;
+  width: auto;
+  min-width: 64px;
+  max-width: 112px;
+  field-sizing: content;
   background: transparent;
   border: none;
   outline: none;
@@ -1427,7 +1430,8 @@ html[data-theme="light"] select option {
   font-weight: 800;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
-  padding: 4px 0;
+  padding: 4px 2px;
+  cursor: pointer;
 }
 
 /* Dialog icon & preset pills */
@@ -3185,15 +3189,22 @@ body.kb-open .modal-sheet.modal-picker-tall {
 
 /* Duration picker */
 .dur-btn {
-  min-width: 64px;
-  padding: 8px 12px;
+  min-width: 60px;
+  padding: 6px 10px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--text);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
+}
+.builder-ex-controls .dur-btn {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 4px;
+  font-size: 12px;
 }
 .dur-root {
   position: fixed;
