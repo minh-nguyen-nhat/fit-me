@@ -3456,10 +3456,31 @@ body.kb-open .modal-sheet.modal-picker-tall {
 .wo-ex-card.is-dragging {
   position: relative;
   z-index: 30;
-  opacity: 0.96;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  opacity: 1;
+  background: var(--surface);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
   border-color: var(--accent);
   pointer-events: none;
+}
+.builder-ex-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.builder-ex-title-wrap strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.builder-ex-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.builder-ex-actions .btn {
+  white-space: nowrap;
 }
 .builder-ex-row.drag-over-top,
 .wo-ex-card.drag-over-top {

@@ -2125,15 +2125,17 @@
                   ${ex ? Illu.renderThumb(ex) : ""}
                   <span class="guide-avatar-badge">?</span>
                 </button>
-                <div style="min-width:0;flex:1">
+                <div class="builder-ex-title-wrap">
                   <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
                   <div class="small dim">
                     ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">SS ${esc(cfg.supersetGroup)}</span> ` : ""}
                     ${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ${isTimer ? "Timer" : "Reps"}` : ""}
                   </div>
                 </div>
-                <div class="flex-row" style="gap:3px;flex-shrink:0">
-                  <button type="button" class="btn btn-secondary btn-sm" data-rep-ex="${idx}" title="Replace exercise">⇄</button>
+              </div>
+              <div class="builder-ex-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-rep-ex="${idx}" title="Replace exercise">⇄ Replace</button>
+                <div class="flex-row" style="gap:4px">
                   <button type="button" class="btn btn-ghost btn-sm" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-move-dn="${idx}" ${idx === draft.exercises.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
                   <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
@@ -2355,6 +2357,9 @@
         ${renderBuilderPhaseList("cooldown", "Stretching", Defaults.ALL_STRETCHES)}
       `;
 
+      const prevModalBody = document.querySelector("#modal-root .modal-body");
+      const prevScrollTop = prevModalBody && prevModalBody.dataset.sbTab === builderTab ? prevModalBody.scrollTop : 0;
+
       openModal(
         `
         <div class="modal-header">
@@ -2366,7 +2371,7 @@
           <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
           <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Warm-Up</button>
         </div>
-        <div class="modal-body" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
+        <div class="modal-body" data-sb-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
           ${builderTab === "setup" ? setupBody : builderTab === "picker" ? pickerBody : mobilityBody}
         </div>
         <div class="modal-footer">
@@ -2375,6 +2380,11 @@
         </div>
         `,
         (root) => {
+          const curBody = root.querySelector(".modal-body");
+          if (curBody && prevScrollTop > 0) {
+            curBody.scrollTop = prevScrollTop;
+            requestAnimationFrame(() => { curBody.scrollTop = prevScrollTop; });
+          }
           root.querySelectorAll("[data-sb-tab]").forEach((t) => {
             t.onclick = () => {
               builderTab = t.dataset.sbTab;
