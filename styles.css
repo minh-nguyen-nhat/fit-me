@@ -1332,6 +1332,50 @@ html[data-theme="light"] select option {
   background: #ef4444;
 }
 
+/* Everkinetic two-frame line-art (real separate START / PEAK frames) */
+.pose-frames-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pose-frame {
+  position: relative;
+  height: 150px;
+  background: #ffffff;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.pose-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  padding: 18px 4px 4px;
+  box-sizing: border-box;
+}
+
+.pose-credit {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-align: right;
+  margin-top: -2px;
+}
+
+.ex-thumb-ek {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+.ex-thumb-ek img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 /* Modal / Sheet */
 .modal-root {
   position: fixed;
