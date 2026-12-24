@@ -1800,18 +1800,28 @@
     </svg>`;
   }
 
-  // High-detail textbook line-art pose illustrations — STRICT exact exercise/drill matching
-  // so Dumbbell, Single-Arm, Wide-Grip, Close-Grip, Smith Machine, etc. never display the wrong pose!
+  // High-detail textbook line-art pose illustrations — STRICT matching:
+  // same equipment (dumbbell != barbell != cable), same attachment (rope != straight/v-bar),
+  // and same stance (single-arm/single-leg != bilateral).
   const POSE_IMAGES_BY_ID = {
     "barbell-bench-press": "assets/poses/bench_press.jpg?v=27",
     "paused-barbell-bench-press": "assets/poses/bench_press.jpg?v=27",
     "spoto-press": "assets/poses/bench_press.jpg?v=27",
+    "flat-dumbbell-bench-press": "assets/poses/flat_db_bench_press.jpg?v=41",
+    "neutral-grip-dumbbell-bench-press": "assets/poses/flat_db_bench_press.jpg?v=41",
     "incline-dumbbell-bench-press": "assets/poses/incline_db_press.jpg?v=27",
     "standing-cable-chest-fly": "assets/poses/cable_chest_fly.jpg?v=27",
+    "high-to-low-cable-fly": "assets/poses/high_to_low_cable_fly.jpg?v=41",
+    "low-to-high-cable-fly": "assets/poses/low_to_high_cable_fly.jpg?v=41",
     "chest-dip": "assets/poses/chest_dip.jpg?v=27",
     "standard-push-up": "assets/poses/push_up.jpg?v=27",
     "pull-up": "assets/poses/pull_up.jpg?v=27",
-    "lat-pulldown-wide-grip": "assets/poses/lat_pulldown.jpg?v=35",
+    "dead-hang": "assets/poses/dead_hang.jpg?v=41",
+    "towel-pull-up-hang": "assets/poses/dead_hang.jpg?v=41",
+    "lat-pulldown-wide-grip": "assets/poses/lat_pulldown.jpg?v=41",
+    "close-grip-lat-pulldown": "assets/poses/lat_pulldown.jpg?v=41",
+    "underhand-lat-pulldown": "assets/poses/lat_pulldown.jpg?v=41",
+    "neutral-grip-lat-pulldown": "assets/poses/lat_pulldown.jpg?v=41",
     "seated-cable-row": "assets/poses/seated_cable_row.jpg?v=35",
     "standing-barbell-overhead-press": "assets/poses/overhead_press.jpg?v=35",
     "arnold-press": "assets/poses/arnold_press.jpg?v=35",
@@ -1819,6 +1829,15 @@
     "pike-push-up": "assets/poses/pike_push_up.jpg?v=35",
     "barbell-back-squat": "assets/poses/back_squat.jpg?v=35",
     "cable-face-pull": "assets/poses/cable_face_pull.jpg?v=27",
+    "barbell-upright-row": "assets/poses/barbell_upright_row.jpg?v=41",
+    "barbell-shrug": "assets/poses/barbell_shrug.jpg?v=41",
+    "cable-rope-pushdown": "assets/poses/cable_rope_pushdown.jpg?v=41",
+    "cable-lateral-raise": "assets/poses/cable_lateral_raise.jpg?v=41",
+    "behind-the-back-cable-lateral-raise": "assets/poses/cable_lateral_raise.jpg?v=41",
+    "bulgarian-split-squat-dumbbell": "assets/poses/bulgarian_split_squat_db.jpg?v=42",
+    "single-leg-kettlebell-rdl": "assets/poses/single_leg_kb_rdl.jpg?v=42",
+    "seated-hip-adduction-machine": "assets/poses/seated_hip_adduction.jpg?v=42",
+    "seated-calf-raise-machine": "assets/poses/seated_calf_raise.jpg?v=42",
     "single-leg-pogo-hops": "assets/poses/pogo_hop.jpg?v=27",
   };
 
@@ -1832,6 +1851,8 @@
     "dumbbell-hammer-curl": ["assets/poses/ek/ek_272_0.jpg?v=34", "assets/poses/ek/ek_272_1.jpg?v=34"],
     "dumbbell-lateral-raise": ["assets/poses/ek/ek_348_0.jpg?v=34", "assets/poses/ek/ek_348_1.jpg?v=34"],
     "seated-dumbbell-shoulder-press": ["assets/poses/ek/ek_567_0.jpg?v=34", "assets/poses/ek/ek_567_1.jpg?v=34"],
+    "chest-supported-rear-delt-fly": ["assets/poses/ek/ek_487_0.jpg?v=44", "assets/poses/ek/ek_487_1.jpg?v=44"],
+    "ez-bar-preacher-curl": ["assets/poses/ek/ek_465_0.jpg?v=44", "assets/poses/ek/ek_465_1.jpg?v=44"],
   };
 
   function getPoseFrames(exercise) {

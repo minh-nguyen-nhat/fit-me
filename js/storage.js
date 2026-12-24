@@ -123,6 +123,19 @@
     return `${r}s`;
   }
 
+  // Human friendly h / m / s ("2m", "1m 30s", "1h 5m", "45s")
+  function formatSecs(sec) {
+    const t = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const r = t % 60;
+    const parts = [];
+    if (h) parts.push(`${h}h`);
+    if (m) parts.push(`${m}m`);
+    if (r || !parts.length) parts.push(`${r}s`);
+    return parts.join(" ");
+  }
+
   function formatClock(sec) {
     const s = Math.max(0, Math.floor(sec || 0));
     const h = Math.floor(s / 3600);
@@ -154,6 +167,7 @@
     fromKg,
     formatDuration,
     formatClock,
+    formatSecs,
     todayIsoDate,
     uid,
   };
