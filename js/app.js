@@ -180,9 +180,13 @@
     if (now - lastBackHandledAt < 80) return;
     lastBackHandledAt = now;
 
-    // 0. Hands-free guided warm-up / stretch runner, then duration picker
+    // 0. Hands-free guided warm-up / stretch runner, then overlays
     if (ui.guided) {
       closeGuided(true);
+      return;
+    }
+    if (document.getElementById("sb-replace-root")) {
+      document.getElementById("sb-replace-root").remove();
       return;
     }
     if (document.getElementById("dur-root")) {
@@ -2114,23 +2118,27 @@
             )
             .join("");
           return `
-            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
               <div class="builder-ex-top">
+                <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
                 <button type="button" class="guide-avatar-btn" data-sb-guide="${esc(cfg.exerciseId)}" title="View exercise guide">
                   ${ex ? Illu.renderThumb(ex) : ""}
                   <span class="guide-avatar-badge">?</span>
                 </button>
-                <div style="min-width:0;flex:1">
+                <div class="builder-ex-title-wrap">
                   <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
                   <div class="small dim">
                     ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">SS ${esc(cfg.supersetGroup)}</span> ` : ""}
                     ${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ${isTimer ? "Timer" : "Reps"}` : ""}
                   </div>
                 </div>
-                <div class="flex-row" style="gap:3px">
-                  <button class="btn btn-ghost btn-sm" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
-                  <button class="btn btn-ghost btn-sm" data-move-dn="${idx}" ${idx === draft.exercises.length - 1 ? "disabled" : ""}>↓</button>
-                  <button class="btn btn-danger btn-sm" data-rm-ex="${idx}">✕</button>
+              </div>
+              <div class="builder-ex-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-rep-ex="${idx}" title="Replace exercise">⇄ Replace</button>
+                <div class="flex-row" style="gap:4px">
+                  <button type="button" class="btn btn-ghost btn-sm" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-move-dn="${idx}" ${idx === draft.exercises.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
                 </div>
               </div>
               <div class="builder-ex-controls">
@@ -2349,6 +2357,9 @@
         ${renderBuilderPhaseList("cooldown", "Stretching", Defaults.ALL_STRETCHES)}
       `;
 
+      const prevModalBody = document.querySelector("#modal-root .modal-body");
+      const prevScrollTop = prevModalBody && prevModalBody.dataset.sbTab === builderTab ? prevModalBody.scrollTop : 0;
+
       openModal(
         `
         <div class="modal-header">
@@ -2360,7 +2371,7 @@
           <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
           <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Warm-Up</button>
         </div>
-        <div class="modal-body" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
+        <div class="modal-body" data-sb-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
           ${builderTab === "setup" ? setupBody : builderTab === "picker" ? pickerBody : mobilityBody}
         </div>
         <div class="modal-footer">
@@ -2369,6 +2380,11 @@
         </div>
         `,
         (root) => {
+          const curBody = root.querySelector(".modal-body");
+          if (curBody && prevScrollTop > 0) {
+            curBody.scrollTop = prevScrollTop;
+            requestAnimationFrame(() => { curBody.scrollTop = prevScrollTop; });
+          }
           root.querySelectorAll("[data-sb-tab]").forEach((t) => {
             t.onclick = () => {
               builderTab = t.dataset.sbTab;
@@ -2557,6 +2573,14 @@
               draft.exercises.splice(Number(b.dataset.rmEx), 1);
               draw();
             };
+          });
+          root.querySelectorAll("[data-rep-ex]").forEach((b) => {
+            b.onclick = () => openBuilderReplaceOverlay(draft, Number(b.dataset.repEx), draw);
+          });
+          bindDragReorder(root, ".builder-ex-row", (fromIdx, toIdx) => {
+            const [moved] = draft.exercises.splice(fromIdx, 1);
+            draft.exercises.splice(toIdx, 0, moved);
+            draw();
           });
           root.querySelectorAll("[data-move-up]").forEach((b) => {
             b.onclick = () => {
@@ -4278,6 +4302,201 @@
     );
   }
 
+  // Smooth pointer/touch drag-and-drop reordering for mobile & desktop
+  function bindDragReorder(container, rowSelector, onReorder) {
+    const handles = container.querySelectorAll("[data-drag-handle]");
+    handles.forEach((handle) => {
+      handle.onpointerdown = (e) => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
+        e.preventDefault();
+        const rows = Array.from(container.querySelectorAll(rowSelector));
+        if (rows.length < 2) return;
+        const fromIdx = Number(handle.dataset.dragHandle);
+        const dragEl = rows[fromIdx];
+        if (!dragEl) return;
+        const startY = e.clientY;
+        let toIdx = fromIdx;
+        let moved = false;
+
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+        dragEl.classList.add("is-dragging");
+        if (navigator.vibrate) try { navigator.vibrate(12); } catch {}
+
+        const clearMarks = () => {
+          rows.forEach((r) => r.classList.remove("drag-over-top", "drag-over-bottom"));
+        };
+
+        const onMove = (ev) => {
+          const dy = ev.clientY - startY;
+          if (Math.abs(dy) > 4) moved = true;
+          dragEl.style.transform = `translateY(${dy}px)`;
+          clearMarks();
+          toIdx = fromIdx;
+          for (let i = 0; i < rows.length; i++) {
+            if (i === fromIdx) continue;
+            const rect = rows[i].getBoundingClientRect();
+            const mid = rect.top + rect.height / 2;
+            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+              toIdx = i;
+              rows[i].classList.add(ev.clientY < mid ? "drag-over-top" : "drag-over-bottom");
+              break;
+            }
+          }
+        };
+
+        const cleanup = (ev) => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onCancel);
+          try { handle.releasePointerCapture(ev.pointerId); } catch {}
+          dragEl.style.transform = "";
+          dragEl.classList.remove("is-dragging");
+          clearMarks();
+        };
+
+        const onUp = (ev) => {
+          cleanup(ev);
+          if (moved && toIdx !== fromIdx) {
+            onReorder(fromIdx, toIdx);
+          }
+        };
+
+        const onCancel = (ev) => cleanup(ev);
+
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onCancel);
+      };
+    });
+  }
+
+  // Inline replace picker overlay inside Session Builder (keeps draft intact)
+  function openBuilderReplaceOverlay(draft, exIdx, onDone) {
+    const existing = document.getElementById("sb-replace-root");
+    if (existing) existing.remove();
+    const cfg = draft.exercises[exIdx];
+    if (!cfg) return;
+    const currentEx = getExerciseById(cfg.exerciseId);
+    const oldIsTimer = currentEx ? currentEx.countType === "timer" : typeof cfg.targetSec === "number";
+    let filterArea = currentEx ? currentEx.focusArea : "All";
+    let filterEquip = "All";
+    let q = "";
+
+    const root = document.createElement("div");
+    root.id = "sb-replace-root";
+    root.className = "sb-replace-root";
+    document.body.appendChild(root);
+    pushBackGuard();
+
+    const close = () => root.remove();
+    root.innerHTML = `
+      <div class="sb-replace-sheet modal-sheet modal-picker-tall">
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">Replace Exercise</h3>
+            <div class="small muted">Swapping "${esc(currentEx ? currentEx.name : cfg.exerciseId)}" • keeps weight &amp; reps if same type</div>
+          </div>
+          <button type="button" class="icon-btn" id="sbr-close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="picker-controls">
+            <input type="search" class="text-input" id="sbr-search" placeholder="Search exercises..."/>
+            <div class="filter-select-row">
+              <select class="select-input" id="sbr-area-sel">
+                <option value="All">All Focus Areas</option>
+                ${FOCUS_AREAS.map((a) => `<option value="${esc(a)}" ${filterArea === a ? "selected" : ""}>${esc(a)}</option>`).join("")}
+              </select>
+              <select class="select-input" id="sbr-equip-sel">
+                <option value="All">All Equipment</option>
+                ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${filterEquip === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="history-list picker-scroll-list" id="sbr-list"></div>
+        </div>
+      </div>`;
+
+    const renderHits = () => {
+      const list = root.querySelector("#sbr-list");
+      const hits = allExercises()
+        .filter((e) => {
+          if (e.id === cfg.exerciseId) return false;
+          if (filterArea !== "All" && e.focusArea !== filterArea) return false;
+          if (filterEquip !== "All" && e.equipment !== filterEquip) return false;
+          if (q) {
+            const hay = `${e.name} ${e.focusArea} ${e.equipment}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .slice(0, 50);
+      list.innerHTML = hits.length
+        ? hits
+            .map(
+              (e) => `
+              <button type="button" class="history-item" style="width:100%;text-align:left;cursor:pointer;gap:10px" data-sbr-pick="${esc(e.id)}">
+                <div class="thumb-mini">${Illu.renderThumb(e)}</div>
+                <div style="min-width:0;flex:1">
+                  <strong>${esc(e.name)}</strong>
+                  <div class="small muted">${esc(e.focusArea)} • ${esc(e.equipment)} • ${e.countType === "timer" ? "Timer" : "Reps"}</div>
+                </div>
+                <span class="badge badge-accent">Swap</span>
+              </button>`
+            )
+            .join("")
+        : '<div class="empty-state">No matching exercises.</div>';
+
+      list.querySelectorAll("[data-sbr-pick]").forEach((btn) => {
+        btn.onclick = () => {
+          const newEx = getExerciseById(btn.dataset.sbrPick);
+          if (!newEx) return;
+          const newIsTimer = newEx.countType === "timer";
+          const sameMech = oldIsTimer === newIsTimer;
+          const next = {
+            ...cfg,
+            exerciseId: newEx.id,
+            sets: cfg.sets || 3,
+            targetWeight: cfg.targetWeight || 0,
+            setWeights: Array.isArray(cfg.setWeights) ? cfg.setWeights.slice() : undefined,
+            restSec: cfg.restSec ?? 60,
+          };
+          if (sameMech) {
+            // Preserve reps / timer duration & per-set targets when mechanism matches
+            if (newIsTimer) {
+              next.targetSec = cfg.targetSec || 45;
+              if (Array.isArray(cfg.setSecs)) next.setSecs = cfg.setSecs.slice();
+            } else {
+              next.targetReps = cfg.targetReps || 10;
+              if (Array.isArray(cfg.setReps)) next.setReps = cfg.setReps.slice();
+            }
+          } else {
+            if (newIsTimer) {
+              next.targetSec = 45;
+              delete next.targetReps;
+              delete next.setReps;
+            } else {
+              next.targetReps = 10;
+              delete next.targetSec;
+              delete next.setSecs;
+            }
+          }
+          draft.exercises[exIdx] = next;
+          close();
+          if (onDone) onDone();
+          toast(sameMech ? `Replaced with ${newEx.name} — kept weight & reps` : `Replaced with ${newEx.name} — kept weight`);
+        };
+      });
+    };
+
+    root.querySelector("#sbr-close").onclick = close;
+    root.onclick = (e) => { if (e.target === root) close(); };
+    root.querySelector("#sbr-search").oninput = (e) => { q = e.target.value.trim().toLowerCase(); renderHits(); };
+    root.querySelector("#sbr-area-sel").onchange = (e) => { filterArea = e.target.value; renderHits(); };
+    root.querySelector("#sbr-equip-sel").onchange = (e) => { filterEquip = e.target.value; renderHits(); };
+    renderHits();
+    enhanceSelects(root);
+  }
+
   function openReplaceExerciseModal(exIdx) {
     const wo = ui.activeWorkout;
     if (!wo) return;
@@ -4328,16 +4547,35 @@
           const newEx = getExerciseById(newId);
           if (!newEx) return;
           const setsCount = currentEntry.sets.length;
+          const sameMechanism = currentEntry.countType === newEx.countType;
+          const preservedWeights = currentEntry.sets.map((s) => Number(s.weight) || 0);
+          const preservedReps = sameMechanism && newEx.countType !== "timer"
+            ? currentEntry.sets.map((s) => Number(s.reps) || 10)
+            : null;
+          const preservedSecs = sameMechanism && newEx.countType === "timer"
+            ? currentEntry.sets.map((s) => Number(s.durationSec) || 45)
+            : null;
           const newCfg = {
             exerciseId: newEx.id,
             sets: setsCount,
-            targetReps: newEx.countType === "timer" ? undefined : 10,
-            targetSec: newEx.countType === "timer" ? 45 : undefined,
-            targetWeight: 0,
+            targetReps: newEx.countType === "timer" ? undefined : (preservedReps ? preservedReps[0] : 10),
+            targetSec: newEx.countType === "timer" ? (preservedSecs ? preservedSecs[0] : 45) : undefined,
+            targetWeight: preservedWeights[0] || 0,
+            setWeights: preservedWeights,
             restSec: currentEntry.restSec ?? 60,
             supersetGroup: currentEntry.supersetGroup || null,
           };
-          wo.entries[exIdx] = buildWorkoutEntry(newCfg, wo.sessionId);
+          if (preservedReps) newCfg.setReps = preservedReps;
+          if (preservedSecs) newCfg.setSecs = preservedSecs;
+
+          const newEntry = buildWorkoutEntry(newCfg, wo.sessionId);
+          // Preserve current workout weights & reps/duration when mechanisms match
+          newEntry.sets.forEach((s, i) => {
+            if (preservedWeights[i] != null) s.weight = preservedWeights[i];
+            if (preservedReps && preservedReps[i] != null) s.reps = preservedReps[i];
+            if (preservedSecs && preservedSecs[i] != null) s.durationSec = preservedSecs[i];
+          });
+          wo.entries[exIdx] = newEntry;
           persistActiveWorkout();
 
           // Persist replacement directly into session template so next time tracks it!
@@ -4345,18 +4583,12 @@
             const sess = getSessionById(wo.sessionId);
             if (sess && sess.exercises) {
               const targetIdx = sess.exercises.findIndex((c) => c.exerciseId === currentEntry.exerciseId);
-              if (targetIdx >= 0) {
-                const updated = { ...sess.exercises[targetIdx], ...newCfg };
-                delete updated.setWeights;
-                delete updated.setReps;
-                delete updated.setSecs;
-                sess.exercises[targetIdx] = updated;
-              } else if (sess.exercises[exIdx]) {
-                const updated = { ...sess.exercises[exIdx], ...newCfg };
-                delete updated.setWeights;
-                delete updated.setReps;
-                delete updated.setSecs;
-                sess.exercises[exIdx] = updated;
+              const applyAt = targetIdx >= 0 ? targetIdx : (sess.exercises[exIdx] ? exIdx : -1);
+              if (applyAt >= 0) {
+                const updated = { ...sess.exercises[applyAt], ...newCfg };
+                if (!preservedReps) delete updated.setReps;
+                if (!preservedSecs) delete updated.setSecs;
+                sess.exercises[applyAt] = updated;
               }
               save();
             }
@@ -4364,10 +4596,11 @@
 
           closeModal();
           renderWorkoutOverlay();
+          const keptNote = sameMechanism ? " — kept weight & reps" : " — kept weight";
           toast(
             saveToSession
-              ? `Replaced with ${newEx.name} (saved for next time)`
-              : `Replaced with ${newEx.name} (this workout only)`
+              ? `Replaced with ${newEx.name}${keptNote} (saved)`
+              : `Replaced with ${newEx.name}${keptNote}`
           );
         };
       });
@@ -4814,8 +5047,9 @@
             : "";
 
         return `
-          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
             <div class="wo-ex-head">
+              <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
               <button type="button" class="guide-avatar-btn" data-wo-info="${esc(entry.exerciseId)}" title="Tap for exercise guide">
                 ${ex ? Illu.renderThumb(ex) : ""}
                 <span class="guide-avatar-badge">?</span>
@@ -5140,6 +5374,12 @@
     }
 
     ov.querySelectorAll("[data-wo-info]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.woInfo)));
+    bindDragReorder(ov, ".wo-ex-card", (fromIdx, toIdx) => {
+      const [moved] = wo.entries.splice(fromIdx, 1);
+      wo.entries.splice(toIdx, 0, moved);
+      persistActiveWorkout();
+      renderWorkoutOverlay();
+    });
     ov.querySelectorAll("[data-open-plates]").forEach((b) => {
       b.onclick = () => {
         const eI = Number(b.dataset.openPlates);

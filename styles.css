@@ -3424,3 +3424,83 @@ body.kb-open .modal-sheet.modal-picker-tall {
   font-size: 11px;
   text-align: center;
 }
+
+/* Drag-and-drop reorder handle & Session Builder replace overlay (v47) */
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-width: 24px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: -2px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+}
+.drag-handle:active {
+  cursor: grabbing;
+  color: var(--accent);
+  background: var(--surface-2);
+}
+.builder-ex-row.is-dragging,
+.wo-ex-card.is-dragging {
+  position: relative;
+  z-index: 30;
+  opacity: 1;
+  background: var(--surface);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+  border-color: var(--accent);
+  pointer-events: none;
+}
+.builder-ex-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.builder-ex-title-wrap strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.builder-ex-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.builder-ex-actions .btn {
+  white-space: nowrap;
+}
+.builder-ex-row.drag-over-top,
+.wo-ex-card.drag-over-top {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.builder-ex-row.drag-over-bottom,
+.wo-ex-card.drag-over-bottom {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.sb-replace-root {
+  position: fixed;
+  inset: 0;
+  z-index: 380;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 12px;
+}
+.sb-replace-sheet {
+  width: 100%;
+  max-width: 560px;
+}
