@@ -1851,6 +1851,8 @@
     "dumbbell-hammer-curl": ["assets/poses/ek/ek_272_0.jpg?v=34", "assets/poses/ek/ek_272_1.jpg?v=34"],
     "dumbbell-lateral-raise": ["assets/poses/ek/ek_348_0.jpg?v=34", "assets/poses/ek/ek_348_1.jpg?v=34"],
     "seated-dumbbell-shoulder-press": ["assets/poses/ek/ek_567_0.jpg?v=34", "assets/poses/ek/ek_567_1.jpg?v=34"],
+    "chest-supported-rear-delt-fly": ["assets/poses/ek/ek_487_0.jpg?v=44", "assets/poses/ek/ek_487_1.jpg?v=44"],
+    "ez-bar-preacher-curl": ["assets/poses/ek/ek_465_0.jpg?v=44", "assets/poses/ek/ek_465_1.jpg?v=44"],
   };
 
   function getPoseFrames(exercise) {
