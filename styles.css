@@ -3255,6 +3255,10 @@ body.kb-open .modal-sheet.modal-picker-tall {
 .guided-sheet.mode-switch .guided-kicker { color: #f59e0b; }
 .guided-sheet.mode-rest .rest-ring-fg, .guided-sheet.mode-prep .rest-ring-fg { stroke: #38bdf8; }
 .guided-sheet.mode-switch .rest-ring-fg { stroke: #f59e0b; }
+.guided-sheet .rest-ring-bg { stroke: var(--surface-3); }
+.guided-sheet .rest-ring-fg { stroke: var(--accent); }
+.guided-sheet .rest-time-big { color: var(--text); }
+.guided-sheet .rest-time-sub { color: var(--text-muted); }
 .guided-drill {
   width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 14px;
   background: var(--surface); border: 1px solid var(--border);
