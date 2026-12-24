@@ -1472,8 +1472,11 @@
               return `
                 <div class="scheduled-chip ${fin ? "is-finished" : ""}" style="--chip-color:${esc(sess.color || "#a3e635")}">
                   <div class="scheduled-chip-info">
-                    <strong>${esc(sess.name)}</strong>${fin ? ' <span class="finished-badge">✓ Finished</span>' : ""}
-                    <span>${sess.exercises.length} exercises • ~${estimateSessionMin(sess)} min</span>
+                    <div class="scheduled-chip-title">
+                      <strong>${esc(sess.name)}</strong>
+                      ${fin ? '<span class="finished-badge">✓ Finished</span>' : ""}
+                    </div>
+                    <span class="scheduled-chip-meta">${sess.exercises.length} exercises • ~${estimateSessionMin(sess)} min</span>
                   </div>
                   <div class="scheduled-chip-actions">
                     <button class="btn ${fin ? "btn-secondary" : "btn-primary"} btn-sm" data-start-session="${esc(sess.id)}">${fin ? "Again" : "Start"}</button>
@@ -1544,11 +1547,13 @@
             <button class="btn btn-primary btn-sm" id="btn-new-plan">+ New Plan</button>
           </div>
           <div class="plan-toolbar">
-            <select class="select-input" id="plan-select" style="flex:1;min-width:180px">
+            <select class="select-input" id="plan-select">
               ${state.plans.map((p) => `<option value="${esc(p.id)}" ${p.id === plan.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
             </select>
-            <button class="btn btn-secondary btn-sm" id="btn-edit-plan">Edit</button>
-            ${state.plans.length > 1 ? `<button class="btn btn-danger btn-sm" id="btn-del-plan">Delete</button>` : ""}
+            <div class="plan-toolbar-actions">
+              <button class="btn btn-secondary btn-sm" id="btn-edit-plan">Edit</button>
+              ${state.plans.length > 1 ? `<button class="btn btn-danger btn-sm" id="btn-del-plan">Delete</button>` : ""}
+            </div>
           </div>
         </div>
 
