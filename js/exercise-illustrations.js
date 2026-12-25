@@ -1705,7 +1705,7 @@
         body += limbChain(94, 45, isPeak ? 108 : 98, isPeak ? 30 : 56, kbX + 4, kbY, 4.0, 3.1, 2.4, SKIN);
         body += propKettlebell(kbX, kbY);
         if (isPeak) {
-          body += `<path d="M58,24 A24,11 0 0,1 102,24" fill="none" stroke="${ACCENT || "#ef4444"}" stroke-width="1.8" stroke-dasharray="3 2"/>`;
+          body += `<path d="M58,24 A24,11 0 0,1 102,24" fill="none" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="3 2"/>`;
         }
         break;
       }
@@ -1727,7 +1727,7 @@
         const hy = isPeak ? 67 : 62;
         body += limbChain(65, 46, 88, 51, hx, hy, 4.2, 3.3, 2.5, SKIN);
         body += mZone(88, 51, hx, hy, 3.4, 2.6);
-        if (isPeak) body += `<path d="M97,53 A11,5 0 1,1 117,53" fill="none" stroke="${ACCENT || "#ef4444"}" stroke-width="1.8" stroke-dasharray="3 2"/>`;
+        if (isPeak) body += `<path d="M97,53 A11,5 0 1,1 117,53" fill="none" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="3 2"/>`;
         break;
       }
 
