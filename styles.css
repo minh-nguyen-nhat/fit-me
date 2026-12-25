@@ -3910,19 +3910,38 @@ body.kb-open .modal-sheet.modal-picker-tall {
 }
 .wo-ex-note-in {
   width: 100%;
-  margin-top: 5px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px dashed var(--border-strong);
-  background: transparent;
+  box-sizing: border-box;
+  margin-top: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 .wo-ex-note-in:focus {
   outline: none;
-  border-style: solid;
   border-color: var(--accent);
   background: var(--surface);
+}
+.wo-meta-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wo-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.wo-replace-pin {
+  flex: 0 0 auto;
+  margin-left: auto;
+  gap: 5px;
 }
 button.wo-set-num {
   position: relative;

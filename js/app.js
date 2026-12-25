@@ -6435,20 +6435,16 @@
             ${
               isExpanded
                 ? `<div class="wo-ex-body">
-                    <div class="flex-between flex-wrap" style="gap:6px;margin-bottom:6px">
-                      <div class="small muted flex-row flex-wrap" style="gap:6px;align-items:center">
+                    <div class="wo-meta-row">
+                      <div class="wo-meta-chips">
+                        ${plateHint ? `<button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button>` : ""}
                         ${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button><button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button>` : ""}
                         ${!inSsBlock ? `<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">Rest: ${Storage.formatSecs(entry.restSec)} ✎</button>` : ""}
                       </div>
-                      <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
+                      <button class="btn btn-secondary btn-sm wo-replace-pin" data-wo-replace="${exIdx}" title="Replace exercise"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
                     </div>
-                    ${progHint ? `<div class="prog-hint-pill" style="margin-bottom:4px">↗ ${esc(progHint)}</div>` : ""}
-                    <input type="text" class="wo-ex-note-in" data-wo-note="${exIdx}" value="${esc(entry.note || "")}" placeholder="${lastNote ? `Prev note: ${esc(lastNote)}` : "📝 Add note (optional)..."}"/>
-                    ${
-                      plateHint
-                        ? `<div class="plate-hint-row"><button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button></div>`
-                        : ""
-                    }
+                    ${progHint ? `<div class="prog-hint-pill">↗ ${esc(progHint)}</div>` : ""}
+                    <input type="text" class="wo-ex-note-in" data-wo-note="${exIdx}" value="${esc(entry.note || "")}" placeholder="${lastNote ? `Prev: ${esc(lastNote)}` : "Add note..."}"/>
                     <div class="set-tag-legend">Tap set #: <span class="tag-pill-w">W Warm-up</span> <span class="tag-pill-d">D Drop</span> <span class="tag-pill-f">F Failure</span></div>
                     <div class="wo-set-header">
                       <span>Set</span>
