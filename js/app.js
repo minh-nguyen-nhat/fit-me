@@ -1604,16 +1604,13 @@
               <span>${DAYS_FULL[todayIdx]} • Active Plan</span>
               ${heroDone ? '<span class="finished-badge">✓ Finished</span>' : ""}
             </div>
-            <div class="flex-row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
-              <button type="button" class="btn btn-sm btn-secondary" id="btn-hero-quick-ex">+ Quick Ex</button>
-              ${
-                todaySessions.length === 1
-                  ? `<button class="btn btn-sm ${heroDone ? "btn-secondary" : "btn-primary"}" data-start-session="${esc(heroSess.id)}">${heroDone ? "Train Again" : "Start Now"}</button>`
-                  : todaySessions.length === 0
-                    ? `<button class="btn btn-sm btn-secondary" data-go-tab="training">Pick Session</button>`
-                    : ""
-              }
-            </div>
+            ${
+              todaySessions.length === 1
+                ? `<button class="btn btn-sm ${heroDone ? "btn-secondary" : "btn-primary"}" data-start-session="${esc(heroSess.id)}">${heroDone ? "Train Again" : "Start Now"}</button>`
+                : todaySessions.length === 0
+                  ? `<button class="btn btn-sm btn-secondary" data-go-tab="training">Pick Session</button>`
+                  : ""
+            }
           </div>
           <div class="hero-body">
             ${
@@ -1932,10 +1929,8 @@
             <p class="section-sub">${favoriteSessions.length ? "Your pinned sessions (default &amp; custom) stay right on top" : "Choose Easy / Medium / Hard &amp; regenerate balanced workouts"}</p>
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
-            <button class="btn btn-secondary btn-sm" id="btn-go-history">History (${state.workoutHistory.length})</button>
             <button class="btn btn-secondary btn-sm" id="btn-session-templates">⊞ Templates</button>
             <button class="btn btn-secondary btn-sm" id="btn-level-guide">◎ Level Guide</button>
-            <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
           </div>
         </div>
         ${
@@ -1955,11 +1950,12 @@
             : `<div class="empty-state" style="padding:14px"><span class="small muted">All default sessions are pinned in ★ Favorites above.</span></div>`
         }
 
-        <div class="section-header" style="margin-top:8px">
+        <div class="section-header flex-wrap" style="margin-top:8px;gap:8px">
           <div>
             <h2 class="section-title">Custom Sessions (${totalCustomCount})</h2>
             <p class="section-sub">Build workouts tailored to your goals &amp; equipment</p>
           </div>
+          <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
         </div>
         ${
           customSessions.length
@@ -2310,13 +2306,14 @@
 
     let builderTab = "setup"; // "setup" | "picker" | "mobility"
     let pickerSearch = "";
-    let pickerArea = "All"; // "All" | focus area name
-    let pickerEquip = "All"; // "All" | equipment name
+    let pickerAreas = []; // multi-choice focus area names (empty = All)
+    let pickerEquips = []; // multi-choice equipment names (empty = All)
+    let showPickerAreaPanel = false;
+    let showPickerEquipPanel = false;
     let pickerMode = "smart"; // "smart" | "focus" | "all"
     let mobilityCustomized = Boolean(existing);
     let showFocusPicker = false;
     let showColorPicker = false;
-    let showMoreMeta = false;
     let compactReorder = false;
 
     function draw() {
@@ -2419,7 +2416,6 @@
             ${ssBlockOpen}
             <div class="builder-ex-row ${inSsBlock ? "in-ss-group" : cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
               <div class="builder-ex-top">
-                <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
                 <button type="button" class="guide-avatar-btn" data-sb-guide="${esc(cfg.exerciseId)}" title="View exercise guide">
                   ${ex ? Illu.renderThumb(ex) : ""}
                   <span class="guide-avatar-badge">?</span>
@@ -2433,12 +2429,8 @@
                 </div>
               </div>
               <div class="builder-ex-actions">
-                <button type="button" class="btn btn-secondary btn-sm" data-rep-ex="${idx}" title="Replace exercise">⇄ Replace</button>
-                <div class="flex-row" style="gap:4px">
-                  <button type="button" class="btn btn-ghost btn-sm" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
-                  <button type="button" class="btn btn-ghost btn-sm" data-move-dn="${idx}" ${idx === draft.exercises.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
-                  <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
-                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-rep-ex="${idx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
+                <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
               </div>
               <div class="builder-ex-controls ${inSsBlock && !isRun ? "cols-3" : ""}">
                 <label>Sets<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
@@ -2507,8 +2499,8 @@
       const pickerResultsHtml = () => {
         const q = pickerSearch.trim().toLowerCase();
         const filtered = allExercises().filter((e) => {
-          if (pickerArea !== "All" && e.focusArea !== pickerArea) return false;
-          if (pickerEquip !== "All" && e.equipment !== pickerEquip) return false;
+          if (pickerAreas.length && !pickerAreas.includes(e.focusArea)) return false;
+          if (pickerEquips.length && !pickerEquips.includes(e.equipment)) return false;
           if (q) {
             const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""}`.toLowerCase();
             if (!hay.includes(q)) return false;
@@ -2520,7 +2512,7 @@
         if (!ranked.length) return '<div class="empty-state">No matching exercises. Try clearing search or filters.</div>';
 
         // Flat ranked list when searching or filtering explicitly
-        if (q || pickerArea !== "All" || pickerEquip !== "All" || pickerMode === "all") {
+        if (q || pickerAreas.length || pickerEquips.length || pickerMode === "all") {
           return ranked.slice(0, 60).map(renderPickerItem).join("");
         }
 
@@ -2588,8 +2580,8 @@
             <button type="button" class="sb-meta-pill ${showFocusPicker ? "active" : ""}" id="sb-focus-toggle">
               Focus: <strong>${esc(focusSummary)}</strong> ${showFocusPicker ? "▴" : "▾"}
             </button>
-            <button type="button" class="sb-meta-pill ${showMoreMeta ? "active" : ""}" id="sb-more-toggle">
-              Rest ${Storage.formatSecs(draft.restBetweenExSec ?? 90)}${draft.description ? " • Note" : ""} ${showMoreMeta ? "▴" : "▾"}
+            <button type="button" class="sb-meta-pill" id="sb-rest-between-btn">
+              Rest: <strong>${Storage.formatSecs(draft.restBetweenExSec ?? 90)}</strong> ✎
             </button>
           </div>
           ${
@@ -2603,28 +2595,12 @@
                 </div>`
               : ""
           }
-          ${
-            showMoreMeta
-              ? `<div class="sb-expand-panel">
-                  <div class="form-row-2" style="gap:8px;align-items:end">
-                    <div class="form-group" style="margin:0">
-                      <label class="form-label">Rest Between Ex</label>
-                      <input type="number" data-dur min="0" step="15" max="3600" class="text-input" id="sb-rest-between" value="${draft.restBetweenExSec ?? 90}"/>
-                    </div>
-                    <div class="form-group" style="margin:0">
-                      <label class="form-label">Description (optional)</label>
-                      <input class="text-input" id="sb-desc" placeholder="Short overview" value="${esc(draft.description || "")}"/>
-                    </div>
-                  </div>
-                </div>`
-              : ""
-          }
         </div>
         <div class="flex-between flex-wrap" style="gap:6px;margin-top:2px">
           <span class="form-label">Selected (${draft.exercises.length})</span>
           <div class="flex-row" style="gap:5px;flex-wrap:wrap">
             ${draft.exercises.length >= 2 ? `<button type="button" class="btn ${compactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="sb-compact-toggle">${compactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
-            ${draft.exercises.length >= 2 && !compactReorder ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-superset-btn">⇄ Superset</button>` : ""}
+            ${draft.exercises.length >= 2 && !compactReorder ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
             <button type="button" class="btn btn-primary btn-sm" id="sb-go-picker">+ Add</button>
           </div>
         </div>
@@ -2640,16 +2616,46 @@
             <input type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="text-input search-input" id="sb-picker-search" placeholder="Search name, muscle, cardio, treadmill..." value="${esc(pickerSearch)}"/>
             <button type="button" class="search-clear ${pickerSearch ? "" : "hidden"}" id="sb-picker-clear" aria-label="Clear search">✕</button>
           </div>
-          <div class="filter-select-row">
-            <select class="select-input" id="sb-picker-area" aria-label="Filter by focus area">
-              <option value="All" ${pickerArea === "All" ? "selected" : ""}>All Focus Areas</option>
-              ${FOCUS_AREAS.map((f) => `<option value="${esc(f)}" ${pickerArea === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
-            </select>
-            <select class="select-input" id="sb-picker-equip" aria-label="Filter by equipment">
-              <option value="All" ${pickerEquip === "All" ? "selected" : ""}>All Equipment</option>
-              ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${pickerEquip === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
-            </select>
+          <div class="sb-meta-pills">
+            <button type="button" class="sb-meta-pill ${showPickerAreaPanel || pickerAreas.length ? "active" : ""}" id="sb-picker-area-toggle">
+              Focus: <strong>${pickerAreas.length ? (pickerAreas.length === 1 ? esc(pickerAreas[0]) : `${pickerAreas.length} selected`) : "All"}</strong> ${showPickerAreaPanel ? "▴" : "▾"}
+            </button>
+            <button type="button" class="sb-meta-pill ${showPickerEquipPanel || pickerEquips.length ? "active" : ""}" id="sb-picker-equip-toggle">
+              Equip: <strong>${pickerEquips.length ? (pickerEquips.length === 1 ? esc(pickerEquips[0]) : `${pickerEquips.length} selected`) : "All"}</strong> ${showPickerEquipPanel ? "▴" : "▾"}
+            </button>
           </div>
+          ${
+            showPickerAreaPanel
+              ? `<div class="sb-expand-panel">
+                  <div class="flex-between" style="margin-bottom:6px">
+                    <span class="small muted">Focus Areas (${pickerAreas.length || "All"})</span>
+                    ${pickerAreas.length ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="sb-picker-area-clear">Clear</button>` : `<span class="small dim">Tap multiple</span>`}
+                  </div>
+                  <div class="focus-chip-grid">
+                    ${FOCUS_AREAS.map((f) => {
+                      const on = pickerAreas.includes(f);
+                      return `<button type="button" class="focus-select-chip ${on ? "active" : ""}" data-sb-parea="${esc(f)}">${on ? "✓ " : ""}${esc(f)}</button>`;
+                    }).join("")}
+                  </div>
+                </div>`
+              : ""
+          }
+          ${
+            showPickerEquipPanel
+              ? `<div class="sb-expand-panel">
+                  <div class="flex-between" style="margin-bottom:6px">
+                    <span class="small muted">Equipment (${pickerEquips.length || "All"})</span>
+                    ${pickerEquips.length ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="sb-picker-equip-clear">Clear</button>` : `<span class="small dim">Tap multiple</span>`}
+                  </div>
+                  <div class="focus-chip-grid">
+                    ${EQUIPMENT_LIST.map((eq) => {
+                      const on = pickerEquips.includes(eq);
+                      return `<button type="button" class="focus-select-chip ${on ? "active" : ""}" data-sb-pequip="${esc(eq)}">${on ? "✓ " : ""}${esc(eq)}</button>`;
+                    }).join("")}
+                  </div>
+                </div>`
+              : ""
+          }
           <div class="flex-between flex-wrap" style="gap:6px">
             <div class="segmented">
               <button type="button" data-sb-pmode="smart" class="${pickerMode === "smart" ? "active" : ""}">★ Recommended</button>
@@ -2764,8 +2770,8 @@
                 draft.focusAreas = Array.from(cur);
               }
               draft.focus = draft.focusAreas[0] || "Full Body";
-              if (pickerArea !== "All" && !draft.focusAreas.includes(pickerArea)) {
-                pickerArea = "All";
+              if (pickerAreas.length) {
+                pickerAreas = pickerAreas.filter((a) => draft.focusAreas.includes(a));
               }
               if (!mobilityCustomized) {
                 draft.warmup = getCombinedDrillsForFocus(draft.focusAreas, "warmup");
@@ -2853,9 +2859,23 @@
           const colorToggle = root.querySelector("#sb-color-toggle");
           if (colorToggle) colorToggle.onclick = () => { showColorPicker = !showColorPicker; draw(); };
           const focusToggle = root.querySelector("#sb-focus-toggle");
-          if (focusToggle) focusToggle.onclick = () => { showFocusPicker = !showFocusPicker; if (showFocusPicker) showMoreMeta = false; draw(); };
-          const moreToggle = root.querySelector("#sb-more-toggle");
-          if (moreToggle) moreToggle.onclick = () => { showMoreMeta = !showMoreMeta; if (showMoreMeta) showFocusPicker = false; draw(); };
+          if (focusToggle) focusToggle.onclick = () => { showFocusPicker = !showFocusPicker; draw(); };
+          const restBetweenBtn = root.querySelector("#sb-rest-between-btn");
+          if (restBetweenBtn) {
+            restBetweenBtn.onclick = () => {
+              openDurationPicker({
+                title: "Rest Between Exercises",
+                hint: draft.name || "Session default",
+                value: draft.restBetweenExSec ?? 90,
+                min: 0,
+                max: 600,
+                onApply: (sec) => {
+                  draft.restBetweenExSec = sec;
+                  restBetweenBtn.innerHTML = `Rest: <strong>${Storage.formatSecs(sec)}</strong> ✎`;
+                },
+              });
+            };
+          }
           const compactToggle = root.querySelector("#sb-compact-toggle");
           if (compactToggle) compactToggle.onclick = () => { compactReorder = !compactReorder; draw(); };
 
@@ -2899,20 +2919,30 @@
               refreshPicker(root);
             };
           }
-          const paSel = root.querySelector("#sb-picker-area");
-          if (paSel) {
-            paSel.onchange = () => {
-              pickerArea = paSel.value;
-              refreshPicker(root);
+          const paToggle = root.querySelector("#sb-picker-area-toggle");
+          if (paToggle) paToggle.onclick = () => { showPickerAreaPanel = !showPickerAreaPanel; if (showPickerAreaPanel) showPickerEquipPanel = false; draw(); };
+          const peToggle = root.querySelector("#sb-picker-equip-toggle");
+          if (peToggle) peToggle.onclick = () => { showPickerEquipPanel = !showPickerEquipPanel; if (showPickerEquipPanel) showPickerAreaPanel = false; draw(); };
+          const paClear = root.querySelector("#sb-picker-area-clear");
+          if (paClear) paClear.onclick = () => { pickerAreas = []; draw(); };
+          const peClear = root.querySelector("#sb-picker-equip-clear");
+          if (peClear) peClear.onclick = () => { pickerEquips = []; draw(); };
+          root.querySelectorAll("[data-sb-parea]").forEach((btn) => {
+            btn.onclick = () => {
+              const f = btn.dataset.sbParea;
+              if (pickerAreas.includes(f)) pickerAreas = pickerAreas.filter((x) => x !== f);
+              else pickerAreas = [...pickerAreas, f];
+              draw();
             };
-          }
-          const peSel = root.querySelector("#sb-picker-equip");
-          if (peSel) {
-            peSel.onchange = () => {
-              pickerEquip = peSel.value;
-              refreshPicker(root);
+          });
+          root.querySelectorAll("[data-sb-pequip]").forEach((btn) => {
+            btn.onclick = () => {
+              const eq = btn.dataset.sbPequip;
+              if (pickerEquips.includes(eq)) pickerEquips = pickerEquips.filter((x) => x !== eq);
+              else pickerEquips = [...pickerEquips, eq];
+              draw();
             };
-          }
+          });
           root.querySelectorAll("[data-sb-pmode]").forEach((btn) => {
             btn.onclick = () => {
               pickerMode = btn.dataset.sbPmode;
@@ -3023,7 +3053,7 @@
             const [moved] = draft.exercises.splice(fromIdx, 1);
             draft.exercises.splice(toIdx, 0, moved);
             draw();
-          });
+          }, { wholeRow: compactReorder });
           root.querySelectorAll("[data-move-up]").forEach((b) => {
             b.onclick = () => {
               const i = Number(b.dataset.moveUp);
@@ -5076,15 +5106,18 @@
   }
 
   // Smooth pointer/touch drag-and-drop reordering for mobile & desktop
-  function bindDragReorder(container, rowSelector, onReorder) {
-    const handles = container.querySelectorAll("[data-drag-handle]");
-    handles.forEach((handle) => {
+  function bindDragReorder(container, rowSelector, onReorder, opts = {}) {
+    const targets = opts.wholeRow
+      ? container.querySelectorAll(rowSelector)
+      : container.querySelectorAll("[data-drag-handle]");
+    targets.forEach((handle) => {
       handle.onpointerdown = (e) => {
         if (e.button !== 0 && e.pointerType === "mouse") return;
+        if (opts.wholeRow && e.target.closest("button[data-move-up], button[data-move-dn]")) return;
         e.preventDefault();
         const rows = Array.from(container.querySelectorAll(rowSelector));
         if (rows.length < 2) return;
-        const fromIdx = Number(handle.dataset.dragHandle);
+        const fromIdx = Number(opts.wholeRow ? handle.dataset.dragIdx : handle.dataset.dragHandle);
         const dragEl = rows[fromIdx];
         if (!dragEl) return;
         const startY = e.clientY;
@@ -5104,16 +5137,23 @@
           if (Math.abs(dy) > 4) moved = true;
           dragEl.style.transform = `translateY(${dy}px)`;
           clearMarks();
-          toIdx = fromIdx;
+          // Closest row midpoint so gaps between cards never drop back to fromIdx
+          let bestIdx = fromIdx;
+          let bestDist = Infinity;
+          let bestAbove = false;
           for (let i = 0; i < rows.length; i++) {
-            if (i === fromIdx) continue;
             const rect = rows[i].getBoundingClientRect();
             const mid = rect.top + rect.height / 2;
-            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
-              toIdx = i;
-              rows[i].classList.add(ev.clientY < mid ? "drag-over-top" : "drag-over-bottom");
-              break;
+            const d = Math.abs(ev.clientY - mid);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+              bestAbove = ev.clientY < mid;
             }
+          }
+          toIdx = bestIdx;
+          if (toIdx !== fromIdx) {
+            rows[toIdx].classList.add(bestAbove ? "drag-over-top" : "drag-over-bottom");
           }
         };
 
