@@ -63,6 +63,7 @@
     activeWorkout: null, // { sessionId, sessionName, startTime, restBetweenExSec, entries: [...] }
     workoutMinimized: false,
     woExpandedEx: {},
+    woExpandedPhase: {},
     woCompactReorder: false,
     guided: null,
     workoutTickHandle: null,
@@ -6421,9 +6422,14 @@
                 </div>
                 <div class="small muted">
                   ${allSetsDone ? `<span style="color:var(--accent);font-weight:700">✓ ${doneSetCount}/${entry.sets.length} sets</span>` : `${doneSetCount}/${entry.sets.length} sets`}
-                  ${isRun ? ` • ${paceHint} • ~${distHint}` : ex ? ` • ${esc(ex.equipment)}` : ""}
+                  ${isRun ? ` • ${entry.sets[0]?.speedKph ?? rDef.speedKph} kph${isTread ? ` • ${entry.sets[0]?.inclinePct ?? rDef.inclinePct}%` : ""} • ~${distHint}` : ex ? ` • ${esc(ex.equipment)}` : ""}
                 </div>
               </div>
+              ${
+                isRun && !isExpanded && !allSetsDone
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-wo-quick-run="${exIdx}" title="Expand & start timer immediately" style="flex-shrink:0">▶ Start</button>`
+                  : ""
+              }
               <span class="wo-chevron" aria-hidden="true">${isExpanded ? "▴" : "▾"}</span>
             </div>
             ${
@@ -6506,21 +6512,29 @@
         })
         .join("");
 
+      const phaseExpanded = Boolean(ui.woExpandedPhase && ui.woExpandedPhase[phaseKey]);
       return `
         <div class="phase-card ${cls}" data-phase-card="${phaseKey}">
-          <div class="flex-between flex-wrap" style="gap:6px">
-            <div>
+          <div class="flex-between flex-wrap wo-ex-head-toggle" data-phase-toggle="${phaseKey}" role="button" tabindex="0" aria-expanded="${phaseExpanded}" style="gap:6px">
+            <div style="min-width:0;flex:1">
               <div class="phase-kicker">${kicker} (${doneCount}/${phase.drills.length})</div>
               <strong style="font-size:15px">${title}</strong>
             </div>
-            <div class="flex-row flex-wrap" style="gap:4px">
+            <div class="flex-row" style="gap:6px;align-items:center;flex-shrink:0">
               <button type="button" class="btn btn-primary btn-sm" data-phase-start="${phaseKey}">▶ Start</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-phase-add="${phaseKey}">+ Add</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-phase-all="${phaseKey}">Done All</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-phase-skip="${phaseKey}">Skip</button>
+              <span class="wo-chevron" aria-hidden="true">${phaseExpanded ? "▴" : "▾"}</span>
             </div>
           </div>
-          ${rows}
+          ${
+            phaseExpanded
+              ? `<div class="flex-row flex-wrap" style="gap:4px;margin-top:4px">
+                  <button type="button" class="btn btn-secondary btn-sm" data-phase-add="${phaseKey}">+ Add</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-phase-all="${phaseKey}">Done All</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-phase-skip="${phaseKey}">Skip</button>
+                </div>
+                ${rows}`
+              : ""
+          }
         </div>`;
     };
 
@@ -6845,9 +6859,34 @@
         renderWorkoutOverlay();
       };
     }
+    ov.querySelectorAll("[data-phase-toggle]").forEach((head) => {
+      head.onclick = (e) => {
+        if (e.target.closest("[data-phase-start]")) return;
+        const pk = head.dataset.phaseToggle;
+        if (!ui.woExpandedPhase) ui.woExpandedPhase = {};
+        ui.woExpandedPhase[pk] = !ui.woExpandedPhase[pk];
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-wo-quick-run]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const eI = Number(btn.dataset.woQuickRun);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const sI = Math.max(0, entry.sets.findIndex((s) => !s.completed));
+        if (!ui.woExpandedEx) ui.woExpandedEx = {};
+        ui.woExpandedEx[eI] = true;
+        renderWorkoutOverlay({ focusExIdx: eI });
+        setTimeout(() => {
+          const tBtn = ov.querySelector(`[data-st-btn="${eI}:${sI}"]`);
+          if (tBtn) tBtn.click();
+        }, 40);
+      };
+    });
     ov.querySelectorAll("[data-wo-toggle]").forEach((head) => {
       head.onclick = (e) => {
-        if (e.target.closest("[data-wo-info]")) return;
+        if (e.target.closest("[data-wo-info], [data-wo-quick-run]")) return;
         const idx = Number(head.dataset.woToggle);
         if (!ui.woExpandedEx) ui.woExpandedEx = {};
         ui.woExpandedEx[idx] = !ui.woExpandedEx[idx];
