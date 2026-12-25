@@ -2375,7 +2375,7 @@
         </div>
         <div class="modal-tabs">
           <button type="button" class="modal-tab-btn ${builderTab === "setup" ? "active" : ""}" data-sb-tab="setup">Session (${draft.exercises.length})</button>
-          <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
+          <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">Exercises</button>
           <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Mobility</button>
         </div>
         <div class="modal-body" data-sb-scroll-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
