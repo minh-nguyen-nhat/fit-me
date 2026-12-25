@@ -2297,8 +2297,8 @@
                 isRun
                   ? `<div class="set-weights-strip">
                       <div class="set-weights-head">
-                        <span>Pace ≈ <strong style="color:var(--accent)" data-pace-lbl="${idx}">${formatPaceFromKph(cfg.targetSpeedKph ?? rDef.speedKph)}</strong>${isTread ? ` • Incline <strong>${cfg.targetInclinePct ?? rDef.inclinePct}%</strong>` : ""}</span>
-                        <span class="muted">${isTread ? `Rest: ${Storage.formatSecs(cfg.restSec ?? 60)}` : "Outdoor"}</span>
+                        <span>Pace ≈ <strong style="color:var(--accent)" data-pace-lbl="${idx}">${formatPaceFromKph(cfg.targetSpeedKph ?? rDef.speedKph)}</strong>${isTread ? ` • Incline <strong data-incline-lbl="${idx}">${cfg.targetInclinePct ?? rDef.inclinePct}%</strong>` : ""}</span>
+                        ${isTread ? (inSsBlock ? "" : `<button type="button" class="inline-rest-link" data-sb-tread-rest="${idx}">Rest: ${Storage.formatSecs(cfg.restSec ?? 60)} ✎</button>`) : `<span class="muted">Outdoor</span>`}
                       </div>
                     </div>`
                   : `<div class="set-weights-strip">
@@ -2855,6 +2855,10 @@
                 cfg.targetSpeedKph = Math.max(0, val);
                 const paceEl = root.querySelector(`[data-pace-lbl="${i}"]`);
                 if (paceEl) paceEl.textContent = formatPaceFromKph(cfg.targetSpeedKph);
+              } else if (field === "targetInclinePct") {
+                cfg.targetInclinePct = Math.max(0, Math.min(30, val));
+                const incEl = root.querySelector(`[data-incline-lbl="${i}"]`);
+                if (incEl) incEl.textContent = `${cfg.targetInclinePct}%`;
               } else {
                 cfg[field] = val;
               }
@@ -2862,6 +2866,25 @@
             if (inp.dataset.cfg.endsWith(":sets")) {
               inp.onchange = () => draw();
             }
+          });
+          root.querySelectorAll("[data-sb-tread-rest]").forEach((btn) => {
+            btn.onclick = () => {
+              const i = Number(btn.dataset.sbTreadRest);
+              const cfg = draft.exercises[i];
+              if (!cfg) return;
+              const ex = getExerciseById(cfg.exerciseId);
+              openDurationPicker({
+                title: "Rest Between Sets",
+                hint: ex ? ex.name : "",
+                value: cfg.restSec ?? 60,
+                min: 0,
+                max: 600,
+                onApply: (sec) => {
+                  cfg.restSec = sec;
+                  btn.textContent = `Rest: ${Storage.formatSecs(sec)} ✎`;
+                },
+              });
+            };
           });
           root.querySelectorAll("[data-set-wt]").forEach((inp) => {
             inp.oninput = () => {
