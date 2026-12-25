@@ -2109,6 +2109,16 @@
           const ex = getExerciseById(cfg.exerciseId);
           const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
           const ssCol = cfg.supersetGroup ? getSupersetColor(cfg.supersetGroup) : "";
+          const ssGroupList = cfg.supersetGroup
+            ? draft.exercises.map((e, i) => (e.supersetGroup === cfg.supersetGroup ? i : -1)).filter((i) => i >= 0)
+            : [];
+          const ssPos = ssGroupList.indexOf(idx);
+          const nextCfg = draft.exercises[idx + 1];
+          const sameSsNext = Boolean(cfg.supersetGroup && nextCfg && nextCfg.supersetGroup === cfg.supersetGroup);
+          const ssBetweenSec = Number(cfg.supersetRestSec ?? draft.supersetRestSec ?? 15);
+          const ssLabel = cfg.supersetGroup
+            ? `SS ${esc(cfg.supersetGroup)}${ssGroupList.length > 1 ? ` • ${ssPos + 1}/${ssGroupList.length}` : ""}`
+            : "";
           const setWeightPills = cfg.setWeights
             .map(
               (wtKg, sIdx) => `
@@ -2118,8 +2128,15 @@
               </label>`
             )
             .join("");
+          const ssConnector = sameSsNext
+            ? `<div class="ss-connector" style="--ss-color:${ssCol}">
+                <button type="button" class="ss-connector-pill" data-sb-ss-rest="${esc(cfg.supersetGroup)}">
+                  ⇄ Between ${esc(cfg.supersetGroup)}${ssPos + 1} → ${esc(cfg.supersetGroup)}${ssPos + 2}: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
+                </button>
+              </div>`
+            : "";
           return `
-            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""} ${sameSsNext ? "ss-join-bottom" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
               <div class="builder-ex-top">
                 <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
                 <button type="button" class="guide-avatar-btn" data-sb-guide="${esc(cfg.exerciseId)}" title="View exercise guide">
@@ -2129,7 +2146,7 @@
                 <div class="builder-ex-title-wrap">
                   <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
                   <div class="small dim">
-                    ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">SS ${esc(cfg.supersetGroup)}</span> ` : ""}
+                    ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">${ssLabel}</span> ` : ""}
                     ${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ${isTimer ? "Timer" : "Reps"}` : ""}
                   </div>
                 </div>
@@ -2150,7 +2167,7 @@
                     : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
                 }
                 <label>Base (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
-                <label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>
+                <label>${cfg.supersetGroup ? "Rest/Rd" : "Rest"}<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>
               </div>
               <div class="set-weights-strip">
                 <div class="set-weights-head">
@@ -2160,6 +2177,7 @@
                 <div class="set-weights-grid">${setWeightPills}</div>
               </div>
             </div>
+            ${ssConnector}
           `;
         })
         .join("");
@@ -2594,6 +2612,25 @@
           });
           root.querySelectorAll("[data-rep-ex]").forEach((b) => {
             b.onclick = () => openBuilderReplaceOverlay(draft, Number(b.dataset.repEx), draw);
+          });
+          root.querySelectorAll("[data-sb-ss-rest]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsRest;
+              const members = draft.exercises.filter((e) => e.supersetGroup === grp);
+              const cur = Number((members[0] && members[0].supersetRestSec) ?? draft.supersetRestSec ?? 15);
+              openDurationPicker({
+                title: `Superset ${grp} Transition Rest`,
+                hint: "Rest time between exercises inside this superset (0s = back-to-back).",
+                value: cur,
+                min: 0,
+                max: 300,
+                onApply: (sec) => {
+                  members.forEach((m) => (m.supersetRestSec = sec));
+                  draw();
+                  toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
+                },
+              });
+            };
           });
           bindDragReorder(root, ".builder-ex-row", (fromIdx, toIdx) => {
             const [moved] = draft.exercises.splice(fromIdx, 1);
@@ -3947,6 +3984,7 @@
       countType: isTimer ? "timer" : "reps",
       restSec: cfg.restSec ?? 60,
       supersetGroup: cfg.supersetGroup || null,
+      supersetRestSec: cfg.supersetRestSec != null ? Number(cfg.supersetRestSec) : undefined,
       sets,
     };
   }
@@ -4012,7 +4050,7 @@
             exIdx: partnerIdx,
             setIdx,
             isBetweenEx: false,
-            restSec: 15, // quick transition inside superset
+            restSec: Number(current.supersetRestSec ?? wo.supersetRestSec ?? 15),
             label: `SUPERSET ${current.supersetGroup} • NEXT EXERCISE`,
           };
         }
@@ -5060,12 +5098,12 @@
         const connector =
           exIdx < wo.entries.length - 1
             ? sameSupersetNext
-              ? `<div class="ex-rest-connector"><span class="ex-rest-pill" style="border-color:${ssCol};color:${ssCol}">⇄ Superset ${esc(entry.supersetGroup)} — No long rest</span></div>`
+              ? `<div class="ss-connector" style="--ss-color:${ssCol}"><button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}">⇄ Between ${esc(entry.supersetGroup)} exercises: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button></div>`
               : `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
             : "";
 
         return `
-          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${sameSupersetNext ? "ss-join-bottom" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
             <div class="wo-ex-head">
               <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
               <button type="button" class="guide-avatar-btn" data-wo-info="${esc(entry.exerciseId)}" title="Tap for exercise guide">
@@ -5081,7 +5119,7 @@
                       : ""
                   }
                 </div>
-                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)}` : ""} • Rest ${Storage.formatSecs(entry.restSec)}</div>
+                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
               </div>
               <div class="wo-ex-actions">
                 <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise">⇄ Replace</button>
@@ -5370,6 +5408,60 @@
     });
     ov.querySelectorAll("[data-edit-between-rest]").forEach((b) => {
       b.onclick = () => openBetweenRestPicker();
+    });
+    ov.querySelectorAll("[data-wo-ss-rest]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsRest;
+        const members = wo.entries.filter((e) => e.supersetGroup === grp);
+        const cur = Number((members[0] && members[0].supersetRestSec) ?? wo.supersetRestSec ?? 15);
+        openDurationPicker({
+          title: `Superset ${grp} Transition Rest`,
+          hint: "Rest time between exercises inside this superset (0s = back-to-back).",
+          value: cur,
+          min: 0,
+          max: 300,
+          onApply: (sec) => {
+            members.forEach((m) => (m.supersetRestSec = sec));
+            const sess = getSessionById(wo.sessionId);
+            if (sess && sess.exercises) {
+              sess.exercises.forEach((c) => {
+                if (c.supersetGroup === grp) c.supersetRestSec = sec;
+              });
+              save();
+            }
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+            toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-set-rest]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.woSetRest);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const ex = getExerciseById(entry.exerciseId);
+        openDurationPicker({
+          title: entry.supersetGroup ? `Rest Between Rounds (${entry.supersetGroup})` : `Rest Between Sets`,
+          hint: ex ? ex.name : "",
+          value: entry.restSec ?? 60,
+          min: 0,
+          max: 600,
+          onApply: (sec) => {
+            entry.restSec = sec;
+            const sess = getSessionById(wo.sessionId);
+            if (sess && sess.exercises) {
+              const cfg = sess.exercises.find((c) => c.exerciseId === entry.exerciseId);
+              if (cfg) cfg.restSec = sec;
+              save();
+            }
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+            toast(`Rest updated to ${Storage.formatSecs(sec)}`);
+          },
+        });
+      };
     });
 
     const ssBtn = ov.querySelector("#wo-superset-btn");
