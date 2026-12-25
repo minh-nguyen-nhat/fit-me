@@ -6087,8 +6087,7 @@
           closeModal();
           startGuided(phaseKey, rest);
         };
-      },
-      { isDialog: true }
+      }
     );
     void probeSteps;
   }
