@@ -1693,8 +1693,7 @@
           closeModal();
           if (onApplyLevel) onApplyLevel(level);
         };
-      },
-      { isDialog: true }
+      }
     );
   }
 
@@ -6234,38 +6233,40 @@
           <div class="guided-total">${esc(Storage.formatSecs(Math.max(0, allSecs - doneSecs)))} left</div>
         </div>
         <div class="guided-bar"><span style="width:${Math.min(100, (doneSecs / Math.max(1, allSecs)) * 100).toFixed(1)}%"></span></div>
-        <div class="guided-kicker">${esc(kicker)}</div>
-        <div class="rest-ring-wrap">
-          <svg viewBox="0 0 224 224" class="rest-ring-svg">
-            <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
-            <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="gd-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
-          </svg>
-          <div class="rest-ring-center">
-            <div class="rest-time-big" id="gd-time">${Storage.formatClock(g.remaining)}</div>
-            <div class="rest-time-sub">${mode === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + " break"}</div>
+        <div class="guided-center">
+          <div class="guided-kicker">${esc(kicker)}</div>
+          <div class="rest-ring-wrap">
+            <svg viewBox="0 0 224 224" class="rest-ring-svg">
+              <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+              <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="gd-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
+            </svg>
+            <div class="rest-ring-center">
+              <div class="rest-time-big" id="gd-time">${Storage.formatClock(g.remaining)}</div>
+              <div class="rest-time-sub">${mode === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (mode === "prep" ? " start" : " break")}</div>
+            </div>
           </div>
-        </div>
-        <div class="guided-drill">
-          <div class="guided-thumb">${Illu.renderThumb(fake)}</div>
-          <div class="guided-drill-info">
-            <strong>${esc(nameShown)}</strong>
-            <div class="small muted">${esc(d.tip || "")}</div>
+          <div class="guided-drill">
+            <div class="guided-thumb">${Illu.renderThumb(fake)}</div>
+            <div class="guided-drill-info">
+              <strong>${esc(nameShown)}</strong>
+              <div class="small muted">${esc(d.tip || "")}</div>
+            </div>
           </div>
+          ${
+            mode === "work" || mode === "switch"
+              ? ""
+              : `<div class="guided-next small muted">${mode === "rest" ? "Up next" : "First drill"}: <strong>${esc(d.name)}</strong></div>`
+          }
+          ${
+            mode === "work" && nextDrill
+              ? `<div class="guided-next small muted">Next: <strong>${esc(nextDrill.name)}</strong></div>`
+              : ""
+          }
         </div>
-        ${
-          mode === "work" || mode === "switch"
-            ? ""
-            : `<div class="guided-next small muted">${mode === "rest" ? "Up next" : "First drill"}: <strong>${esc(d.name)}</strong>${step.side ? "" : ""}</div>`
-        }
-        ${
-          mode === "work" && nextDrill
-            ? `<div class="guided-next small muted">Next: <strong>${esc(nextDrill.name)}</strong></div>`
-            : ""
-        }
         <div class="guided-controls">
-          <button type="button" class="btn btn-secondary guided-ctl" id="gd-prev" ${g.i === 0 ? "disabled" : ""} aria-label="Previous">⏮</button>
+          <button type="button" class="btn btn-secondary guided-ctl" id="gd-prev" ${g.i === 0 ? "disabled" : ""} aria-label="Previous">← Prev</button>
           <button type="button" class="btn btn-primary guided-ctl guided-main" id="gd-pause">${g.paused ? "▶ Resume" : "⏸ Pause"}</button>
-          <button type="button" class="btn btn-secondary guided-ctl" id="gd-skip" aria-label="Skip">⏭</button>
+          <button type="button" class="btn btn-secondary guided-ctl" id="gd-skip" aria-label="Skip">${g.i >= g.steps.length - 1 ? "Done ✓" : "Skip →"}</button>
         </div>
       </div>`;
     root.querySelector("#gd-exit").onclick = () => closeGuided(true);
