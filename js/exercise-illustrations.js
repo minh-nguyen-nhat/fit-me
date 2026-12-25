@@ -1838,6 +1838,15 @@
     "single-leg-kettlebell-rdl": "assets/poses/single_leg_kb_rdl.jpg?v=42",
     "seated-hip-adduction-machine": "assets/poses/seated_hip_adduction.jpg?v=42",
     "seated-calf-raise-machine": "assets/poses/seated_calf_raise.jpg?v=42",
+    "straight-arm-cable-pulldown": "assets/poses/straight_arm_cable_pulldown.jpg?v=57",
+    "bent-over-dumbbell-rear-delt-fly": "assets/poses/bent_over_db_rear_delt_fly.jpg?v=57",
+    "dumbbell-preacher-curl": "assets/poses/dumbbell_preacher_curl.jpg?v=57",
+    "hanging-leg-raise": "assets/poses/hanging_leg_raise.jpg?v=57",
+    "cable-kneeling-crunch": "assets/poses/cable_kneeling_crunch.jpg?v=57",
+    "cable-rope-hammer-curl": "assets/poses/cable_rope_hammer_curl.jpg?v=57",
+    "rope-cable-pullover": "assets/poses/rope_cable_pullover.jpg?v=57",
+    "tibialis-anterior-wall-raise": "assets/poses/tibialis_wall_raise.jpg?v=57",
+    "tibialis-wall-raises": "assets/poses/tibialis_wall_raise.jpg?v=57",
     "single-leg-pogo-hops": "assets/poses/pogo_hop.jpg?v=27",
   };
 
