@@ -2113,11 +2113,21 @@
             ? draft.exercises.map((e, i) => (e.supersetGroup === cfg.supersetGroup ? i : -1)).filter((i) => i >= 0)
             : [];
           const ssPos = ssGroupList.indexOf(idx);
+          const prevCfg = draft.exercises[idx - 1];
           const nextCfg = draft.exercises[idx + 1];
+          const sameSsPrev = Boolean(cfg.supersetGroup && prevCfg && prevCfg.supersetGroup === cfg.supersetGroup);
           const sameSsNext = Boolean(cfg.supersetGroup && nextCfg && nextCfg.supersetGroup === cfg.supersetGroup);
+          const isSsStart = Boolean(sameSsNext && !sameSsPrev);
+          const isSsEnd = Boolean(sameSsPrev && !sameSsNext);
+          const isSsMid = Boolean(sameSsPrev && sameSsNext);
+          const inSsBlock = isSsStart || isSsMid || isSsEnd;
           const ssBetweenSec = Number(cfg.supersetRestSec ?? draft.supersetRestSec ?? 15);
+          const ssRoundRestSec = Number(
+            (ssGroupList.length && draft.exercises[ssGroupList[ssGroupList.length - 1]].restSec) ?? cfg.restSec ?? 60
+          );
+          const ssDifferentSets = ssGroupList.length > 1 && new Set(ssGroupList.map((gi) => Number(draft.exercises[gi].sets) || 3)).size > 1;
           const ssLabel = cfg.supersetGroup
-            ? `SS ${esc(cfg.supersetGroup)}${ssGroupList.length > 1 ? ` • ${ssPos + 1}/${ssGroupList.length}` : ""}`
+            ? `${esc(cfg.supersetGroup)}${ssGroupList.length > 1 ? ssPos + 1 : ""}`
             : "";
           const setWeightPills = cfg.setWeights
             .map(
@@ -2128,18 +2138,34 @@
               </label>`
             )
             .join("");
-          const ssDifferentSets = ssGroupList.length > 1 && new Set(ssGroupList.map((gi) => Number(draft.exercises[gi].sets) || 3)).size > 1;
-          const ssConnector = sameSsNext
-            ? `<div class="ss-connector" style="--ss-color:${ssCol}">
-                <button type="button" class="ss-connector-pill" data-sb-ss-rest="${esc(cfg.supersetGroup)}">
-                  ⇄ ${esc(cfg.supersetGroup)}${ssPos + 1} → ${esc(cfg.supersetGroup)}${ssPos + 2}: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
+          const ssBlockOpen = isSsStart
+            ? `<div class="ss-group-box" style="--ss-color:${ssCol}">
+                <div class="ss-group-head">
+                  <span class="ss-group-title">⇄ Superset ${esc(cfg.supersetGroup)}</span>
+                  <div class="ss-group-actions">
+                    ${ssDifferentSets ? `<button type="button" class="ss-action-chip" data-sb-ss-sync="${esc(cfg.supersetGroup)}">Sync Sets</button>` : ""}
+                    <button type="button" class="ss-action-chip danger" data-sb-ss-ungroup="${esc(cfg.supersetGroup)}">Ungroup</button>
+                  </div>
+                </div>`
+            : "";
+          const ssInnerDivider = sameSsNext
+            ? `<div class="ss-inner-divider">
+                <button type="button" class="ss-inline-rest" data-sb-ss-rest="${esc(cfg.supersetGroup)}">
+                  ↓ Transition rest: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
                 </button>
-                ${ssDifferentSets ? `<button type="button" class="ss-action-chip" data-sb-ss-sync="${esc(cfg.supersetGroup)}" title="Match set count across superset">Sync Sets</button>` : ""}
-                <button type="button" class="ss-action-chip danger" data-sb-ss-ungroup="${esc(cfg.supersetGroup)}" title="Remove superset grouping">Ungroup</button>
+              </div>`
+            : "";
+          const ssBlockClose = isSsEnd
+            ? `<div class="ss-group-foot">
+                <button type="button" class="ss-round-rest" data-sb-ss-round="${esc(cfg.supersetGroup)}">
+                  ↻ Rest after round: <strong>${Storage.formatSecs(ssRoundRestSec)}</strong> ✎
+                </button>
+              </div>
               </div>`
             : "";
           return `
-            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""} ${sameSsNext ? "ss-join-bottom" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            ${ssBlockOpen}
+            <div class="builder-ex-row ${inSsBlock ? "in-ss-group" : cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
               <div class="builder-ex-top">
                 <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
                 <button type="button" class="guide-avatar-btn" data-sb-guide="${esc(cfg.exerciseId)}" title="View exercise guide">
@@ -2162,7 +2188,7 @@
                   <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
                 </div>
               </div>
-              <div class="builder-ex-controls">
+              <div class="builder-ex-controls ${inSsBlock ? "cols-3" : ""}">
                 <label>Sets<input type="number" min="1" max="20" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
                 ${
                   isTimer
@@ -2170,7 +2196,7 @@
                     : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
                 }
                 <label>Base (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
-                <label>${cfg.supersetGroup ? "Rest/Rd" : "Rest"}<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>
+                ${inSsBlock ? "" : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}
               </div>
               <div class="set-weights-strip">
                 <div class="set-weights-head">
@@ -2180,7 +2206,8 @@
                 <div class="set-weights-grid">${setWeightPills}</div>
               </div>
             </div>
-            ${ssConnector}
+            ${ssInnerDivider}
+            ${ssBlockClose}
           `;
         })
         .join("");
@@ -2646,6 +2673,27 @@
               });
               draw();
               toast(`Synced Superset ${grp} to ${maxSets} sets`);
+            };
+          });
+          root.querySelectorAll("[data-sb-ss-round]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsRound;
+              const members = draft.exercises.filter((e) => e.supersetGroup === grp);
+              const last = members[members.length - 1];
+              const cur = Number((last && last.restSec) ?? 60);
+              openDurationPicker({
+                title: `Superset ${grp} Rest After Round`,
+                hint: "Rest time after finishing all exercises in one round of this superset.",
+                value: cur,
+                min: 0,
+                max: 600,
+                onApply: (sec) => {
+                  // Keep every member synced so round rest is always consistent
+                  members.forEach((m) => (m.restSec = sec));
+                  draw();
+                  toast(`Superset ${grp} rest after round: ${Storage.formatSecs(sec)}`);
+                },
+              });
             };
           });
           root.querySelectorAll("[data-sb-ss-ungroup]").forEach((b) => {
