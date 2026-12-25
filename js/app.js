@@ -62,6 +62,8 @@
     selectedMuscle: null,
     activeWorkout: null, // { sessionId, sessionName, startTime, restBetweenExSec, entries: [...] }
     workoutMinimized: false,
+    woExpandedEx: {},
+    woCompactReorder: false,
     guided: null,
     workoutTickHandle: null,
     restTimer: null, // { remaining, total, handle, upNext, isBetweenEx }
@@ -6258,6 +6260,9 @@
     syncBodyScrollLock();
     const wo = ui.activeWorkout;
     const unit = state.settings.unit;
+    if (opts.focusExIdx != null && ui.woExpandedEx) {
+      ui.woExpandedEx[opts.focusExIdx] = true;
+    }
     const elapsed = Math.floor((Date.now() - wo.startTime) / 1000);
 
     const exCards = wo.entries
@@ -6328,65 +6333,140 @@
 
         const woSsMembers = entry.supersetGroup ? wo.entries.filter((e) => e.supersetGroup === entry.supersetGroup) : [];
         const woSsDiffSets = woSsMembers.length > 1 && new Set(woSsMembers.map((m) => m.sets.length)).size > 1;
-        const connector =
-          exIdx < wo.entries.length - 1
-            ? sameSupersetNext
-              ? `<div class="ss-connector" style="--ss-color:${ssCol}">
-                  <button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}" style="display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Between ${esc(entry.supersetGroup)}: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button>
+        const ssGroupIndices = entry.supersetGroup
+          ? wo.entries.map((e, gi) => (e.supersetGroup === entry.supersetGroup ? gi : -1)).filter((gi) => gi >= 0)
+          : [];
+        const ssPos = ssGroupIndices.indexOf(exIdx);
+        const ssLabel = entry.supersetGroup
+          ? `${esc(entry.supersetGroup)}${ssGroupIndices.length > 1 ? ssPos + 1 : ""}`
+          : "";
+        const prevEntry = wo.entries[exIdx - 1];
+        const sameSsPrev = entry.supersetGroup && prevEntry && prevEntry.supersetGroup === entry.supersetGroup;
+        const isSsStart = Boolean(entry.supersetGroup && !sameSsPrev);
+        const isSsEnd = Boolean(entry.supersetGroup && !sameSupersetNext);
+        const inSsBlock = Boolean(entry.supersetGroup && ssGroupIndices.length > 1);
+        const ssBetweenSec = Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15);
+        const ssRoundRestSec = Math.max(...woSsMembers.map((m) => Number(m.restSec ?? 60)));
+        const doneSetCount = entry.sets.filter((s) => s.completed).length;
+        const allSetsDone = doneSetCount === entry.sets.length && entry.sets.length > 0;
+        const isExpanded = Boolean(ui.woExpandedEx && ui.woExpandedEx[exIdx]);
+
+        // Dedicated flat Reorder mode (same rock-solid UX as Session Builder)
+        if (ui.woCompactReorder) {
+          const cTarget = isRun
+            ? `${entry.sets.length} × ${Storage.formatSecs(entry.sets[0]?.durationSec || rDef.sec)} • ${entry.sets[0]?.speedKph ?? rDef.speedKph} kph`
+            : isTimer
+              ? `${entry.sets.length} × ${Storage.formatSecs(entry.sets[0]?.durationSec || 45)}`
+              : `${entry.sets.length} × ${entry.sets[0]?.reps ?? 10}`;
+          return `
+            <div class="builder-ex-row compact-reorder-row ${entry.supersetGroup ? "is-superset" : ""}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol};border-left:4px solid ${ssCol}` : ""}">
+              <div class="builder-ex-top" style="align-items:center">
+                <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
+                <div class="compact-ex-thumb">${ex ? Illu.renderThumb(ex) : ""}</div>
+                <div class="builder-ex-title-wrap">
+                  <strong class="small">${esc(ex ? ex.name : entry.exerciseId)}</strong>
+                  <div class="small dim">${entry.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">${ssLabel}</span> ` : ""}${esc(cTarget)}</div>
+                </div>
+                <div class="flex-row" style="gap:3px;flex-shrink:0">
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 7px;min-height:28px" data-wo-move-up="${exIdx}" ${exIdx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 7px;min-height:28px" data-wo-move-dn="${exIdx}" ${exIdx === wo.entries.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const ssBlockOpen = isSsStart
+          ? `<div class="ss-group-box" style="--ss-color:${ssCol}">
+              <div class="ss-group-head">
+                <span class="ss-group-title" style="display:inline-flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset ${esc(entry.supersetGroup)}</span>
+                <div class="ss-group-actions">
                   ${woSsDiffSets ? `<button type="button" class="ss-action-chip" data-wo-ss-sync="${esc(entry.supersetGroup)}">Sync Sets</button>` : ""}
                   <button type="button" class="ss-action-chip danger" data-wo-ss-ungroup="${esc(entry.supersetGroup)}">Ungroup</button>
-                </div>`
-              : `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
+                </div>
+              </div>`
+          : "";
+        const ssInnerDivider = sameSupersetNext
+          ? `<div class="ss-inner-divider">
+              <button type="button" class="ss-inline-rest" data-wo-ss-rest="${esc(entry.supersetGroup)}">
+                ↓ Transition rest: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
+              </button>
+            </div>`
+          : "";
+        const ssBlockClose = isSsEnd
+          ? `<div class="ss-group-foot">
+              <button type="button" class="ss-round-rest" data-wo-ss-round="${esc(entry.supersetGroup)}">
+                ↻ Rest after round: <strong>${Storage.formatSecs(ssRoundRestSec)}</strong> ✎
+              </button>
+            </div>
+            </div>`
+          : "";
+        const betweenExConnector =
+          !sameSupersetNext && exIdx < wo.entries.length - 1
+            ? `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
             : "";
 
         return `
-          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${sameSupersetNext ? "ss-join-bottom" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
-            <div class="wo-ex-head">
-              <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
+          ${ssBlockOpen}
+          <div class="wo-ex-card ${inSsBlock ? "in-ss-group" : entry.supersetGroup ? "is-superset" : ""} ${isExpanded ? "is-expanded" : "is-collapsed"} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            <div class="wo-ex-head wo-ex-head-toggle" data-wo-toggle="${exIdx}" role="button" tabindex="0" aria-expanded="${isExpanded}">
               <button type="button" class="guide-avatar-btn" data-wo-info="${esc(entry.exerciseId)}" title="Tap for exercise guide">
                 ${ex ? Illu.renderThumb(ex) : ""}
                 <span class="guide-avatar-badge">?</span>
               </button>
               <div style="min-width:0;flex:1">
-                <div class="flex-row flex-wrap" style="gap:5px">
+                <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
                   <strong>${esc(ex ? ex.name : entry.exerciseId)}</strong>
-                  ${
-                    entry.supersetGroup
-                      ? `<span class="badge badge-ss" style="border-color:${ssCol};color:${ssCol}">SS ${esc(entry.supersetGroup)}</span>`
-                      : ""
-                  }
+                  ${entry.supersetGroup ? `<span class="badge badge-ss" style="border-color:${ssCol};color:${ssCol};font-size:10px;padding:1px 6px">${ssLabel}</span>` : ""}
                 </div>
-                <div class="small muted">${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button> • ~<strong data-wo-dist="${exIdx}">${distHint}</strong> • <button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button> • ` : ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
-                ${progHint ? `<div class="prog-hint-pill">↗ ${esc(progHint)}</div>` : ""}
-                <input type="text" class="wo-ex-note-in" data-wo-note="${exIdx}" value="${esc(entry.note || "")}" placeholder="${lastNote ? `Prev note: ${esc(lastNote)}` : "📝 Add note (optional)..."}"/>
+                <div class="small muted">
+                  ${allSetsDone ? `<span style="color:var(--accent);font-weight:700">✓ ${doneSetCount}/${entry.sets.length} sets</span>` : `${doneSetCount}/${entry.sets.length} sets`}
+                  ${isRun ? ` • ${paceHint} • ~${distHint}` : ex ? ` • ${esc(ex.equipment)}` : ""}
+                </div>
               </div>
-              <div class="wo-ex-actions">
-                <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
-              </div>
+              <span class="wo-chevron" aria-hidden="true">${isExpanded ? "▴" : "▾"}</span>
             </div>
             ${
-              plateHint
-                ? `<div class="plate-hint-row"><button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button></div>`
+              isExpanded
+                ? `<div class="wo-ex-body">
+                    <div class="flex-between flex-wrap" style="gap:6px;margin-bottom:6px">
+                      <div class="small muted flex-row flex-wrap" style="gap:6px;align-items:center">
+                        ${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button><button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button>` : ""}
+                        ${!inSsBlock ? `<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">Rest: ${Storage.formatSecs(entry.restSec)} ✎</button>` : ""}
+                      </div>
+                      <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
+                    </div>
+                    ${progHint ? `<div class="prog-hint-pill" style="margin-bottom:4px">↗ ${esc(progHint)}</div>` : ""}
+                    <input type="text" class="wo-ex-note-in" data-wo-note="${exIdx}" value="${esc(entry.note || "")}" placeholder="${lastNote ? `Prev note: ${esc(lastNote)}` : "📝 Add note (optional)..."}"/>
+                    ${
+                      plateHint
+                        ? `<div class="plate-hint-row"><button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button></div>`
+                        : ""
+                    }
+                    <div class="set-tag-legend">Tap set #: <span class="tag-pill-w">W Warm-up</span> <span class="tag-pill-d">D Drop</span> <span class="tag-pill-f">F Failure</span></div>
+                    <div class="wo-set-header">
+                      <span>Set</span>
+                      ${
+                        isRun
+                          ? isTread
+                            ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
+                            : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
+                          : `<span style="text-align:center">Prev</span><span style="text-align:center">${unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
+                      }
+                      <span style="text-align:center">Done</span>
+                    </div>
+                    ${rows}
+                    <div class="flex-between">
+                      <button class="btn btn-ghost btn-sm" data-wo-addset="${exIdx}">+ Add Set</button>
+                      ${entry.sets.length > 1 ? `<button class="btn btn-ghost btn-sm dim" data-wo-rmset="${exIdx}">− Remove Set</button>` : ""}
+                    </div>
+                  </div>`
                 : ""
             }
-            <div class="wo-set-header">
-              <span>Set</span>
-              ${
-                isRun
-                  ? isTread
-                    ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
-                    : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
-                  : `<span style="text-align:center">Prev</span><span style="text-align:center">${unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
-              }
-              <span style="text-align:center">Done</span>
-            </div>
-            ${rows}
-            <div class="flex-between">
-              <button class="btn btn-ghost btn-sm" data-wo-addset="${exIdx}">+ Add Set</button>
-              ${entry.sets.length > 1 ? `<button class="btn btn-ghost btn-sm dim" data-wo-rmset="${exIdx}">− Remove Set</button>` : ""}
-            </div>
           </div>
-          ${connector}
+          ${ssInnerDivider}
+          ${ssBlockClose}
+          ${betweenExConnector}
         `;
       })
       .join("");
@@ -6461,8 +6541,9 @@
               <input type="text" inputmode="none" readonly id="wo-between-rest-in" value="${Storage.formatSecs(wo.restBetweenExSec ?? 90)}" aria-label="Rest between exercises"/>
             </label>
           </div>
-          <div class="flex-row" style="gap:6px">
-            ${wo.entries.length >= 2 ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
+          <div class="flex-row flex-wrap" style="gap:6px">
+            ${wo.entries.length >= 2 ? `<button type="button" class="btn ${ui.woCompactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="wo-compact-toggle">${ui.woCompactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
+            ${wo.entries.length >= 2 && !ui.woCompactReorder ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
             <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
           </div>
         </div>
@@ -6757,6 +6838,62 @@
       };
     });
 
+    const woCompactBtn = ov.querySelector("#wo-compact-toggle");
+    if (woCompactBtn) {
+      woCompactBtn.onclick = () => {
+        ui.woCompactReorder = !ui.woCompactReorder;
+        renderWorkoutOverlay();
+      };
+    }
+    ov.querySelectorAll("[data-wo-toggle]").forEach((head) => {
+      head.onclick = (e) => {
+        if (e.target.closest("[data-wo-info]")) return;
+        const idx = Number(head.dataset.woToggle);
+        if (!ui.woExpandedEx) ui.woExpandedEx = {};
+        ui.woExpandedEx[idx] = !ui.woExpandedEx[idx];
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-wo-ss-round]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsRound;
+        const members = wo.entries.filter((e) => e.supersetGroup === grp);
+        if (!members.length) return;
+        const cur = Math.max(...members.map((m) => Number(m.restSec ?? 60)));
+        openDurationPicker({
+          title: `Rest After Round (${grp})`,
+          hint: "Applies to all exercises in this superset",
+          value: cur,
+          min: 0,
+          max: 600,
+          onApply: (sec) => {
+            members.forEach((m) => (m.restSec = sec));
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-move-up]").forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.woMoveUp);
+        if (i <= 0) return;
+        const [m] = wo.entries.splice(i, 1);
+        wo.entries.splice(i - 1, 0, m);
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-wo-move-dn]").forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.woMoveDn);
+        if (i >= wo.entries.length - 1) return;
+        const [m] = wo.entries.splice(i, 1);
+        wo.entries.splice(i + 1, 0, m);
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      };
+    });
     const ssBtn = ov.querySelector("#wo-superset-btn");
     if (ssBtn) {
       ssBtn.onclick = () =>
@@ -6777,12 +6914,14 @@
     }
 
     ov.querySelectorAll("[data-wo-info]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.woInfo)));
-    bindDragReorder(ov, ".wo-ex-card", (fromIdx, toIdx) => {
-      const [moved] = wo.entries.splice(fromIdx, 1);
-      wo.entries.splice(toIdx, 0, moved);
-      persistActiveWorkout();
-      renderWorkoutOverlay();
-    });
+    if (ui.woCompactReorder) {
+      bindDragReorder(ov, ".compact-reorder-row", (fromIdx, toIdx) => {
+        const [moved] = wo.entries.splice(fromIdx, 1);
+        wo.entries.splice(toIdx, 0, moved);
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      }, { wholeRow: true });
+    }
     ov.querySelectorAll("[data-open-plates]").forEach((b) => {
       b.onclick = () => {
         const eI = Number(b.dataset.openPlates);
