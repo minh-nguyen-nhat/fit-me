@@ -638,6 +638,7 @@
     });
     if (onBind) onBind(root);
     enhanceSelects(root);
+    enhanceDurationInputs(root);
   }
 
   function closeModal() {
@@ -2358,13 +2359,13 @@
       };
 
       const mobilityBody = `
-        <p class="small muted" style="margin:0">Customize the Warm-Up &amp; Stretching drills for this session. Tap any thumbnail for the full guide.</p>
+        <p class="small muted" style="margin:0">Customize your Warm-Up &amp; Stretching drills for this session. Tap any thumbnail for the full guide.</p>
         ${renderBuilderPhaseList("warmup", "Warm-Up", Defaults.ALL_WARMUPS)}
         ${renderBuilderPhaseList("cooldown", "Stretching", Defaults.ALL_STRETCHES)}
       `;
 
       const prevModalBody = document.querySelector("#modal-root .modal-body");
-      const prevScrollTop = prevModalBody && prevModalBody.dataset.sbTab === builderTab ? prevModalBody.scrollTop : 0;
+      const prevScrollTop = prevModalBody && prevModalBody.dataset.sbScrollTab === builderTab ? prevModalBody.scrollTop : 0;
 
       openModal(
         `
@@ -2375,9 +2376,9 @@
         <div class="modal-tabs">
           <button type="button" class="modal-tab-btn ${builderTab === "setup" ? "active" : ""}" data-sb-tab="setup">Session (${draft.exercises.length})</button>
           <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
-          <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Warm-Up</button>
+          <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Mobility</button>
         </div>
-        <div class="modal-body" data-sb-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
+        <div class="modal-body" data-sb-scroll-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
           ${builderTab === "setup" ? setupBody : builderTab === "picker" ? pickerBody : mobilityBody}
         </div>
         <div class="modal-footer">
@@ -2391,7 +2392,7 @@
             curBody.scrollTop = prevScrollTop;
             requestAnimationFrame(() => { curBody.scrollTop = prevScrollTop; });
           }
-          root.querySelectorAll("[data-sb-tab]").forEach((t) => {
+          root.querySelectorAll(".modal-tab-btn[data-sb-tab]").forEach((t) => {
             t.onclick = () => {
               builderTab = t.dataset.sbTab;
               draw();
@@ -6256,8 +6257,12 @@
 
     try {
       let durQueued = false;
-      new MutationObserver(() => {
+      new MutationObserver((mutations) => {
         if (durQueued) return;
+        const hasNewDur = mutations.some((m) =>
+          Array.from(m.addedNodes).some((n) => n.nodeType === 1 && ((n.matches && n.matches("input[data-dur]")) || (n.querySelector && n.querySelector("input[data-dur]:not([data-dur-ready])"))))
+        );
+        if (!hasNewDur) return;
         durQueued = true;
         requestAnimationFrame(() => {
           durQueued = false;

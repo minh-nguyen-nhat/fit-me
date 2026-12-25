@@ -2825,8 +2825,16 @@ body.kb-open .modal-sheet.modal-picker-tall {
   flex-shrink: 0;
 }
 
-.picker-search-wrap .search-input {
+.search-wrap.picker-search-wrap {
+  flex: 0 0 auto;
+  width: 100%;
   height: 42px;
+}
+
+.picker-search-wrap .search-input {
+  width: 100%;
+  height: 42px;
+  padding-left: 38px;
   padding-right: 36px;
 }
 
