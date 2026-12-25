@@ -358,16 +358,54 @@
     }, 2200);
   }
 
+  const THEME_MODE_KEY = "fit_me_theme_mode";
+  function getThemeMode() {
+    try {
+      const m = localStorage.getItem(THEME_MODE_KEY);
+      if (m === "auto" || m === "light" || m === "dark") return m;
+    } catch {}
+    return "auto";
+  }
+
+  function resolveThemeByTime() {
+    const h = new Date().getHours();
+    return h >= 6 && h < 18 ? "light" : "dark";
+  }
+
+  function setThemeMode(mode) {
+    try {
+      localStorage.setItem(THEME_MODE_KEY, mode);
+    } catch {}
+    // Always keep state.settings.theme strictly 'light' | 'dark' for Firestore rules compatibility
+    state.settings.theme = mode === "auto" ? resolveThemeByTime() : mode;
+    save();
+    applyTheme();
+  }
+
   function applyTheme() {
-    document.documentElement.setAttribute("data-theme", state.settings.theme || "dark");
+    const mode = getThemeMode();
+    if (mode === "auto") {
+      state.settings.theme = resolveThemeByTime();
+    }
+    const theme = state.settings.theme || "dark";
+    document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = state.settings.theme === "light" ? "#f3f6fb" : "#0b0f17";
+    if (meta) meta.content = theme === "light" ? "#f3f6fb" : "#0b0f17";
+    const toggleBtn = document.getElementById("btn-theme-toggle");
+    if (toggleBtn) {
+      toggleBtn.title = mode === "auto" ? `Theme: Auto (${theme})` : `Theme: ${mode === "light" ? "Light" : "Dark"}`;
+    }
     const icon = document.getElementById("theme-icon");
     if (icon) {
-      icon.innerHTML =
-        state.settings.theme === "light"
-          ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
-          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      if (mode === "auto") {
+        // Clock / auto-brightness icon
+        icon.innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" opacity="0.22"/>';
+      } else {
+        icon.innerHTML =
+          theme === "light"
+            ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
+            : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      }
     }
   }
 
@@ -638,6 +676,7 @@
     });
     if (onBind) onBind(root);
     enhanceSelects(root);
+    enhanceDurationInputs(root);
   }
 
   function closeModal() {
@@ -2108,6 +2147,26 @@
           const ex = getExerciseById(cfg.exerciseId);
           const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
           const ssCol = cfg.supersetGroup ? getSupersetColor(cfg.supersetGroup) : "";
+          const ssGroupList = cfg.supersetGroup
+            ? draft.exercises.map((e, i) => (e.supersetGroup === cfg.supersetGroup ? i : -1)).filter((i) => i >= 0)
+            : [];
+          const ssPos = ssGroupList.indexOf(idx);
+          const prevCfg = draft.exercises[idx - 1];
+          const nextCfg = draft.exercises[idx + 1];
+          const sameSsPrev = Boolean(cfg.supersetGroup && prevCfg && prevCfg.supersetGroup === cfg.supersetGroup);
+          const sameSsNext = Boolean(cfg.supersetGroup && nextCfg && nextCfg.supersetGroup === cfg.supersetGroup);
+          const isSsStart = Boolean(sameSsNext && !sameSsPrev);
+          const isSsEnd = Boolean(sameSsPrev && !sameSsNext);
+          const isSsMid = Boolean(sameSsPrev && sameSsNext);
+          const inSsBlock = isSsStart || isSsMid || isSsEnd;
+          const ssBetweenSec = Number(cfg.supersetRestSec ?? draft.supersetRestSec ?? 15);
+          const ssRoundRestSec = Number(
+            (ssGroupList.length && draft.exercises[ssGroupList[ssGroupList.length - 1]].restSec) ?? cfg.restSec ?? 60
+          );
+          const ssDifferentSets = ssGroupList.length > 1 && new Set(ssGroupList.map((gi) => Number(draft.exercises[gi].sets) || 3)).size > 1;
+          const ssLabel = cfg.supersetGroup
+            ? `${esc(cfg.supersetGroup)}${ssGroupList.length > 1 ? ssPos + 1 : ""}`
+            : "";
           const setWeightPills = cfg.setWeights
             .map(
               (wtKg, sIdx) => `
@@ -2117,8 +2176,34 @@
               </label>`
             )
             .join("");
+          const ssBlockOpen = isSsStart
+            ? `<div class="ss-group-box" style="--ss-color:${ssCol}">
+                <div class="ss-group-head">
+                  <span class="ss-group-title">⇄ Superset ${esc(cfg.supersetGroup)}</span>
+                  <div class="ss-group-actions">
+                    ${ssDifferentSets ? `<button type="button" class="ss-action-chip" data-sb-ss-sync="${esc(cfg.supersetGroup)}">Sync Sets</button>` : ""}
+                    <button type="button" class="ss-action-chip danger" data-sb-ss-ungroup="${esc(cfg.supersetGroup)}">Ungroup</button>
+                  </div>
+                </div>`
+            : "";
+          const ssInnerDivider = sameSsNext
+            ? `<div class="ss-inner-divider">
+                <button type="button" class="ss-inline-rest" data-sb-ss-rest="${esc(cfg.supersetGroup)}">
+                  ↓ Transition rest: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
+                </button>
+              </div>`
+            : "";
+          const ssBlockClose = isSsEnd
+            ? `<div class="ss-group-foot">
+                <button type="button" class="ss-round-rest" data-sb-ss-round="${esc(cfg.supersetGroup)}">
+                  ↻ Rest after round: <strong>${Storage.formatSecs(ssRoundRestSec)}</strong> ✎
+                </button>
+              </div>
+              </div>`
+            : "";
           return `
-            <div class="builder-ex-row ${cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            ${ssBlockOpen}
+            <div class="builder-ex-row ${inSsBlock ? "in-ss-group" : cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
               <div class="builder-ex-top">
                 <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
                 <button type="button" class="guide-avatar-btn" data-sb-guide="${esc(cfg.exerciseId)}" title="View exercise guide">
@@ -2128,7 +2213,7 @@
                 <div class="builder-ex-title-wrap">
                   <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
                   <div class="small dim">
-                    ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">SS ${esc(cfg.supersetGroup)}</span> ` : ""}
+                    ${cfg.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">${ssLabel}</span> ` : ""}
                     ${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ${isTimer ? "Timer" : "Reps"}` : ""}
                   </div>
                 </div>
@@ -2141,7 +2226,7 @@
                   <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
                 </div>
               </div>
-              <div class="builder-ex-controls">
+              <div class="builder-ex-controls ${inSsBlock ? "cols-3" : ""}">
                 <label>Sets<input type="number" min="1" max="20" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
                 ${
                   isTimer
@@ -2149,7 +2234,7 @@
                     : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
                 }
                 <label>Base (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
-                <label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>
+                ${inSsBlock ? "" : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}
               </div>
               <div class="set-weights-strip">
                 <div class="set-weights-head">
@@ -2159,6 +2244,8 @@
                 <div class="set-weights-grid">${setWeightPills}</div>
               </div>
             </div>
+            ${ssInnerDivider}
+            ${ssBlockClose}
           `;
         })
         .join("");
@@ -2188,7 +2275,7 @@
           if (pickerArea !== "All" && e.focusArea !== pickerArea) return false;
           if (pickerEquip !== "All" && e.equipment !== pickerEquip) return false;
           if (q) {
-            const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category}`.toLowerCase();
+            const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
@@ -2284,7 +2371,13 @@
 
       const pickerBody = `
         <div class="picker-body-flex">
-          <input type="search" class="text-input" id="sb-picker-search" placeholder="Search exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
+          <div class="search-wrap picker-search-wrap">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="text-input search-input" id="sb-picker-search" placeholder="Search name, muscle, cardio, treadmill..." value="${esc(pickerSearch)}"/>
+            <button type="button" class="search-clear ${pickerSearch ? "" : "hidden"}" id="sb-picker-clear" aria-label="Clear search">✕</button>
+          </div>
           <div class="filter-select-row">
             <select class="select-input" id="sb-picker-area" aria-label="Filter by focus area">
               <option value="All" ${pickerArea === "All" ? "selected" : ""}>All Focus Areas</option>
@@ -2352,13 +2445,13 @@
       };
 
       const mobilityBody = `
-        <p class="small muted" style="margin:0">Customize the Warm-Up &amp; Stretching drills for this session. Tap any thumbnail for the full guide.</p>
+        <p class="small muted" style="margin:0">Customize your Warm-Up &amp; Stretching drills for this session. Tap any thumbnail for the full guide.</p>
         ${renderBuilderPhaseList("warmup", "Warm-Up", Defaults.ALL_WARMUPS)}
         ${renderBuilderPhaseList("cooldown", "Stretching", Defaults.ALL_STRETCHES)}
       `;
 
       const prevModalBody = document.querySelector("#modal-root .modal-body");
-      const prevScrollTop = prevModalBody && prevModalBody.dataset.sbTab === builderTab ? prevModalBody.scrollTop : 0;
+      const prevScrollTop = prevModalBody && prevModalBody.dataset.sbScrollTab === builderTab ? prevModalBody.scrollTop : 0;
 
       openModal(
         `
@@ -2368,10 +2461,10 @@
         </div>
         <div class="modal-tabs">
           <button type="button" class="modal-tab-btn ${builderTab === "setup" ? "active" : ""}" data-sb-tab="setup">Session (${draft.exercises.length})</button>
-          <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">+ Add Ex</button>
-          <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Warm-Up</button>
+          <button type="button" class="modal-tab-btn ${builderTab === "picker" ? "active" : ""}" data-sb-tab="picker">Exercises</button>
+          <button type="button" class="modal-tab-btn ${builderTab === "mobility" ? "active" : ""}" data-sb-tab="mobility">Mobility</button>
         </div>
-        <div class="modal-body" data-sb-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
+        <div class="modal-body" data-sb-scroll-tab="${builderTab}" ${builderTab === "picker" ? 'style="overflow:hidden;padding-bottom:10px"' : ""}>
           ${builderTab === "setup" ? setupBody : builderTab === "picker" ? pickerBody : mobilityBody}
         </div>
         <div class="modal-footer">
@@ -2385,7 +2478,7 @@
             curBody.scrollTop = prevScrollTop;
             requestAnimationFrame(() => { curBody.scrollTop = prevScrollTop; });
           }
-          root.querySelectorAll("[data-sb-tab]").forEach((t) => {
+          root.querySelectorAll(".modal-tab-btn[data-sb-tab]").forEach((t) => {
             t.onclick = () => {
               builderTab = t.dataset.sbTab;
               draw();
@@ -2517,9 +2610,20 @@
             }
           }
           const ps = root.querySelector("#sb-picker-search");
+          const psClear = root.querySelector("#sb-picker-clear");
+          if (psClear && ps) {
+            psClear.onclick = () => {
+              ps.value = "";
+              pickerSearch = "";
+              psClear.classList.add("hidden");
+              refreshPicker(root);
+              ps.focus();
+            };
+          }
           if (ps) {
             ps.oninput = () => {
               pickerSearch = ps.value;
+              if (psClear) psClear.classList.toggle("hidden", !ps.value);
               refreshPicker(root);
             };
           }
@@ -2576,6 +2680,72 @@
           });
           root.querySelectorAll("[data-rep-ex]").forEach((b) => {
             b.onclick = () => openBuilderReplaceOverlay(draft, Number(b.dataset.repEx), draw);
+          });
+          root.querySelectorAll("[data-sb-ss-rest]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsRest;
+              const members = draft.exercises.filter((e) => e.supersetGroup === grp);
+              const cur = Number((members[0] && members[0].supersetRestSec) ?? draft.supersetRestSec ?? 15);
+              openDurationPicker({
+                title: `Superset ${grp} Transition Rest`,
+                hint: "Rest time between exercises inside this superset (0s = back-to-back).",
+                value: cur,
+                min: 0,
+                max: 300,
+                onApply: (sec) => {
+                  members.forEach((m) => (m.supersetRestSec = sec));
+                  draw();
+                  toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
+                },
+              });
+            };
+          });
+          root.querySelectorAll("[data-sb-ss-sync]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsSync;
+              const members = draft.exercises.filter((e) => e.supersetGroup === grp);
+              const maxSets = Math.max(...members.map((m) => Number(m.sets) || 3));
+              members.forEach((m) => {
+                m.sets = maxSets;
+                ensureSetWeights(m);
+              });
+              draw();
+              toast(`Synced Superset ${grp} to ${maxSets} sets`);
+            };
+          });
+          root.querySelectorAll("[data-sb-ss-round]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsRound;
+              const members = draft.exercises.filter((e) => e.supersetGroup === grp);
+              const last = members[members.length - 1];
+              const cur = Number((last && last.restSec) ?? 60);
+              openDurationPicker({
+                title: `Superset ${grp} Rest After Round`,
+                hint: "Rest time after finishing all exercises in one round of this superset.",
+                value: cur,
+                min: 0,
+                max: 600,
+                onApply: (sec) => {
+                  // Keep every member synced so round rest is always consistent
+                  members.forEach((m) => (m.restSec = sec));
+                  draw();
+                  toast(`Superset ${grp} rest after round: ${Storage.formatSecs(sec)}`);
+                },
+              });
+            };
+          });
+          root.querySelectorAll("[data-sb-ss-ungroup]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsUngroup;
+              draft.exercises.forEach((m) => {
+                if (m.supersetGroup === grp) {
+                  delete m.supersetGroup;
+                  delete m.supersetRestSec;
+                }
+              });
+              draw();
+              toast(`Ungrouped Superset ${grp}`);
+            };
           });
           bindDragReorder(root, ".builder-ex-row", (fromIdx, toIdx) => {
             const [moved] = draft.exercises.splice(fromIdx, 1);
@@ -2690,7 +2860,7 @@
       if (ui.exEquipment !== "All" && e.equipment !== ui.exEquipment) return false;
       if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
       if (q) {
-        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
+        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -3929,6 +4099,7 @@
       countType: isTimer ? "timer" : "reps",
       restSec: cfg.restSec ?? 60,
       supersetGroup: cfg.supersetGroup || null,
+      supersetRestSec: cfg.supersetRestSec != null ? Number(cfg.supersetRestSec) : undefined,
       sets,
     };
   }
@@ -3994,7 +4165,7 @@
             exIdx: partnerIdx,
             setIdx,
             isBetweenEx: false,
-            restSec: 15, // quick transition inside superset
+            restSec: Number(current.supersetRestSec ?? wo.supersetRestSec ?? 15),
             label: `SUPERSET ${current.supersetGroup} • NEXT EXERCISE`,
           };
         }
@@ -5039,15 +5210,21 @@
           })
           .join("");
 
+        const woSsMembers = entry.supersetGroup ? wo.entries.filter((e) => e.supersetGroup === entry.supersetGroup) : [];
+        const woSsDiffSets = woSsMembers.length > 1 && new Set(woSsMembers.map((m) => m.sets.length)).size > 1;
         const connector =
           exIdx < wo.entries.length - 1
             ? sameSupersetNext
-              ? `<div class="ex-rest-connector"><span class="ex-rest-pill" style="border-color:${ssCol};color:${ssCol}">⇄ Superset ${esc(entry.supersetGroup)} — No long rest</span></div>`
+              ? `<div class="ss-connector" style="--ss-color:${ssCol}">
+                  <button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}">⇄ Between ${esc(entry.supersetGroup)}: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button>
+                  ${woSsDiffSets ? `<button type="button" class="ss-action-chip" data-wo-ss-sync="${esc(entry.supersetGroup)}">Sync Sets</button>` : ""}
+                  <button type="button" class="ss-action-chip danger" data-wo-ss-ungroup="${esc(entry.supersetGroup)}">Ungroup</button>
+                </div>`
               : `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
             : "";
 
         return `
-          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${sameSupersetNext ? "ss-join-bottom" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
             <div class="wo-ex-head">
               <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
               <button type="button" class="guide-avatar-btn" data-wo-info="${esc(entry.exerciseId)}" title="Tap for exercise guide">
@@ -5063,7 +5240,7 @@
                       : ""
                   }
                 </div>
-                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)}` : ""} • Rest ${Storage.formatSecs(entry.restSec)}</div>
+                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
               </div>
               <div class="wo-ex-actions">
                 <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise">⇄ Replace</button>
@@ -5352,6 +5529,110 @@
     });
     ov.querySelectorAll("[data-edit-between-rest]").forEach((b) => {
       b.onclick = () => openBetweenRestPicker();
+    });
+    ov.querySelectorAll("[data-wo-ss-rest]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsRest;
+        const members = wo.entries.filter((e) => e.supersetGroup === grp);
+        const cur = Number((members[0] && members[0].supersetRestSec) ?? wo.supersetRestSec ?? 15);
+        openDurationPicker({
+          title: `Superset ${grp} Transition Rest`,
+          hint: "Rest time between exercises inside this superset (0s = back-to-back).",
+          value: cur,
+          min: 0,
+          max: 300,
+          onApply: (sec) => {
+            members.forEach((m) => (m.supersetRestSec = sec));
+            const sess = getSessionById(wo.sessionId);
+            if (sess && sess.exercises) {
+              sess.exercises.forEach((c) => {
+                if (c.supersetGroup === grp) c.supersetRestSec = sec;
+              });
+              save();
+            }
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+            toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-ss-sync]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsSync;
+        const members = wo.entries.filter((e) => e.supersetGroup === grp);
+        const maxSets = Math.max(...members.map((m) => m.sets.length));
+        members.forEach((m) => {
+          while (m.sets.length < maxSets) {
+            const last = m.sets[m.sets.length - 1] || { weight: 0, reps: 10, durationSec: 45, completed: false };
+            m.sets.push({ ...last, completed: false });
+          }
+        });
+        const sess = getSessionById(wo.sessionId);
+        if (sess && sess.exercises) {
+          sess.exercises.forEach((c) => {
+            if (c.supersetGroup === grp) {
+              c.sets = maxSets;
+              ensureSetWeights(c);
+            }
+          });
+          save();
+        }
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+        toast(`Synced Superset ${grp} to ${maxSets} sets`);
+      };
+    });
+    ov.querySelectorAll("[data-wo-ss-ungroup]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsUngroup;
+        wo.entries.forEach((m) => {
+          if (m.supersetGroup === grp) {
+            m.supersetGroup = null;
+            delete m.supersetRestSec;
+          }
+        });
+        const sess = getSessionById(wo.sessionId);
+        if (sess && sess.exercises) {
+          sess.exercises.forEach((c) => {
+            if (c.supersetGroup === grp) {
+              delete c.supersetGroup;
+              delete c.supersetRestSec;
+            }
+          });
+          save();
+        }
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+        toast(`Ungrouped Superset ${grp}`);
+      };
+    });
+    ov.querySelectorAll("[data-wo-set-rest]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.woSetRest);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const ex = getExerciseById(entry.exerciseId);
+        openDurationPicker({
+          title: entry.supersetGroup ? `Rest Between Rounds (${entry.supersetGroup})` : `Rest Between Sets`,
+          hint: ex ? ex.name : "",
+          value: entry.restSec ?? 60,
+          min: 0,
+          max: 600,
+          onApply: (sec) => {
+            entry.restSec = sec;
+            const sess = getSessionById(wo.sessionId);
+            if (sess && sess.exercises) {
+              const cfg = sess.exercises.find((c) => c.exerciseId === entry.exerciseId);
+              if (cfg) cfg.restSec = sec;
+              save();
+            }
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+            toast(`Rest updated to ${Storage.formatSecs(sec)}`);
+          },
+        });
+      };
     });
 
     const ssBtn = ov.querySelector("#wo-superset-btn");
@@ -6007,6 +6288,20 @@
             <button data-set-unit="lb" class="${state.settings.unit === "lb" ? "active" : ""}">lb</button>
           </div>
         </div>
+        <div class="flex-between card-flat" style="flex-wrap:wrap;gap:8px">
+          <div>
+            <strong>Appearance</strong>
+            <div class="small muted">Auto: Light 06:00–18:00 • Dark 18:00–06:00</div>
+          </div>
+          <div class="segmented">
+            ${["auto", "light", "dark"]
+              .map(
+                (m) =>
+                  `<button type="button" data-set-theme="${m}" class="${getThemeMode() === m ? "active" : ""}">${m === "auto" ? "Auto" : m === "light" ? "Light" : "Dark"}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
         <div class="flex-between card-flat">
           <div>
             <strong>Timer Chimes</strong>
@@ -6068,6 +6363,14 @@
             openSettingsModal();
           };
         }
+        root.querySelectorAll("[data-set-theme]").forEach((b) => {
+          b.onclick = () => {
+            const m = b.dataset.setTheme;
+            setThemeMode(m);
+            openSettingsModal();
+            toast(m === "auto" ? `Theme: Auto (${state.settings.theme})` : `Theme: ${m === "light" ? "Light" : "Dark"}`);
+          };
+        });
         root.querySelectorAll("[data-set-unit]").forEach((b) => {
           b.onclick = () => {
             state.settings.unit = b.dataset.setUnit;
@@ -6140,10 +6443,21 @@
       btn.onclick = () => switchTab(btn.dataset.tab);
     });
     document.getElementById("btn-theme-toggle").onclick = () => {
-      state.settings.theme = state.settings.theme === "light" ? "dark" : "light";
-      save();
-      applyTheme();
+      const order = ["auto", "light", "dark"];
+      const next = order[(order.indexOf(getThemeMode()) + 1) % order.length];
+      setThemeMode(next);
+      toast(next === "auto" ? `Theme: Auto (${state.settings.theme})` : `Theme: ${next === "light" ? "Light" : "Dark"}`);
     };
+    // Keep Auto theme synced with real time (every 5 min + on app return)
+    setInterval(() => {
+      if (getThemeMode() === "auto") {
+        const expected = resolveThemeByTime();
+        if (state.settings.theme !== expected) applyTheme();
+      }
+    }, 300000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && getThemeMode() === "auto") applyTheme();
+    });
     document.getElementById("btn-settings").onclick = openSettingsModal;
     const syncHeaderBtn = document.getElementById("btn-sync-status");
     if (syncHeaderBtn) syncHeaderBtn.onclick = openSettingsModal;
@@ -6239,8 +6553,12 @@
 
     try {
       let durQueued = false;
-      new MutationObserver(() => {
+      new MutationObserver((mutations) => {
         if (durQueued) return;
+        const hasNewDur = mutations.some((m) =>
+          Array.from(m.addedNodes).some((n) => n.nodeType === 1 && ((n.matches && n.matches("input[data-dur]")) || (n.querySelector && n.querySelector("input[data-dur]:not([data-dur-ready])"))))
+        );
+        if (!hasNewDur) return;
         durQueued = true;
         requestAnimationFrame(() => {
           durQueued = false;
