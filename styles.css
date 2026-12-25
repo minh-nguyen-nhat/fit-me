@@ -3989,6 +3989,9 @@ button.wo-set-num.tag-f {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .set-tag-legend {
   font-size: 10.5px;

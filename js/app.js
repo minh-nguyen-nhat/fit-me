@@ -6505,7 +6505,7 @@
                 <strong class="small">${esc(d.name)}</strong>
                 <div class="small dim">${esc(d.tip || "")}</div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm phase-drill-swap-btn" data-phase-swap="${phaseKey}:${i}" title="Swap drill">⇄</button>
+              <button type="button" class="btn btn-secondary btn-sm phase-drill-swap-btn" data-phase-swap="${phaseKey}:${i}" title="Replace drill" aria-label="Replace drill"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg></button>
               <button type="button" class="timer-set-btn ${running ? "running" : ""}" style="min-width:58px" data-phase-timer="${phaseKey}:${i}">${running ? `⏸ ${Storage.formatSecs(ui.phaseTimer.remaining)}` : `▶ ${Storage.formatSecs(d.durationSec)}`}</button>
               <button type="button" class="check-btn ${d.completed ? "done" : ""}" data-phase-chk="${phaseKey}:${i}" aria-label="Done">✓</button>
             </div>`;
