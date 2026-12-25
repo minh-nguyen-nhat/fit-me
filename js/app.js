@@ -723,96 +723,182 @@
     };
     draw();
   }
-  function openIntervalTimerModal(workSec = 30, restSec = 60, rounds = 6, onApplyTotal) {
+  function openIntervalTimerModal(workSec = 30, restSec = 60, rounds = 6, onApplyTotal, meta = {}) {
     let wS = workSec;
     let rS = restSec;
     let rN = rounds;
-    let running = false;
-    let phase = "work"; // work | rest
-    let round = 1;
-    let rem = wS;
-    let handle = null;
-    const stop = () => { if (handle) { clearInterval(handle); handle = null; } running = false; };
-    const draw = () => {
+    const drawSetup = () => {
       const totalPlanned = (wS + rS) * rN;
       openModal(
         `
         <div class="modal-header">
-          <h3 class="modal-title">Interval Timer</h3>
-          <button type="button" class="icon-btn" id="iv-close" aria-label="Close">✕</button>
+          <div>
+            <h3 class="modal-title">Hands-Free Interval</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(meta.title || "Running Interval")}${meta.sub ? ` • ${esc(meta.sub)}` : ""}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
-        <div class="modal-body" style="gap:12px;text-align:center">
-          <p class="small muted" style="margin:0">No treadmill sync needed — tap Start once the belt reaches speed.</p>
-          <div class="guided-timer-box" style="padding:18px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border-strong)">
-            <div class="small bold" style="color:${phase === "work" ? "var(--accent)" : "#38bdf8"};letter-spacing:0.08em">${phase === "work" ? "WORK" : "REST"} • ROUND ${round}/${rN}</div>
-            <div style="font-size:48px;font-weight:900;font-variant-numeric:tabular-nums;margin:4px 0" id="iv-clock">${Storage.formatSecs(rem)}</div>
-            <div class="flex-row" style="justify-content:center;gap:8px;margin-top:8px">
-              <button type="button" class="btn ${running ? "btn-secondary" : "btn-primary"}" id="iv-toggle">${running ? "⏸ Pause" : "▶ Start"}</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="iv-skip">Skip →</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="iv-reset">Reset</button>
-            </div>
+        <div class="modal-body" style="gap:12px">
+          <div class="flex-row flex-wrap" style="gap:6px">
+            <span class="small muted">Presets:</span>
+            ${[[20, 10, 8, "Tabata 20/10"], [30, 60, 6, "30/60 × 6"], [60, 60, 5, "1m/1m × 5"], [120, 60, 4, "2m/1m × 4"]]
+              .map(([w, r, n, lbl]) => `<button type="button" class="focus-select-chip ${wS === w && rS === r && rN === n ? "active" : ""}" data-iv-pre="${w}:${r}:${n}">${lbl}</button>`)
+              .join("")}
           </div>
           <div class="form-row-2" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
             <div class="form-group" style="margin:0"><label class="form-label">Work (s)</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-w" value="${wS}" style="text-align:center"/></div>
             <div class="form-group" style="margin:0"><label class="form-label">Rest (s)</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-r" value="${rS}" style="text-align:center"/></div>
             <div class="form-group" style="margin:0"><label class="form-label">Rounds</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-n" value="${rN}" style="text-align:center"/></div>
           </div>
-          <button type="button" class="btn btn-secondary btn-block" id="iv-log">Log Total (${Storage.formatSecs(totalPlanned)}) to Set</button>
+          <div class="small muted" style="text-align:center">Total planned: <strong style="color:var(--accent)">${Storage.formatSecs(totalPlanned)}</strong></div>
+          <button type="button" class="btn btn-primary btn-block" id="iv-start-guided">▶ Start Hands-Free</button>
+          <button type="button" class="btn btn-secondary btn-block" id="iv-log">Log Total (${Storage.formatSecs(totalPlanned)}) Without Timer</button>
         </div>
         `,
         (root) => {
-          const advance = () => {
-            if (phase === "work" && rS > 0) {
-              phase = "rest";
-              rem = rS;
-            } else {
-              if (round >= rN) {
-                stop();
-                if (state.settings.soundEnabled) Audio.playWorkoutDone();
-                toast("Interval complete!");
-                draw();
-                return;
-              }
-              round += 1;
-              phase = "work";
-              rem = wS;
-            }
-            if (state.settings.soundEnabled) Audio.playGo();
-            draw();
-          };
-          const closeB = root.querySelector("#iv-close");
-          if (closeB) closeB.onclick = () => { stop(); closeModal(); };
-          const tog = root.querySelector("#iv-toggle");
-          if (tog) tog.onclick = () => {
-            if (running) { stop(); draw(); return; }
-            running = true;
-            if (state.settings.soundEnabled) Audio.playGo();
-            handle = setInterval(() => {
-              rem -= 1;
-              if (rem > 0 && rem <= 3 && state.settings.soundEnabled) Audio.playCountdownTick();
-              if (rem <= 0) { advance(); return; }
-              const clk = document.getElementById("iv-clock");
-              if (clk) clk.textContent = Storage.formatSecs(rem);
-            }, 1000);
-            draw();
-          };
-          const sk = root.querySelector("#iv-skip");
-          if (sk) sk.onclick = () => advance();
-          const rs = root.querySelector("#iv-reset");
-          if (rs) rs.onclick = () => { stop(); phase = "work"; round = 1; rem = wS; draw(); };
+          root.querySelectorAll("[data-iv-pre]").forEach((b) => {
+            b.onclick = () => {
+              const [w, r, n] = b.dataset.ivPre.split(":").map(Number);
+              wS = w; rS = r; rN = n;
+              drawSetup();
+            };
+          });
           const wIn = root.querySelector("#iv-w");
-          if (wIn) wIn.onclick = () => openNumpad({ label: "Work Seconds", value: String(wS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: wIn, onDone: (n) => { stop(); wS = Math.max(5, Math.round(Number(n) || 30)); phase = "work"; round = 1; rem = wS; draw(); } });
+          if (wIn) wIn.onclick = () => openNumpad({ label: "Work Seconds", value: String(wS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: wIn, onDone: (n) => { wS = Math.max(5, Math.round(Number(n) || 30)); drawSetup(); } });
           const rIn = root.querySelector("#iv-r");
-          if (rIn) rIn.onclick = () => openNumpad({ label: "Rest Seconds", value: String(rS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: rIn, onDone: (n) => { stop(); rS = Math.max(0, Math.round(Number(n) || 0)); phase = "work"; round = 1; rem = wS; draw(); } });
+          if (rIn) rIn.onclick = () => openNumpad({ label: "Rest Seconds", value: String(rS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: rIn, onDone: (n) => { rS = Math.max(0, Math.round(Number(n) || 0)); drawSetup(); } });
           const nIn = root.querySelector("#iv-n");
-          if (nIn) nIn.onclick = () => openNumpad({ label: "Rounds", value: String(rN), unitSuffix: "rds", allowDecimal: false, step: 1, inputEl: nIn, onDone: (n) => { stop(); rN = Math.max(1, Math.min(30, Math.round(Number(n) || 6))); phase = "work"; round = 1; rem = wS; draw(); } });
+          if (nIn) nIn.onclick = () => openNumpad({ label: "Rounds", value: String(rN), unitSuffix: "rds", allowDecimal: false, step: 1, inputEl: nIn, onDone: (n) => { rN = Math.max(1, Math.min(30, Math.round(Number(n) || 6))); drawSetup(); } });
           const lg = root.querySelector("#iv-log");
-          if (lg) lg.onclick = () => { stop(); closeModal(); if (onApplyTotal) onApplyTotal(totalPlanned); };
-        },
-        { onClose: stop }
+          if (lg) lg.onclick = () => { closeModal(); if (onApplyTotal) onApplyTotal(totalPlanned); };
+          const st = root.querySelector("#iv-start-guided");
+          if (st) st.onclick = () => {
+            closeModal();
+            launchGuidedInterval(wS, rS, rN, onApplyTotal, meta);
+          };
+        }
       );
     };
+    drawSetup();
+  }
+
+  function launchGuidedInterval(wS, rS, rN, onApplyTotal, meta = {}) {
+    const steps = [{ kind: "prep", secs: 5, round: 1, label: "GET READY" }];
+    for (let r = 1; r <= rN; r++) {
+      steps.push({ kind: "work", secs: wS, round: r, label: "WORK" });
+      if (rS > 0 && r < rN) {
+        steps.push({ kind: "rest", secs: rS, round: r, label: "REST" });
+      }
+    }
+    const allSecs = steps.reduce((a, x) => a + x.secs, 0);
+    const totalWorkRest = (wS + rS) * rN - rS;
+    let idx = 0;
+    let remaining = steps[0].secs;
+    let paused = false;
+    let handle = null;
+    let wake = null;
+    try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((wl) => (wake = wl)).catch(() => {}); } catch {}
+
+    const cleanup = () => {
+      if (handle) { clearInterval(handle); handle = null; }
+      try { if (wake) wake.release(); } catch {}
+      const old = document.getElementById("guided-interval-root");
+      if (old) old.remove();
+      syncBodyScrollLock();
+    };
+
+    const draw = () => {
+      let root = document.getElementById("guided-interval-root");
+      if (!root) {
+        root = document.createElement("div");
+        root.id = "guided-interval-root";
+        root.className = "guided-root";
+        document.body.appendChild(root);
+      }
+      const step = steps[idx];
+      const circ = 2 * Math.PI * 98;
+      const frac = Math.max(0, Math.min(1, remaining / Math.max(1, step.secs)));
+      const doneSecs = steps.slice(0, idx).reduce((a, x) => a + x.secs, 0) + (step.secs - remaining);
+      const nextStep = steps[idx + 1];
+      root.innerHTML = `
+        <div class="guided-sheet mode-${step.kind}">
+          <div class="guided-top">
+            <button type="button" class="btn btn-ghost btn-sm" id="giv-exit">✕ Exit</button>
+            <div class="guided-progress-label">Round ${step.round}/${rN}</div>
+            <div class="guided-total">${esc(Storage.formatSecs(Math.max(0, allSecs - doneSecs)))} left</div>
+          </div>
+          <div class="guided-bar"><span style="width:${Math.min(100, (doneSecs / Math.max(1, allSecs)) * 100).toFixed(1)}%"></span></div>
+          <div class="guided-kicker">${esc(step.label)}</div>
+          <div class="rest-ring-wrap">
+            <svg viewBox="0 0 224 224" class="rest-ring-svg">
+              <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+              <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="giv-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
+            </svg>
+            <div class="rest-ring-center">
+              <div class="rest-time-big" id="giv-time">${Storage.formatClock(remaining)}</div>
+              <div class="rest-time-sub">${step.kind === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (step.kind === "prep" ? " start" : " recovery")}</div>
+            </div>
+          </div>
+          <div class="guided-drill">
+            <div class="guided-drill-info" style="text-align:center;width:100%">
+              <strong>${esc(meta.title || "Running Interval")}</strong>
+              <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
+            </div>
+          </div>
+          ${nextStep ? `<div class="guided-next small muted">Next: <strong>${esc(nextStep.label)} (${Storage.formatSecs(nextStep.secs)})</strong></div>` : `<div class="guided-next small muted">Final interval — finish strong!</div>`}
+          <div class="guided-controls">
+            <button type="button" class="btn btn-secondary" id="giv-prev" ${idx === 0 ? "disabled" : ""}>← Prev</button>
+            <button type="button" class="btn btn-primary" id="giv-pause">${paused ? "▶ Resume" : "⏸ Pause"}</button>
+            <button type="button" class="btn btn-secondary" id="giv-next">${idx >= steps.length - 1 ? "Done ✓" : "Skip →"}</button>
+          </div>
+        </div>
+      `;
+      root.querySelector("#giv-exit").onclick = cleanup;
+      root.querySelector("#giv-pause").onclick = () => { paused = !paused; draw(); };
+      root.querySelector("#giv-prev").onclick = () => advance(-1);
+      root.querySelector("#giv-next").onclick = () => advance(1);
+    };
+
+    const advance = (dir) => {
+      const next = idx + dir;
+      if (next >= steps.length) {
+        cleanup();
+        if (state.settings.soundEnabled) Audio.playTimerDone();
+        toast("Interval complete!");
+        if (onApplyTotal) onApplyTotal(totalWorkRest);
+        return;
+      }
+      idx = Math.max(0, next);
+      remaining = steps[idx].secs;
+      if (state.settings.soundEnabled) {
+        if (steps[idx].kind === "work") Audio.playGo();
+        else Audio.playBeep();
+      }
+      draw();
+    };
+
+    if (state.settings.soundEnabled) Audio.playBeep();
     draw();
+    handle = setInterval(() => {
+      if (paused) return;
+      remaining -= 1;
+      const step = steps[idx];
+      if (remaining > 0 && remaining <= 3 && state.settings.soundEnabled) {
+        Audio.playCountdownTick(remaining === 1);
+      }
+      if (remaining <= 0) {
+        advance(1);
+        return;
+      }
+      const t = document.getElementById("giv-time");
+      if (t) t.textContent = Storage.formatClock(remaining);
+      const ring = document.getElementById("giv-ring-fg");
+      if (ring) {
+        const circ = 2 * Math.PI * 98;
+        const frac = Math.max(0, Math.min(1, remaining / Math.max(1, step.secs)));
+        ring.style.strokeDashoffset = String(circ * (1 - frac));
+      }
+    }, 1000);
   }
 
   function formatPrevSet(prev, unit) {
@@ -7009,6 +7095,10 @@
         const eI = Number(b.dataset.woInterval);
         const entry = wo.entries[eI];
         if (!entry) return;
+        const ex = getExerciseById(entry.exerciseId);
+        const spd = entry.sets[0]?.speedKph;
+        const inc = entry.sets[0]?.inclinePct;
+        const sub = spd ? `${spd} kph${inc != null ? ` • ${inc}%` : ""}` : "";
         openIntervalTimerModal(30, 60, 6, (totalSec) => {
           if (entry.sets[0]) {
             entry.sets[0].durationSec = totalSec;
@@ -7016,7 +7106,7 @@
             renderWorkoutOverlay();
             toast(`Set duration updated to ${Storage.formatSecs(totalSec)}`);
           }
-        });
+        }, { title: ex ? ex.name : "Running Interval", sub });
       };
     });
     ov.querySelectorAll("[data-wo-spd]").forEach((inp) => {
