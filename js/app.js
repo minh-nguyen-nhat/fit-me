@@ -828,28 +828,30 @@
             <div class="guided-total">${esc(Storage.formatSecs(Math.max(0, allSecs - doneSecs)))} left</div>
           </div>
           <div class="guided-bar"><span style="width:${Math.min(100, (doneSecs / Math.max(1, allSecs)) * 100).toFixed(1)}%"></span></div>
-          <div class="guided-kicker">${esc(step.label)}</div>
-          <div class="rest-ring-wrap">
-            <svg viewBox="0 0 224 224" class="rest-ring-svg">
-              <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
-              <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="giv-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
-            </svg>
-            <div class="rest-ring-center">
-              <div class="rest-time-big" id="giv-time">${Storage.formatClock(remaining)}</div>
-              <div class="rest-time-sub">${step.kind === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (step.kind === "prep" ? " start" : " recovery")}</div>
+          <div class="guided-center">
+            <div class="guided-kicker">${esc(step.label)}</div>
+            <div class="rest-ring-wrap">
+              <svg viewBox="0 0 224 224" class="rest-ring-svg">
+                <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+                <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="giv-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
+              </svg>
+              <div class="rest-ring-center">
+                <div class="rest-time-big" id="giv-time">${Storage.formatClock(remaining)}</div>
+                <div class="rest-time-sub">${step.kind === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (step.kind === "prep" ? " start" : " recovery")}</div>
+              </div>
             </div>
-          </div>
-          <div class="guided-drill">
-            <div class="guided-drill-info" style="text-align:center;width:100%">
-              <strong>${esc(meta.title || "Running Interval")}</strong>
-              <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
+            <div class="guided-drill">
+              <div class="guided-drill-info" style="text-align:center;width:100%">
+                <strong>${esc(meta.title || "Running Interval")}</strong>
+                <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
+              </div>
             </div>
+            ${nextStep ? `<div class="guided-next small muted">Next: <strong>${esc(nextStep.label)} (${Storage.formatSecs(nextStep.secs)})</strong></div>` : `<div class="guided-next small muted">Final interval — finish strong!</div>`}
           </div>
-          ${nextStep ? `<div class="guided-next small muted">Next: <strong>${esc(nextStep.label)} (${Storage.formatSecs(nextStep.secs)})</strong></div>` : `<div class="guided-next small muted">Final interval — finish strong!</div>`}
           <div class="guided-controls">
-            <button type="button" class="btn btn-secondary" id="giv-prev" ${idx === 0 ? "disabled" : ""}>← Prev</button>
-            <button type="button" class="btn btn-primary" id="giv-pause">${paused ? "▶ Resume" : "⏸ Pause"}</button>
-            <button type="button" class="btn btn-secondary" id="giv-next">${idx >= steps.length - 1 ? "Done ✓" : "Skip →"}</button>
+            <button type="button" class="btn btn-secondary guided-ctl" id="giv-prev" ${idx === 0 ? "disabled" : ""}>← Prev</button>
+            <button type="button" class="btn btn-primary guided-ctl guided-main" id="giv-pause">${paused ? "▶ Resume" : "⏸ Pause"}</button>
+            <button type="button" class="btn btn-secondary guided-ctl" id="giv-next">${idx >= steps.length - 1 ? "Done ✓" : "Skip →"}</button>
           </div>
         </div>
       `;
