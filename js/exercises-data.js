@@ -7689,7 +7689,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Intermediate",
-    "pattern": "step_up",
+    "pattern": "stairmaster",
     "preparation": "Start at a low-to-moderate step rate (level 4–7). Rest fingertips lightly on the rails only for balance—do not lean your body weight onto them.",
     "execution": [
       "Step fully onto each stair with your entire foot, driving through the heel.",
@@ -7715,7 +7715,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "squat",
+    "pattern": "cycling",
     "preparation": "Adjust seat height so there is a slight ~25–30° bend in your knee at the bottom of the pedal stroke.",
     "execution": [
       "Pedal smoothly in full circles at a steady cadence (70–95 RPM).",
