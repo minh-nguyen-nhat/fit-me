@@ -862,12 +862,17 @@
     };
 
     const advance = (dir) => {
+      const curStep = steps[idx];
+      if (dir > 0 && curStep && curStep.kind === "work" && typeof meta.onRoundDone === "function") {
+        meta.onRoundDone(curStep.round - 1);
+      }
       const next = idx + dir;
       if (next >= steps.length) {
         cleanup();
         if (state.settings.soundEnabled) Audio.playTimerDone();
         toast("Interval complete!");
         if (onApplyTotal) onApplyTotal(totalWorkRest);
+        else renderWorkoutOverlay();
         return;
       }
       idx = Math.max(0, next);
@@ -6054,21 +6059,21 @@
     const totalSec = () => buildGuidedSteps(phaseKey, pending, rest).reduce((a, x) => a + x.secs, 0);
     openModal(
       `
-      <div class="modal-body" style="text-align:center;padding:22px 18px 10px;gap:10px">
-        <div class="dialog-icon accent">▶</div>
-        <h3 class="modal-title" style="font-size:18px">Hands-free ${isWarm ? "Warm-Up" : "Stretching"}</h3>
-        <p class="small muted" style="margin:0;line-height:1.45">
-          ${pending.length} drill${pending.length > 1 ? "s" : ""} run automatically — timer, side switching and rest in between.
-          Total ≈ <strong id="gd-total">${esc(Storage.formatSecs(totalSec()))}</strong>.
-        </p>
-        <div class="form-group" style="margin-top:6px">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Hands-Free ${isWarm ? "Warm-Up" : "Stretching"}</h3>
+          <p class="small muted" style="margin:2px 0 0">${pending.length} drill${pending.length > 1 ? "s" : ""} • timer, side switch &amp; rest</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="gap:12px">
+        <div class="form-group" style="margin:0">
           <label class="form-label">Rest between drills</label>
           <input type="number" data-dur min="0" max="120" step="5" id="gd-rest" value="${rest}" class="text-input"/>
         </div>
-      </div>
-      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--border)">
-        <button class="btn btn-secondary" data-close-modal>Cancel</button>
-        <button class="btn btn-primary" id="gd-start">▶ Start</button>
+        <div class="small muted" style="text-align:center">Total planned: <strong style="color:var(--accent)" id="gd-total">${esc(Storage.formatSecs(totalSec()))}</strong></div>
+        <button type="button" class="btn btn-primary btn-block" id="gd-start">▶ Start Hands-Free</button>
+        <button type="button" class="btn btn-secondary btn-block" data-close-modal>Cancel</button>
       </div>`,
       (root) => {
         const restIn = root.querySelector("#gd-rest");
@@ -6958,14 +6963,32 @@
         const eI = Number(btn.dataset.woQuickRun);
         const entry = wo.entries[eI];
         if (!entry) return;
-        const sI = Math.max(0, entry.sets.findIndex((s) => !s.completed));
-        if (!ui.woExpandedEx) ui.woExpandedEx = {};
-        ui.woExpandedEx[eI] = true;
-        renderWorkoutOverlay({ focusExIdx: eI });
-        setTimeout(() => {
-          const tBtn = ov.querySelector(`[data-st-btn="${eI}:${sI}"]`);
-          if (tBtn) tBtn.click();
-        }, 40);
+        const ex = getExerciseById(entry.exerciseId);
+        const pendingIdx = entry.sets
+          .map((s, idx) => (!s.completed ? idx : -1))
+          .filter((idx) => idx >= 0);
+        const targetIdx = pendingIdx.length ? pendingIdx : entry.sets.map((_, idx) => idx);
+        const firstSet = entry.sets[targetIdx[0]] || entry.sets[0] || {};
+        const wS = Math.max(5, Number(firstSet.durationSec) || 45);
+        const rS = Math.max(0, Number(entry.restSec ?? 60));
+        const rN = targetIdx.length;
+        const spd = firstSet.speedKph;
+        const inc = firstSet.inclinePct;
+        const sub = spd ? `${spd} kph${inc != null ? ` • ${inc}%` : ""}` : "";
+        launchGuidedInterval(wS, rS, rN, () => {
+          persistActiveWorkout();
+          renderWorkoutOverlay({ focusExIdx: eI });
+        }, {
+          title: ex ? ex.name : "Running Interval",
+          sub,
+          onRoundDone: (roundPos) => {
+            const sIdx = targetIdx[roundPos];
+            if (entry.sets[sIdx]) {
+              entry.sets[sIdx].completed = true;
+              persistActiveWorkout();
+            }
+          },
+        });
       };
     });
     ov.querySelectorAll("[data-wo-toggle]").forEach((head) => {
@@ -7098,17 +7121,30 @@
         const entry = wo.entries[eI];
         if (!entry) return;
         const ex = getExerciseById(entry.exerciseId);
-        const spd = entry.sets[0]?.speedKph;
-        const inc = entry.sets[0]?.inclinePct;
+        const firstSet = entry.sets[0] || {};
+        const spd = firstSet.speedKph;
+        const inc = firstSet.inclinePct;
         const sub = spd ? `${spd} kph${inc != null ? ` • ${inc}%` : ""}` : "";
-        openIntervalTimerModal(30, 60, 6, (totalSec) => {
+        const defWork = Math.max(5, Number(firstSet.durationSec) || 45);
+        const defRest = Math.max(0, Number(entry.restSec ?? 60));
+        const defRounds = Math.max(1, entry.sets.length || 1);
+        openIntervalTimerModal(defWork, defRest, defRounds, (totalSec) => {
           if (entry.sets[0]) {
             entry.sets[0].durationSec = totalSec;
             persistActiveWorkout();
             renderWorkoutOverlay();
             toast(`Set duration updated to ${Storage.formatSecs(totalSec)}`);
           }
-        }, { title: ex ? ex.name : "Running Interval", sub });
+        }, {
+          title: ex ? ex.name : "Running Interval",
+          sub,
+          onRoundDone: (roundPos) => {
+            if (entry.sets[roundPos]) {
+              entry.sets[roundPos].completed = true;
+              persistActiveWorkout();
+            }
+          },
+        });
       };
     });
     ov.querySelectorAll("[data-wo-spd]").forEach((inp) => {
