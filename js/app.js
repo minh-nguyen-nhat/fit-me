@@ -473,8 +473,45 @@
     return fallback;
   }
 
+  // Running, walking & treadmill helpers (kph / incline % / pace min:km)
+  const RUNNING_DEFAULTS = {
+    "treadmill-incline-walk": { speedKph: 5, inclinePct: 10, sec: 1200 },
+    "treadmill-easy-walk": { speedKph: 4, inclinePct: 1, sec: 900 },
+    "treadmill-jogging": { speedKph: 8, inclinePct: 1, sec: 1200 },
+    "treadmill-tempo-run": { speedKph: 10.5, inclinePct: 1, sec: 900 },
+    "treadmill-sprint-intervals": { speedKph: 14, inclinePct: 1, sec: 30 },
+    "outdoor-brisk-walk": { speedKph: 5.5, sec: 1800 },
+    "outdoor-easy-run": { speedKph: 8.5, sec: 1500 },
+    "running-strides": { speedKph: 15, sec: 20 },
+    "hill-sprints": { speedKph: 12, sec: 20 },
+  };
+  function isTreadmillEx(ex) {
+    if (!ex) return false;
+    return /treadmill/i.test(`${ex.id || ""} ${ex.name || ""}`);
+  }
+  function isRunningEx(ex) {
+    if (!ex) return false;
+    if (isTreadmillEx(ex)) return true;
+    return Boolean(RUNNING_DEFAULTS[ex.id]);
+  }
+  function getRunningDefaults(ex) {
+    return (ex && RUNNING_DEFAULTS[ex.id]) || { speedKph: 6, inclinePct: isTreadmillEx(ex) ? 1 : 0, sec: 900 };
+  }
+  function formatPaceFromKph(kph) {
+    const v = Number(kph);
+    if (!isFinite(v) || v <= 0) return "—";
+    const totalSec = Math.round(3600 / v);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, "0")}/km`;
+  }
+
   function formatPrevSet(prev, unit) {
     if (!prev) return "—";
+    if (prev.speedKph != null) {
+      const inc = prev.inclinePct != null ? ` ${prev.inclinePct}%` : "";
+      return `${prev.speedKph} kph${inc}`;
+    }
     if (prev.durationSec != null) return Storage.formatSecs(prev.durationSec);
     const wt = prev.weight > 0 ? Storage.fromKg(prev.weight, unit) : "BW";
     return `${wt}×${prev.reps ?? 0}`;
@@ -2145,7 +2182,15 @@
         .map((cfg, idx) => {
           ensureSetWeights(cfg);
           const ex = getExerciseById(cfg.exerciseId);
-          const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
+          const isRun = isRunningEx(ex);
+          const isTread = isTreadmillEx(ex);
+          const rDef = isRun ? getRunningDefaults(ex) : null;
+          const isTimer = isRun || (ex ? ex.countType === "timer" : typeof cfg.targetSec === "number");
+          if (isRun) {
+            if (cfg.targetSpeedKph == null) cfg.targetSpeedKph = rDef.speedKph;
+            if (isTread && cfg.targetInclinePct == null) cfg.targetInclinePct = rDef.inclinePct;
+            if (cfg.targetSec == null) cfg.targetSec = rDef.sec;
+          }
           const ssCol = cfg.supersetGroup ? getSupersetColor(cfg.supersetGroup) : "";
           const ssGroupList = cfg.supersetGroup
             ? draft.exercises.map((e, i) => (e.supersetGroup === cfg.supersetGroup ? i : -1)).filter((i) => i >= 0)
@@ -2172,7 +2217,7 @@
               (wtKg, sIdx) => `
               <label class="set-wt-pill">
                 <span>S${sIdx + 1}</span>
-                <input type="number" min="0" step="0.5" value="${Storage.fromKg(wtKg || 0, unit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
+                <input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(wtKg || 0, unit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
               </label>`
             )
             .join("");
@@ -2226,23 +2271,44 @@
                   <button type="button" class="btn btn-danger btn-sm" data-rm-ex="${idx}" aria-label="Remove">✕</button>
                 </div>
               </div>
-              <div class="builder-ex-controls ${inSsBlock ? "cols-3" : ""}">
-                <label>Sets<input type="number" min="1" max="20" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
+              <div class="builder-ex-controls ${inSsBlock && !isRun ? "cols-3" : ""}">
+                <label>Sets<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
                 ${
-                  isTimer
-                    ? `<label>Time<input type="number" data-dur min="5" max="3600" value="${cfg.targetSec || 45}" data-cfg="${idx}:targetSec"/></label>`
-                    : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
+                  isRun
+                    ? `<label>Time<input type="number" data-dur min="5" max="10800" value="${cfg.targetSec || rDef.sec}" data-cfg="${idx}:targetSec"/></label>
+                       <label>Speed (kph)<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetSpeedKph ?? rDef.speedKph}" data-cfg="${idx}:targetSpeedKph"/></label>
+                       ${
+                         isTread
+                           ? `<label>Incline (%)<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetInclinePct ?? rDef.inclinePct}" data-cfg="${idx}:targetInclinePct"/></label>`
+                           : inSsBlock
+                             ? ""
+                             : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`
+                       }`
+                    : `${
+                        isTimer
+                          ? `<label>Time<input type="number" data-dur min="5" max="3600" value="${cfg.targetSec || 45}" data-cfg="${idx}:targetSec"/></label>`
+                          : `<label>Reps<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
+                      }
+                      <label>Base (${unit})<input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
+                      ${inSsBlock ? "" : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}`
                 }
-                <label>Base (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
-                ${inSsBlock ? "" : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}
               </div>
-              <div class="set-weights-strip">
-                <div class="set-weights-head">
-                  <span>Weight per set (${unit})</span>
-                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;min-height:22px" data-sync-wt="${idx}">Fill from S1</button>
-                </div>
-                <div class="set-weights-grid">${setWeightPills}</div>
-              </div>
+              ${
+                isRun
+                  ? `<div class="set-weights-strip">
+                      <div class="set-weights-head">
+                        <span>Pace ≈ <strong style="color:var(--accent)" data-pace-lbl="${idx}">${formatPaceFromKph(cfg.targetSpeedKph ?? rDef.speedKph)}</strong>${isTread ? ` • Incline <strong data-incline-lbl="${idx}">${cfg.targetInclinePct ?? rDef.inclinePct}%</strong>` : ""}</span>
+                        ${isTread ? (inSsBlock ? "" : `<button type="button" class="inline-rest-link" data-sb-tread-rest="${idx}">Rest: ${Storage.formatSecs(cfg.restSec ?? 60)} ✎</button>`) : `<span class="muted">Outdoor</span>`}
+                      </div>
+                    </div>`
+                  : `<div class="set-weights-strip">
+                      <div class="set-weights-head">
+                        <span>Weight per set (${unit})</span>
+                        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;min-height:22px" data-sync-wt="${idx}">Fill from S1</button>
+                      </div>
+                      <div class="set-weights-grid">${setWeightPills}</div>
+                    </div>`
+              }
             </div>
             ${ssInnerDivider}
             ${ssBlockClose}
@@ -2438,7 +2504,7 @@
             </div>
             <div class="phase-custom-row">
               <input type="text" class="text-input" data-sb-custom-name="${phaseKey}" placeholder="Or custom drill name..."/>
-              <input type="number" min="5" max="600" step="5" class="text-input" data-sb-custom-sec="${phaseKey}" value="40" style="text-align:center;padding:8px 4px"/>
+              <input type="text" inputmode="none" readonly class="text-input numpad-field" data-sb-custom-sec="${phaseKey}" value="40" style="text-align:center;padding:8px 4px"/>
               <button type="button" class="btn btn-primary btn-sm" data-sb-custom-add="${phaseKey}">Add</button>
             </div>
           </div>`;
@@ -2768,38 +2834,165 @@
               draw();
             };
           });
-          root.querySelectorAll("[data-cfg]").forEach((inp) => {
-            inp.oninput = () => {
-              const [iStr, field] = inp.dataset.cfg.split(":");
-              const i = Number(iStr);
-              const val = Number(inp.value) || 0;
+          root.querySelectorAll("[data-sb-custom-sec]").forEach((inp) => {
+            inp.onclick = () => {
+              openNumpad({
+                label: "Custom Drill Duration (sec)",
+                value: inp.value,
+                unitSuffix: "s",
+                allowDecimal: false,
+                step: 5,
+                inputEl: inp,
+                onDone: (num) => {
+                  const v = Math.max(5, Math.min(600, Math.round(Number(num) || 40)));
+                  inp.value = String(v);
+                },
+              });
+            };
+          });
+          root.querySelectorAll("[data-cfg]:not([data-dur])").forEach((inp) => {
+            const [iStr, field] = inp.dataset.cfg.split(":");
+            const i = Number(iStr);
+            const openCfgNumpad = () => {
               const cfg = draft.exercises[i];
-              if (field === "targetWeight") {
-                const kg = Storage.toKg(val, unit);
-                cfg.targetWeight = kg;
-                ensureSetWeights(cfg);
-                cfg.setWeights = cfg.setWeights.map(() => kg);
-                root.querySelectorAll(`[data-set-wt^="${i}:"]`).forEach((swIn) => {
-                  swIn.value = val;
+              if (!cfg) return;
+              const ex = getExerciseById(cfg.exerciseId);
+              const exName = ex ? ex.name : "Exercise";
+              if (field === "sets") {
+                openNumpad({
+                  label: `${exName} • Sets`,
+                  value: inp.value,
+                  unitSuffix: "sets",
+                  allowDecimal: false,
+                  step: 1,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(1, Math.min(20, Math.round(Number(num) || 1)));
+                    cfg.sets = v;
+                    ensureSetWeights(cfg);
+                    inp.value = String(v);
+                    draw();
+                  },
                 });
-              } else if (field === "sets") {
-                cfg.sets = Math.max(1, Math.min(20, Math.round(val) || 1));
-                ensureSetWeights(cfg);
-              } else {
-                cfg[field] = val;
+              } else if (field === "reps" || field === "targetReps") {
+                openNumpad({
+                  label: `${exName} • Reps`,
+                  value: inp.value,
+                  unitSuffix: "reps",
+                  allowDecimal: false,
+                  step: 1,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(1, Math.min(200, Math.round(Number(num) || 1)));
+                    cfg.targetReps = v;
+                    inp.value = String(v);
+                  },
+                });
+              } else if (field === "targetWeight") {
+                openNumpad({
+                  label: `${exName} • Base Weight (${unit})`,
+                  value: inp.value,
+                  unitSuffix: unit,
+                  allowDecimal: true,
+                  step: unit === "lb" ? 5 : 2.5,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(0, Number(num) || 0);
+                    const kg = Storage.toKg(v, unit);
+                    cfg.targetWeight = kg;
+                    ensureSetWeights(cfg);
+                    cfg.setWeights = cfg.setWeights.map(() => kg);
+                    inp.value = String(v);
+                    root.querySelectorAll(`[data-set-wt^="${i}:"]`).forEach((swIn) => {
+                      swIn.value = String(v);
+                    });
+                  },
+                });
+              } else if (field === "targetSpeedKph") {
+                openNumpad({
+                  label: `${exName} • Speed (kph)`,
+                  value: inp.value,
+                  unitSuffix: "kph",
+                  allowDecimal: true,
+                  step: 0.5,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(0.5, Math.min(40, Number(num) || 0));
+                    cfg.targetSpeedKph = v;
+                    inp.value = String(v);
+                    const paceEl = root.querySelector(`[data-pace-lbl="${i}"]`);
+                    if (paceEl) paceEl.textContent = formatPaceFromKph(v);
+                  },
+                });
+              } else if (field === "targetInclinePct") {
+                openNumpad({
+                  label: `${exName} • Incline (%)`,
+                  value: inp.value,
+                  unitSuffix: "%",
+                  allowDecimal: true,
+                  step: 0.5,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(0, Math.min(30, Number(num) || 0));
+                    cfg.targetInclinePct = v;
+                    inp.value = String(v);
+                    const incEl = root.querySelector(`[data-incline-lbl="${i}"]`);
+                    if (incEl) incEl.textContent = `${v}%`;
+                  },
+                });
               }
             };
-            if (inp.dataset.cfg.endsWith(":sets")) {
-              inp.onchange = () => draw();
-            }
+            inp.onclick = openCfgNumpad;
+          });
+          root.querySelectorAll("[data-cfg][data-dur]").forEach((inp) => {
+            inp.oninput = () => {
+              const [iStr, field] = inp.dataset.cfg.split(":");
+              const cfg = draft.exercises[Number(iStr)];
+              if (cfg) cfg[field] = Number(inp.value) || 0;
+            };
+          });
+          root.querySelectorAll("[data-sb-tread-rest]").forEach((btn) => {
+            btn.onclick = () => {
+              const i = Number(btn.dataset.sbTreadRest);
+              const cfg = draft.exercises[i];
+              if (!cfg) return;
+              const ex = getExerciseById(cfg.exerciseId);
+              openDurationPicker({
+                title: "Rest Between Sets",
+                hint: ex ? ex.name : "",
+                value: cfg.restSec ?? 60,
+                min: 0,
+                max: 600,
+                onApply: (sec) => {
+                  cfg.restSec = sec;
+                  btn.textContent = `Rest: ${Storage.formatSecs(sec)} ✎`;
+                },
+              });
+            };
           });
           root.querySelectorAll("[data-set-wt]").forEach((inp) => {
-            inp.oninput = () => {
+            inp.onclick = () => {
               const [iStr, sStr] = inp.dataset.setWt.split(":");
-              const cfg = draft.exercises[Number(iStr)];
-              ensureSetWeights(cfg);
-              cfg.setWeights[Number(sStr)] = Storage.toKg(Number(inp.value) || 0, unit);
-              cfg.targetWeight = cfg.setWeights[0] || 0;
+              const i = Number(iStr);
+              const sIdx = Number(sStr);
+              const cfg = draft.exercises[i];
+              if (!cfg) return;
+              const ex = getExerciseById(cfg.exerciseId);
+              openNumpad({
+                label: `${ex ? ex.name : "Exercise"} • Set ${sIdx + 1} (${unit})`,
+                value: inp.value,
+                unitSuffix: unit,
+                allowDecimal: true,
+                step: unit === "lb" ? 5 : 2.5,
+                inputEl: inp,
+                onDone: (num) => {
+                  const v = Math.max(0, Number(num) || 0);
+                  ensureSetWeights(cfg);
+                  cfg.setWeights[sIdx] = Storage.toKg(v, unit);
+                  cfg.targetWeight = cfg.setWeights[0] || 0;
+                  inp.value = String(v);
+                },
+              });
             };
           });
           root.querySelectorAll("[data-sync-wt]").forEach((btn) => {
@@ -4048,9 +4241,12 @@
 
   function buildWorkoutEntry(cfg, sessionId) {
     const ex = getExerciseById(cfg.exerciseId);
-    const isTimer = ex ? ex.countType === "timer" : typeof cfg.targetSec === "number";
+    const isRun = isRunningEx(ex);
+    const isTread = isTreadmillEx(ex);
+    const rDef = isRun ? getRunningDefaults(ex) : null;
+    const isTimer = isRun || (ex ? ex.countType === "timer" : typeof cfg.targetSec === "number");
     const lastSets = getLastSetsForExercise(cfg.exerciseId, sessionId);
-    const setsCount = Math.max(1, Number(cfg.sets) || (lastSets ? lastSets.length : 3));
+    const setsCount = Math.max(1, Number(cfg.sets) || (lastSets ? lastSets.length : (isRun ? 1 : 3)));
     const hasConfiguredWeights = Array.isArray(cfg.setWeights) && cfg.setWeights.length > 0;
     const hasConfiguredReps = Array.isArray(cfg.setReps) && cfg.setReps.length > 0;
     const hasConfiguredSecs = Array.isArray(cfg.setSecs) && cfg.setSecs.length > 0;
@@ -4064,6 +4260,19 @@
           : prev && prev.weight != null
           ? prev.weight
           : cfg.targetWeight || 0;
+      if (isRun) {
+        const startSpeed = prev && prev.speedKph != null ? prev.speedKph : (cfg.targetSpeedKph ?? rDef.speedKph);
+        const startIncline = isTread ? (prev && prev.inclinePct != null ? prev.inclinePct : (cfg.targetInclinePct ?? rDef.inclinePct)) : undefined;
+        const startSec = cfg.targetSec || (prev && prev.durationSec) || rDef.sec;
+        return {
+          durationSec: startSec,
+          weight: 0,
+          speedKph: startSpeed,
+          ...(isTread ? { inclinePct: startIncline } : {}),
+          prev: prev ? { durationSec: prev.durationSec, speedKph: prev.speedKph, inclinePct: prev.inclinePct } : null,
+          completed: false,
+        };
+      }
       if (isTimer) {
         const cfgSetSec = hasConfiguredSecs && cfg.setSecs[i] != null ? Number(cfg.setSecs[i]) : null;
         const startSec =
@@ -5185,15 +5394,37 @@
     const exCards = wo.entries
       .map((entry, exIdx) => {
         const ex = getExerciseById(entry.exerciseId);
-        const isTimer = entry.countType === "timer";
+        const isRun = isRunningEx(ex);
+        const isTread = isTreadmillEx(ex);
+        const rDef = isRun ? getRunningDefaults(ex) : null;
+        const isTimer = isRun || entry.countType === "timer";
         const ssCol = entry.supersetGroup ? getSupersetColor(entry.supersetGroup) : "";
         const nextEntry = wo.entries[exIdx + 1];
         const sameSupersetNext = entry.supersetGroup && nextEntry && nextEntry.supersetGroup === entry.supersetGroup;
-        const plateHint = formatPlateHint(ex, entry, unit);
+        const plateHint = isRun ? "" : formatPlateHint(ex, entry, unit);
+        const paceHint = isRun && entry.sets[0] ? formatPaceFromKph(entry.sets[0].speedKph ?? rDef.speedKph) : "";
 
         const rows = entry.sets
           .map((st, sIdx) => {
             const running = ui.setTimer && ui.setTimer.exIdx === exIdx && ui.setTimer.setIdx === sIdx;
+            if (isRun) {
+              const spd = st.speedKph ?? rDef.speedKph;
+              const inc = st.inclinePct ?? rDef.inclinePct;
+              return `
+                <div class="wo-set-row ${st.completed ? "done" : ""}">
+                  <span class="wo-set-num">${sIdx + 1}</span>
+                  ${
+                    isTread
+                      ? `<input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${spd}" data-wo-spd="${exIdx}:${sIdx}" aria-label="Speed kph"/>
+                         <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${inc}" data-wo-inc="${exIdx}:${sIdx}" aria-label="Incline percent"/>`
+                      : `<span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, unit)}</span>
+                         <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${spd}" data-wo-spd="${exIdx}:${sIdx}" aria-label="Speed kph"/>`
+                  }
+                  <button class="timer-set-btn ${running ? "running" : ""}" data-st-btn="${exIdx}:${sIdx}">${running ? `⏸ ${Storage.formatSecs(ui.setTimer.remaining)}` : `▶ ${Storage.formatSecs(st.durationSec)}`}</button>
+                  <button class="check-btn ${st.completed ? "done" : ""}" data-wo-check="${exIdx}:${sIdx}" aria-label="Complete set">✓</button>
+                </div>
+              `;
+            }
             return `
               <div class="wo-set-row ${st.completed ? "done" : ""}">
                 <span class="wo-set-num">${sIdx + 1}</span>
@@ -5240,7 +5471,7 @@
                       : ""
                   }
                 </div>
-                <div class="small muted">${ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
+                <div class="small muted">${isRun ? `Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> • ` : ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
               </div>
               <div class="wo-ex-actions">
                 <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise">⇄ Replace</button>
@@ -5253,9 +5484,13 @@
             }
             <div class="wo-set-header">
               <span>Set</span>
-              <span style="text-align:center">Prev</span>
-              <span style="text-align:center">${unit.toUpperCase()}</span>
-              <span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>
+              ${
+                isRun
+                  ? isTread
+                    ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
+                    : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
+                  : `<span style="text-align:center">Prev</span><span style="text-align:center">${unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
+              }
               <span style="text-align:center">Done</span>
             </div>
             ${rows}
@@ -5672,6 +5907,48 @@
       };
     });
     ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = () => openReplaceExerciseModal(Number(b.dataset.woReplace))));
+    ov.querySelectorAll("[data-wo-spd]").forEach((inp) => {
+      inp.onclick = () => {
+        const [eI, sI] = inp.dataset.woSpd.split(":").map(Number);
+        const ex = getExerciseById(wo.entries[eI].exerciseId);
+        openNumpad({
+          label: `${ex ? ex.name : ""} • Speed (kph)`,
+          value: inp.value,
+          unitSuffix: "kph",
+          allowDecimal: true,
+          step: 0.5,
+          inputEl: inp,
+          onDone: (num) => {
+            const v = Math.max(0.5, Math.min(40, Number(num) || 0));
+            wo.entries[eI].sets[sI].speedKph = v;
+            inp.value = String(v);
+            const paceEl = ov.querySelector(`[data-wo-pace="${eI}"]`);
+            if (paceEl) paceEl.textContent = formatPaceFromKph(v);
+            persistActiveWorkout();
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-inc]").forEach((inp) => {
+      inp.onclick = () => {
+        const [eI, sI] = inp.dataset.woInc.split(":").map(Number);
+        const ex = getExerciseById(wo.entries[eI].exerciseId);
+        openNumpad({
+          label: `${ex ? ex.name : ""} • Incline (%)`,
+          value: inp.value,
+          unitSuffix: "%",
+          allowDecimal: true,
+          step: 0.5,
+          inputEl: inp,
+          onDone: (num) => {
+            const v = Math.max(0, Math.min(30, Number(num) || 0));
+            wo.entries[eI].sets[sI].inclinePct = v;
+            inp.value = String(v);
+            persistActiveWorkout();
+          },
+        });
+      };
+    });
     ov.querySelectorAll("[data-wo-wt]").forEach((inp) => {
       inp.onclick = () => {
         const [eI, sI] = inp.dataset.woWt.split(":").map(Number);

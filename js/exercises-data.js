@@ -7127,7 +7127,7 @@ window.EXERCISES_DATA = [
       "Quads"
     ],
     "equipment": "Bodyweight",
-    "countType": "reps",
+    "countType": "timer",
     "difficulty": "Beginner",
     "pattern": "running_stride",
     "preparation": "Find a flat 60–100m stretch of track, grass, or smooth pavement. Start from a relaxed jog.",
@@ -7153,7 +7153,7 @@ window.EXERCISES_DATA = [
       "Calves"
     ],
     "equipment": "Bodyweight",
-    "countType": "reps",
+    "countType": "timer",
     "difficulty": "Advanced",
     "pattern": "running_stride",
     "preparation": "Choose a safe, moderate-to-steep hill (6–10% grade) with smooth footing and walk back down for recovery.",
