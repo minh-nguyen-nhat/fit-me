@@ -62,6 +62,9 @@
     selectedMuscle: null,
     activeWorkout: null, // { sessionId, sessionName, startTime, restBetweenExSec, entries: [...] }
     workoutMinimized: false,
+    woExpandedEx: {},
+    woExpandedPhase: {},
+    woCompactReorder: false,
     guided: null,
     workoutTickHandle: null,
     restTimer: null, // { remaining, total, handle, upNext, isBetweenEx }
@@ -523,6 +526,386 @@
   function formatKm(km) {
     const v = Number(km) || 0;
     return `${v < 10 ? v.toFixed(2) : v.toFixed(1)} km`;
+  }
+  function estimate1RM(weightKg, reps) {
+    const w = Number(weightKg) || 0;
+    const r = Number(reps) || 0;
+    if (w <= 0 || r <= 0) return 0;
+    return r === 1 ? w : w * (1 + r / 30);
+  }
+  function getExerciseRecords(exerciseId) {
+    let bestWeightKg = 0;
+    let best1RM = 0;
+    let bestReps = 0;
+    let bestSpeedKph = 0;
+    let bestSec = 0;
+    const points = [];
+    const sorted = state.workoutHistory
+      .slice()
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+    for (const wo of sorted) {
+      for (const en of wo.entries || []) {
+        if (en.exerciseId !== exerciseId) continue;
+        let maxW = 0, maxR = 0, maxSpd = 0, maxSec = 0, max1rm = 0;
+        for (const st of en.sets || []) {
+          if (st.completed === false || st.tag === "W") continue;
+          const w = Number(st.weight) || 0;
+          const r = Number(st.reps) || 0;
+          const spd = Number(st.speedKph) || 0;
+          const sec = Number(st.durationSec) || 0;
+          if (w > maxW) maxW = w;
+          if (r > maxR) maxR = r;
+          if (spd > maxSpd) maxSpd = spd;
+          if (sec > maxSec) maxSec = sec;
+          const rm = estimate1RM(w, r);
+          if (rm > max1rm) max1rm = rm;
+        }
+        if (maxW > bestWeightKg) bestWeightKg = maxW;
+        if (max1rm > best1RM) best1RM = max1rm;
+        if (maxR > bestReps) bestReps = maxR;
+        if (maxSpd > bestSpeedKph) bestSpeedKph = maxSpd;
+        if (maxSec > bestSec) bestSec = maxSec;
+        if (maxW > 0 || maxR > 0 || maxSpd > 0 || maxSec > 0) {
+          points.push({ date: wo.date, weight: maxW, reps: maxR, oneRM: max1rm, speedKph: maxSpd, sec: maxSec });
+        }
+      }
+    }
+    return { bestWeightKg, best1RM, bestReps, bestSpeedKph, bestSec, points };
+  }
+  function getExerciseLastNote(exerciseId) {
+    const sorted = state.workoutHistory
+      .slice()
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    for (const wo of sorted) {
+      for (const en of wo.entries || []) {
+        if (en.exerciseId === exerciseId && en.note && String(en.note).trim()) {
+          return String(en.note).trim();
+        }
+      }
+    }
+    return "";
+  }
+  function getProgressionHint(ex, entry, unit) {
+    if (!ex || !entry || !Array.isArray(entry.sets)) return "";
+    const isRun = isRunningEx(ex);
+    const prevSets = entry.sets.map((s) => s.prev).filter(Boolean);
+    if (!prevSets.length) return "";
+    if (isRun) {
+      const topSpd = Math.max(...prevSets.map((p) => Number(p.speedKph) || 0));
+      if (topSpd > 0) return `Next: try ${(topSpd + 0.5).toFixed(1)} kph (+0.5)`;
+      return "";
+    }
+    if (ex.countType === "timer") {
+      const topSec = Math.max(...prevSets.map((p) => Number(p.durationSec) || 0));
+      if (topSec > 0) return `Next: try ${Storage.formatSecs(topSec + 5)} (+5s)`;
+      return "";
+    }
+    const topWt = Math.max(...prevSets.map((p) => Number(p.weight) || 0));
+    const topRep = Math.max(...prevSets.map((p) => Number(p.reps) || 0));
+    if (topWt > 0) {
+      const stepKg = unit === "lb" ? Storage.toKg(5, "lb") : 2.5;
+      return `Next: try ${Storage.formatWeight(topWt + stepKg, unit)} or ${topRep + 1} reps`;
+    }
+    if (topRep > 0) return `Next: try ${topRep + 1} reps (+1)`;
+    return "";
+  }
+  function computeWeeklyStreak(workouts) {
+    if (!workouts || !workouts.length) return 0;
+    const weekKeys = new Set(
+      workouts.map((w) => {
+        const ws = startOfWeekSun(new Date(w.date));
+        return `${ws.getFullYear()}-${ws.getMonth()}-${ws.getDate()}`;
+      })
+    );
+    let streak = 0;
+    const cursor = startOfWeekSun(new Date());
+    const curKey = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`;
+    if (!weekKeys.has(curKey)) {
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    while (true) {
+      const k = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`;
+      if (!weekKeys.has(k)) break;
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    return streak;
+  }
+  function renderExerciseProgressSvg(points, unit, mode) {
+    if (!points || points.length < 2) return "";
+    const vals = points.map((p) =>
+      mode === "speed" ? p.speedKph : mode === "timer" ? p.sec : mode === "weight" ? Storage.fromKg(p.weight, unit) : p.reps
+    );
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = Math.max(1, maxV - minV);
+    const W = 320;
+    const H = 110;
+    const padX = 14;
+    const padY = 14;
+    const xStep = (W - padX * 2) / Math.max(1, vals.length - 1);
+    const pts = vals.map((v, i) => {
+      const x = padX + i * xStep;
+      const y = H - padY - ((v - minV) / span) * (H - padY * 2);
+      return [x, y];
+    });
+    const dLine = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    const dArea = `${dLine} L${pts[pts.length - 1][0].toFixed(1)},${(H - padY).toFixed(1)} L${pts[0][0].toFixed(1)},${(H - padY).toFixed(1)} Z`;
+    const lblUnit = mode === "speed" ? "kph" : mode === "timer" ? "s" : mode === "weight" ? unit : "reps";
+    return `
+      <div class="progress-chart-box">
+        <div class="flex-between small muted" style="margin-bottom:4px">
+          <span>Progress (${vals.length} sessions)</span>
+          <strong style="color:var(--accent)">Peak: ${maxV} ${lblUnit}</strong>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" class="progress-chart-svg" preserveAspectRatio="none">
+          <path d="${dArea}" fill="rgba(163, 230, 53, 0.14)"/>
+          <path d="${dLine}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          ${pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent)"/>`).join("")}
+        </svg>
+        <div class="flex-between small dim" style="font-size:10px">
+          <span>${new Date(points[0].date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+          <span>${new Date(points[points.length - 1].date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+        </div>
+      </div>
+    `;
+  }
+  function openPaceCalculatorModal(currentKph, onApply) {
+    let kph = Math.max(0.5, Math.min(40, Number(currentKph) || 8));
+    const draw = () => {
+      const totalSec = Math.round(3600 / kph);
+      const pm = Math.floor(totalSec / 60);
+      const ps = totalSec % 60;
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">Speed ⇄ Pace</h3>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label">Speed (kph)</label>
+              <input type="text" inputmode="none" readonly class="text-input numpad-field" id="pc-kph" value="${kph}" style="text-align:center;font-weight:800"/>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Pace (min/km)</label>
+              <div class="flex-row" style="gap:4px;align-items:center">
+                <input type="text" inputmode="none" readonly class="text-input numpad-field" id="pc-pm" value="${pm}" style="text-align:center;font-weight:800"/>
+                <span class="bold">:</span>
+                <input type="text" inputmode="none" readonly class="text-input numpad-field" id="pc-ps" value="${String(ps).padStart(2, "0")}" style="text-align:center;font-weight:800"/>
+              </div>
+            </div>
+          </div>
+          <div class="flex-row flex-wrap" style="gap:6px">
+            <span class="small muted">Presets:</span>
+            ${[[5, "Walk 5 kph"], [8.5, "Easy 7:03"], [10, "6:00/km"], [12, "5:00/km"], [15, "4:00/km"]]
+              .map(([v, lbl]) => `<button type="button" class="focus-select-chip ${Math.abs(kph - v) < 0.1 ? "active" : ""}" data-pc-pre="${v}">${lbl}</button>`)
+              .join("")}
+          </div>
+          <button type="button" class="btn btn-primary btn-block" id="pc-apply">Apply ${kph} kph (${formatPaceFromKph(kph)})</button>
+        </div>
+        `,
+        (root) => {
+          const kIn = root.querySelector("#pc-kph");
+          const mIn = root.querySelector("#pc-pm");
+          const sIn = root.querySelector("#pc-ps");
+          if (kIn) kIn.onclick = () => openNumpad({ label: "Speed (kph)", value: String(kph), unitSuffix: "kph", allowDecimal: true, step: 0.5, inputEl: kIn, onDone: (n) => { kph = Math.max(0.5, Math.min(40, Number(n) || kph)); draw(); } });
+          if (mIn) mIn.onclick = () => openNumpad({ label: "Pace Minutes", value: String(pm), unitSuffix: "min", allowDecimal: false, step: 1, inputEl: mIn, onDone: (n) => { const sec = Math.max(1, Math.round(Number(n) || 0)) * 60 + ps; kph = Math.max(0.5, Math.min(40, Math.round((3600 / sec) * 10) / 10)); draw(); } });
+          if (sIn) sIn.onclick = () => openNumpad({ label: "Pace Seconds", value: String(ps), unitSuffix: "sec", allowDecimal: false, step: 5, inputEl: sIn, onDone: (n) => { const sec = Math.max(1, pm * 60 + Math.min(59, Math.max(0, Math.round(Number(n) || 0)))); kph = Math.max(0.5, Math.min(40, Math.round((3600 / sec) * 10) / 10)); draw(); } });
+          root.querySelectorAll("[data-pc-pre]").forEach((b) => {
+            b.onclick = () => { kph = Number(b.dataset.pcPre); draw(); };
+          });
+          const ap = root.querySelector("#pc-apply");
+          if (ap) ap.onclick = () => { closeModal(); if (onApply) onApply(kph); };
+        }
+      );
+    };
+    draw();
+  }
+  function openIntervalTimerModal(workSec = 30, restSec = 60, rounds = 6, onApplyTotal, meta = {}) {
+    let wS = workSec;
+    let rS = restSec;
+    let rN = rounds;
+    const drawSetup = () => {
+      const totalPlanned = (wS + rS) * rN;
+      openModal(
+        `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">Hands-Free Interval</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(meta.title || "Running Interval")}${meta.sub ? ` • ${esc(meta.sub)}` : ""}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:12px">
+          <div class="flex-row flex-wrap" style="gap:6px">
+            <span class="small muted">Presets:</span>
+            ${[[20, 10, 8, "Tabata 20/10"], [30, 60, 6, "30/60 × 6"], [60, 60, 5, "1m/1m × 5"], [120, 60, 4, "2m/1m × 4"]]
+              .map(([w, r, n, lbl]) => `<button type="button" class="focus-select-chip ${wS === w && rS === r && rN === n ? "active" : ""}" data-iv-pre="${w}:${r}:${n}">${lbl}</button>`)
+              .join("")}
+          </div>
+          <div class="form-row-2" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+            <div class="form-group" style="margin:0"><label class="form-label">Work (s)</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-w" value="${wS}" style="text-align:center"/></div>
+            <div class="form-group" style="margin:0"><label class="form-label">Rest (s)</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-r" value="${rS}" style="text-align:center"/></div>
+            <div class="form-group" style="margin:0"><label class="form-label">Rounds</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-n" value="${rN}" style="text-align:center"/></div>
+          </div>
+          <div class="small muted" style="text-align:center">Total planned: <strong style="color:var(--accent)">${Storage.formatSecs(totalPlanned)}</strong></div>
+          <button type="button" class="btn btn-primary btn-block" id="iv-start-guided">▶ Start Hands-Free</button>
+          <button type="button" class="btn btn-secondary btn-block" id="iv-log">Log Total (${Storage.formatSecs(totalPlanned)}) Without Timer</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelectorAll("[data-iv-pre]").forEach((b) => {
+            b.onclick = () => {
+              const [w, r, n] = b.dataset.ivPre.split(":").map(Number);
+              wS = w; rS = r; rN = n;
+              drawSetup();
+            };
+          });
+          const wIn = root.querySelector("#iv-w");
+          if (wIn) wIn.onclick = () => openNumpad({ label: "Work Seconds", value: String(wS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: wIn, onDone: (n) => { wS = Math.max(5, Math.round(Number(n) || 30)); drawSetup(); } });
+          const rIn = root.querySelector("#iv-r");
+          if (rIn) rIn.onclick = () => openNumpad({ label: "Rest Seconds", value: String(rS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: rIn, onDone: (n) => { rS = Math.max(0, Math.round(Number(n) || 0)); drawSetup(); } });
+          const nIn = root.querySelector("#iv-n");
+          if (nIn) nIn.onclick = () => openNumpad({ label: "Rounds", value: String(rN), unitSuffix: "rds", allowDecimal: false, step: 1, inputEl: nIn, onDone: (n) => { rN = Math.max(1, Math.min(30, Math.round(Number(n) || 6))); drawSetup(); } });
+          const lg = root.querySelector("#iv-log");
+          if (lg) lg.onclick = () => { closeModal(); if (onApplyTotal) onApplyTotal(totalPlanned); };
+          const st = root.querySelector("#iv-start-guided");
+          if (st) st.onclick = () => {
+            closeModal();
+            launchGuidedInterval(wS, rS, rN, onApplyTotal, meta);
+          };
+        }
+      );
+    };
+    drawSetup();
+  }
+
+  function launchGuidedInterval(wS, rS, rN, onApplyTotal, meta = {}) {
+    const steps = [{ kind: "prep", secs: 5, round: 1, label: "GET READY" }];
+    for (let r = 1; r <= rN; r++) {
+      steps.push({ kind: "work", secs: wS, round: r, label: "WORK" });
+      if (rS > 0 && r < rN) {
+        steps.push({ kind: "rest", secs: rS, round: r, label: "REST" });
+      }
+    }
+    const allSecs = steps.reduce((a, x) => a + x.secs, 0);
+    const totalWorkRest = (wS + rS) * rN - rS;
+    let idx = 0;
+    let remaining = steps[0].secs;
+    let paused = false;
+    let handle = null;
+    let wake = null;
+    try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((wl) => (wake = wl)).catch(() => {}); } catch {}
+
+    const cleanup = () => {
+      if (handle) { clearInterval(handle); handle = null; }
+      try { if (wake) wake.release(); } catch {}
+      const old = document.getElementById("guided-interval-root");
+      if (old) old.remove();
+      syncBodyScrollLock();
+    };
+
+    const draw = () => {
+      let root = document.getElementById("guided-interval-root");
+      if (!root) {
+        root = document.createElement("div");
+        root.id = "guided-interval-root";
+        root.className = "guided-root";
+        document.body.appendChild(root);
+      }
+      const step = steps[idx];
+      const circ = 2 * Math.PI * 98;
+      const frac = Math.max(0, Math.min(1, remaining / Math.max(1, step.secs)));
+      const doneSecs = steps.slice(0, idx).reduce((a, x) => a + x.secs, 0) + (step.secs - remaining);
+      const nextStep = steps[idx + 1];
+      root.innerHTML = `
+        <div class="guided-sheet mode-${step.kind}">
+          <div class="guided-top">
+            <button type="button" class="btn btn-ghost btn-sm" id="giv-exit">✕ Exit</button>
+            <div class="guided-progress-label">Round ${step.round}/${rN}</div>
+            <div class="guided-total">${esc(Storage.formatSecs(Math.max(0, allSecs - doneSecs)))} left</div>
+          </div>
+          <div class="guided-bar"><span style="width:${Math.min(100, (doneSecs / Math.max(1, allSecs)) * 100).toFixed(1)}%"></span></div>
+          <div class="guided-center">
+            <div class="guided-kicker">${esc(step.label)}</div>
+            <div class="rest-ring-wrap">
+              <svg viewBox="0 0 224 224" class="rest-ring-svg">
+                <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+                <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="giv-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
+              </svg>
+              <div class="rest-ring-center">
+                <div class="rest-time-big" id="giv-time">${Storage.formatClock(remaining)}</div>
+                <div class="rest-time-sub">${step.kind === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (step.kind === "prep" ? " start" : " recovery")}</div>
+              </div>
+            </div>
+            <div class="guided-drill">
+              <div class="guided-drill-info" style="text-align:center;width:100%">
+                <strong>${esc(meta.title || "Running Interval")}</strong>
+                <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
+              </div>
+            </div>
+            ${nextStep ? `<div class="guided-next small muted">Next: <strong>${esc(nextStep.label)} (${Storage.formatSecs(nextStep.secs)})</strong></div>` : `<div class="guided-next small muted">Final interval — finish strong!</div>`}
+          </div>
+          <div class="guided-controls">
+            <button type="button" class="btn btn-secondary guided-ctl" id="giv-prev" ${idx === 0 ? "disabled" : ""}>← Prev</button>
+            <button type="button" class="btn btn-primary guided-ctl guided-main" id="giv-pause">${paused ? "▶ Resume" : "⏸ Pause"}</button>
+            <button type="button" class="btn btn-secondary guided-ctl" id="giv-next">${idx >= steps.length - 1 ? "Done ✓" : "Skip →"}</button>
+          </div>
+        </div>
+      `;
+      root.querySelector("#giv-exit").onclick = cleanup;
+      root.querySelector("#giv-pause").onclick = () => { paused = !paused; draw(); };
+      root.querySelector("#giv-prev").onclick = () => advance(-1);
+      root.querySelector("#giv-next").onclick = () => advance(1);
+    };
+
+    const advance = (dir) => {
+      const curStep = steps[idx];
+      if (dir > 0 && curStep && curStep.kind === "work" && typeof meta.onRoundDone === "function") {
+        meta.onRoundDone(curStep.round - 1);
+      }
+      const next = idx + dir;
+      if (next >= steps.length) {
+        cleanup();
+        if (state.settings.soundEnabled) Audio.playTimerDone();
+        toast("Interval complete!");
+        if (onApplyTotal) onApplyTotal(totalWorkRest);
+        else renderWorkoutOverlay();
+        return;
+      }
+      idx = Math.max(0, next);
+      remaining = steps[idx].secs;
+      if (state.settings.soundEnabled) {
+        if (steps[idx].kind === "work") Audio.playGo();
+        else Audio.playBeep();
+      }
+      draw();
+    };
+
+    if (state.settings.soundEnabled) Audio.playBeep();
+    draw();
+    handle = setInterval(() => {
+      if (paused) return;
+      remaining -= 1;
+      const step = steps[idx];
+      if (remaining > 0 && remaining <= 3 && state.settings.soundEnabled) {
+        Audio.playCountdownTick(remaining === 1);
+      }
+      if (remaining <= 0) {
+        advance(1);
+        return;
+      }
+      const t = document.getElementById("giv-time");
+      if (t) t.textContent = Storage.formatClock(remaining);
+      const ring = document.getElementById("giv-ring-fg");
+      if (ring) {
+        const circ = 2 * Math.PI * 98;
+        const frac = Math.max(0, Math.min(1, remaining / Math.max(1, step.secs)));
+        ring.style.strokeDashoffset = String(circ * (1 - frac));
+      }
+    }, 1000);
   }
 
   function formatPrevSet(prev, unit) {
@@ -1310,8 +1693,7 @@
           closeModal();
           if (onApplyLevel) onApplyLevel(level);
         };
-      },
-      { isDialog: true }
+      }
     );
   }
 
@@ -1560,6 +1942,7 @@
       thisWeekWorkouts.some((w) => w.sessionId === sid && new Date(w.date).getDay() === dayIdx);
     const heroSess = todaySessions.find((x) => !isFinishedOn(x.id, todayIdx)) || todaySessions[0];
     const heroDone = todaySessions.length > 0 && todaySessions.every((x) => isFinishedOn(x.id, todayIdx));
+    const weekStreak = computeWeeklyStreak(state.workoutHistory);
 
     const scheduleRows = DAYS_SHORT.map((label, dayIdx) => {
       const ids = (plan.schedule && plan.schedule[dayIdx]) || [];
@@ -1608,6 +1991,7 @@
           <div class="hero-top">
             <div class="hero-kicker">
               <span>${DAYS_FULL[todayIdx]} • Active Plan</span>
+              ${weekStreak > 0 ? `<span class="streak-badge">🔥 ${weekStreak}w streak</span>` : ""}
               ${heroDone ? '<span class="finished-badge">✓ Finished</span>' : ""}
             </div>
             ${
@@ -3620,6 +4004,11 @@
             ? `<div class="small muted">Best session volume: <strong style="color:var(--accent)">${Storage.formatWeight(bestVol, unit, 0)}</strong></div>`
             : ""
         }
+        ${(() => {
+          const rec = getExerciseRecords(ex.id);
+          const mode = isRunningEx(ex) ? "speed" : ex.countType === "timer" ? "timer" : rec.bestWeightKg > 0 ? "weight" : "reps";
+          return renderExerciseProgressSvg(rec.points, unit, mode);
+        })()}
         <div class="card-flat">
           <div class="form-label" style="margin-bottom:8px">Quick-Log a Set</div>
           <div class="flex-row flex-wrap">
@@ -3911,7 +4300,7 @@
     for (const wo of workouts) {
       const seenInWo = new Set();
       for (const en of wo.entries || []) {
-        const doneSets = (en.sets || []).filter((s) => s.completed).length;
+        const doneSets = (en.sets || []).filter((s) => s.completed && s.tag !== "W").length;
         if (!doneSets) continue;
         const ex = getExerciseById(en.exerciseId);
         if (!ex) continue;
@@ -4050,6 +4439,16 @@
     // Training Frequency Body Map
     const freqWo = getHistoryForPeriod(ui.reportPeriod);
     const { counts, lastTrained, sessionsByMuscle } = computeMuscleFrequency(freqWo);
+    const allTimeFreq = computeMuscleFrequency(allWo);
+    const recoveredMuscles = FOCUS_AREAS.filter((m) => m !== "Full Body")
+      .map((m) => {
+        const dt = allTimeFreq.lastTrained[m];
+        const days = dt ? Math.floor((Date.now() - new Date(dt).getTime()) / 86400000) : null;
+        return { name: m, days };
+      })
+      .filter((x) => x.days === null || x.days >= 5)
+      .sort((a, b) => (b.days ?? 999) - (a.days ?? 999))
+      .slice(0, 3);
     const hasHistory = Object.values(counts).some((v) => v > 0);
     const sortedMuscles = Object.entries(counts).sort((a, b) => b[1] - a[1]);
     const topSets = sortedMuscles.length ? sortedMuscles[0][1] : 1;
@@ -4065,6 +4464,13 @@
            </div>`
         : hasHistory
         ? `<div class="small dim" style="text-align:center">Tap any muscle region on the map to inspect details</div>`
+        : "";
+    const recoveryHintHtml =
+      allWo.length && recoveredMuscles.length
+        ? `<div class="recovery-hint-box">
+             <span class="small bold" style="color:var(--accent)">Ready to Train:</span>
+             <span class="small muted">${recoveredMuscles.map((m) => `${esc(m.name)} (${m.days == null ? "not yet" : `${m.days}d rest`})`).join(" • ")}</span>
+           </div>`
         : "";
 
     // Weight Log
@@ -4401,6 +4807,7 @@
 
           ${BodyMap.renderBodyMap(counts, { selectedMuscle: ui.selectedMuscle, hasHistory })}
           <div class="mt-8">${selInfo}</div>
+          ${recoveryHintHtml}
 
           ${
             sortedMuscles.length
@@ -5651,21 +6058,21 @@
     const totalSec = () => buildGuidedSteps(phaseKey, pending, rest).reduce((a, x) => a + x.secs, 0);
     openModal(
       `
-      <div class="modal-body" style="text-align:center;padding:22px 18px 10px;gap:10px">
-        <div class="dialog-icon accent">▶</div>
-        <h3 class="modal-title" style="font-size:18px">Hands-free ${isWarm ? "Warm-Up" : "Stretching"}</h3>
-        <p class="small muted" style="margin:0;line-height:1.45">
-          ${pending.length} drill${pending.length > 1 ? "s" : ""} run automatically — timer, side switching and rest in between.
-          Total ≈ <strong id="gd-total">${esc(Storage.formatSecs(totalSec()))}</strong>.
-        </p>
-        <div class="form-group" style="margin-top:6px">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Hands-Free ${isWarm ? "Warm-Up" : "Stretching"}</h3>
+          <p class="small muted" style="margin:2px 0 0">${pending.length} drill${pending.length > 1 ? "s" : ""} • timer, side switch &amp; rest</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="gap:12px">
+        <div class="form-group" style="margin:0">
           <label class="form-label">Rest between drills</label>
           <input type="number" data-dur min="0" max="120" step="5" id="gd-rest" value="${rest}" class="text-input"/>
         </div>
-      </div>
-      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid var(--border)">
-        <button class="btn btn-secondary" data-close-modal>Cancel</button>
-        <button class="btn btn-primary" id="gd-start">▶ Start</button>
+        <div class="small muted" style="text-align:center">Total planned: <strong style="color:var(--accent)" id="gd-total">${esc(Storage.formatSecs(totalSec()))}</strong></div>
+        <button type="button" class="btn btn-primary btn-block" id="gd-start">▶ Start Hands-Free</button>
+        <button type="button" class="btn btn-secondary btn-block" data-close-modal>Cancel</button>
       </div>`,
       (root) => {
         const restIn = root.querySelector("#gd-rest");
@@ -5679,8 +6086,7 @@
           closeModal();
           startGuided(phaseKey, rest);
         };
-      },
-      { isDialog: true }
+      }
     );
     void probeSteps;
   }
@@ -5827,38 +6233,40 @@
           <div class="guided-total">${esc(Storage.formatSecs(Math.max(0, allSecs - doneSecs)))} left</div>
         </div>
         <div class="guided-bar"><span style="width:${Math.min(100, (doneSecs / Math.max(1, allSecs)) * 100).toFixed(1)}%"></span></div>
-        <div class="guided-kicker">${esc(kicker)}</div>
-        <div class="rest-ring-wrap">
-          <svg viewBox="0 0 224 224" class="rest-ring-svg">
-            <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
-            <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="gd-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
-          </svg>
-          <div class="rest-ring-center">
-            <div class="rest-time-big" id="gd-time">${Storage.formatClock(g.remaining)}</div>
-            <div class="rest-time-sub">${mode === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + " break"}</div>
+        <div class="guided-center">
+          <div class="guided-kicker">${esc(kicker)}</div>
+          <div class="rest-ring-wrap">
+            <svg viewBox="0 0 224 224" class="rest-ring-svg">
+              <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+              <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="gd-ring-fg" style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${(circ * (1 - frac)).toFixed(1)}"/>
+            </svg>
+            <div class="rest-ring-center">
+              <div class="rest-time-big" id="gd-time">${Storage.formatClock(g.remaining)}</div>
+              <div class="rest-time-sub">${mode === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (mode === "prep" ? " start" : " break")}</div>
+            </div>
           </div>
-        </div>
-        <div class="guided-drill">
-          <div class="guided-thumb">${Illu.renderThumb(fake)}</div>
-          <div class="guided-drill-info">
-            <strong>${esc(nameShown)}</strong>
-            <div class="small muted">${esc(d.tip || "")}</div>
+          <div class="guided-drill">
+            <div class="guided-thumb">${Illu.renderThumb(fake)}</div>
+            <div class="guided-drill-info">
+              <strong>${esc(nameShown)}</strong>
+              <div class="small muted">${esc(d.tip || "")}</div>
+            </div>
           </div>
+          ${
+            mode === "work" || mode === "switch"
+              ? ""
+              : `<div class="guided-next small muted">${mode === "rest" ? "Up next" : "First drill"}: <strong>${esc(d.name)}</strong></div>`
+          }
+          ${
+            mode === "work" && nextDrill
+              ? `<div class="guided-next small muted">Next: <strong>${esc(nextDrill.name)}</strong></div>`
+              : ""
+          }
         </div>
-        ${
-          mode === "work" || mode === "switch"
-            ? ""
-            : `<div class="guided-next small muted">${mode === "rest" ? "Up next" : "First drill"}: <strong>${esc(d.name)}</strong>${step.side ? "" : ""}</div>`
-        }
-        ${
-          mode === "work" && nextDrill
-            ? `<div class="guided-next small muted">Next: <strong>${esc(nextDrill.name)}</strong></div>`
-            : ""
-        }
         <div class="guided-controls">
-          <button type="button" class="btn btn-secondary guided-ctl" id="gd-prev" ${g.i === 0 ? "disabled" : ""} aria-label="Previous">⏮</button>
+          <button type="button" class="btn btn-secondary guided-ctl" id="gd-prev" ${g.i === 0 ? "disabled" : ""} aria-label="Previous">← Prev</button>
           <button type="button" class="btn btn-primary guided-ctl guided-main" id="gd-pause">${g.paused ? "▶ Resume" : "⏸ Pause"}</button>
-          <button type="button" class="btn btn-secondary guided-ctl" id="gd-skip" aria-label="Skip">⏭</button>
+          <button type="button" class="btn btn-secondary guided-ctl" id="gd-skip" aria-label="Skip">${g.i >= g.steps.length - 1 ? "Done ✓" : "Skip →"}</button>
         </div>
       </div>`;
     root.querySelector("#gd-exit").onclick = () => closeGuided(true);
@@ -5946,6 +6354,9 @@
     syncBodyScrollLock();
     const wo = ui.activeWorkout;
     const unit = state.settings.unit;
+    if (opts.focusExIdx != null && ui.woExpandedEx) {
+      ui.woExpandedEx[opts.focusExIdx] = true;
+    }
     const elapsed = Math.floor((Date.now() - wo.startTime) / 1000);
 
     const exCards = wo.entries
@@ -5961,16 +6372,31 @@
         const plateHint = isRun ? "" : formatPlateHint(ex, entry, unit);
         const paceHint = isRun && entry.sets[0] ? formatPaceFromKph(entry.sets[0].speedKph ?? rDef.speedKph) : "";
         const distHint = isRun ? formatKm(calcEntryDistanceKm(entry.sets)) : "";
+        const exRec = getExerciseRecords(entry.exerciseId);
+        const progHint = getProgressionHint(ex, entry, unit);
+        const lastNote = getExerciseLastNote(entry.exerciseId);
 
         const rows = entry.sets
           .map((st, sIdx) => {
             const running = ui.setTimer && ui.setTimer.exIdx === exIdx && ui.setTimer.setIdx === sIdx;
+            const tag = st.tag || "";
+            const tagLbl = tag || String(sIdx + 1);
+            const tagCls = tag === "W" ? "tag-w" : tag === "D" ? "tag-d" : tag === "F" ? "tag-f" : "";
+            const isPR =
+              st.completed &&
+              tag !== "W" &&
+              (isRun
+                ? Number(st.speedKph) > 0 && Number(st.speedKph) > exRec.bestSpeedKph
+                : isTimer
+                  ? Number(st.durationSec) > 0 && Number(st.durationSec) > exRec.bestSec
+                  : Number(st.weight) > 0 && Number(st.weight) > exRec.bestWeightKg);
+            const setNumBtn = `<button type="button" class="wo-set-num ${tagCls}" data-wo-tag="${exIdx}:${sIdx}" title="Tap to cycle: Normal / Warm-up (W) / Drop (D) / Failure (F)">${esc(tagLbl)}${isPR ? `<span class="pr-dot" title="New PR!">🏆</span>` : ""}</button>`;
             if (isRun) {
               const spd = st.speedKph ?? rDef.speedKph;
               const inc = st.inclinePct ?? rDef.inclinePct;
               return `
                 <div class="wo-set-row ${st.completed ? "done" : ""}">
-                  <span class="wo-set-num">${sIdx + 1}</span>
+                  ${setNumBtn}
                   ${
                     isTread
                       ? `<input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${spd}" data-wo-spd="${exIdx}:${sIdx}" aria-label="Speed kph"/>
@@ -5985,7 +6411,7 @@
             }
             return `
               <div class="wo-set-row ${st.completed ? "done" : ""}">
-                <span class="wo-set-num">${sIdx + 1}</span>
+                ${setNumBtn}
                 <span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, unit)}</span>
                 <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${Storage.fromKg(st.weight || 0, unit)}" data-wo-wt="${exIdx}:${sIdx}" aria-label="Weight"/>
                 ${
@@ -6001,63 +6427,141 @@
 
         const woSsMembers = entry.supersetGroup ? wo.entries.filter((e) => e.supersetGroup === entry.supersetGroup) : [];
         const woSsDiffSets = woSsMembers.length > 1 && new Set(woSsMembers.map((m) => m.sets.length)).size > 1;
-        const connector =
-          exIdx < wo.entries.length - 1
-            ? sameSupersetNext
-              ? `<div class="ss-connector" style="--ss-color:${ssCol}">
-                  <button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}" style="display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Between ${esc(entry.supersetGroup)}: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button>
+        const ssGroupIndices = entry.supersetGroup
+          ? wo.entries.map((e, gi) => (e.supersetGroup === entry.supersetGroup ? gi : -1)).filter((gi) => gi >= 0)
+          : [];
+        const ssPos = ssGroupIndices.indexOf(exIdx);
+        const ssLabel = entry.supersetGroup
+          ? `${esc(entry.supersetGroup)}${ssGroupIndices.length > 1 ? ssPos + 1 : ""}`
+          : "";
+        const prevEntry = wo.entries[exIdx - 1];
+        const sameSsPrev = entry.supersetGroup && prevEntry && prevEntry.supersetGroup === entry.supersetGroup;
+        const isSsStart = Boolean(entry.supersetGroup && !sameSsPrev);
+        const isSsEnd = Boolean(entry.supersetGroup && !sameSupersetNext);
+        const inSsBlock = Boolean(entry.supersetGroup && ssGroupIndices.length > 1);
+        const ssBetweenSec = Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15);
+        const ssRoundRestSec = Math.max(...woSsMembers.map((m) => Number(m.restSec ?? 60)));
+        const doneSetCount = entry.sets.filter((s) => s.completed).length;
+        const allSetsDone = doneSetCount === entry.sets.length && entry.sets.length > 0;
+        const isExpanded = Boolean(ui.woExpandedEx && ui.woExpandedEx[exIdx]);
+
+        // Dedicated flat Reorder mode (same rock-solid UX as Session Builder)
+        if (ui.woCompactReorder) {
+          const cTarget = isRun
+            ? `${entry.sets.length} × ${Storage.formatSecs(entry.sets[0]?.durationSec || rDef.sec)} • ${entry.sets[0]?.speedKph ?? rDef.speedKph} kph`
+            : isTimer
+              ? `${entry.sets.length} × ${Storage.formatSecs(entry.sets[0]?.durationSec || 45)}`
+              : `${entry.sets.length} × ${entry.sets[0]?.reps ?? 10}`;
+          return `
+            <div class="builder-ex-row compact-reorder-row ${entry.supersetGroup ? "is-superset" : ""}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol};border-left:4px solid ${ssCol}` : ""}">
+              <div class="builder-ex-top" style="align-items:center">
+                <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
+                <div class="compact-ex-thumb">${ex ? Illu.renderThumb(ex) : ""}</div>
+                <div class="builder-ex-title-wrap">
+                  <strong class="small">${esc(ex ? ex.name : entry.exerciseId)}</strong>
+                  <div class="small dim">${entry.supersetGroup ? `<span class="badge badge-ss" style="padding:1px 6px;font-size:9.5px;border-color:${ssCol};color:${ssCol}">${ssLabel}</span> ` : ""}${esc(cTarget)}</div>
+                </div>
+                <div class="flex-row" style="gap:3px;flex-shrink:0">
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 7px;min-height:28px" data-wo-move-up="${exIdx}" ${exIdx === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 7px;min-height:28px" data-wo-move-dn="${exIdx}" ${exIdx === wo.entries.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const ssBlockOpen = isSsStart
+          ? `<div class="ss-group-box" style="--ss-color:${ssCol}">
+              <div class="ss-group-head">
+                <span class="ss-group-title" style="display:inline-flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset ${esc(entry.supersetGroup)}</span>
+                <div class="ss-group-actions">
                   ${woSsDiffSets ? `<button type="button" class="ss-action-chip" data-wo-ss-sync="${esc(entry.supersetGroup)}">Sync Sets</button>` : ""}
                   <button type="button" class="ss-action-chip danger" data-wo-ss-ungroup="${esc(entry.supersetGroup)}">Ungroup</button>
-                </div>`
-              : `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
+                </div>
+              </div>`
+          : "";
+        const ssInnerDivider = sameSupersetNext
+          ? `<div class="ss-inner-divider">
+              <button type="button" class="ss-inline-rest" data-wo-ss-rest="${esc(entry.supersetGroup)}">
+                ↓ Transition rest: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
+              </button>
+            </div>`
+          : "";
+        const ssBlockClose = isSsEnd
+          ? `<div class="ss-group-foot">
+              <button type="button" class="ss-round-rest" data-wo-ss-round="${esc(entry.supersetGroup)}">
+                ↻ Rest after round: <strong>${Storage.formatSecs(ssRoundRestSec)}</strong> ✎
+              </button>
+            </div>
+            </div>`
+          : "";
+        const betweenExConnector =
+          !sameSupersetNext && exIdx < wo.entries.length - 1
+            ? `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
             : "";
 
         return `
-          <div class="wo-ex-card ${entry.supersetGroup ? "is-superset" : ""} ${sameSupersetNext ? "ss-join-bottom" : ""} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" data-drag-idx="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
-            <div class="wo-ex-head">
-              <button type="button" class="drag-handle" data-drag-handle="${exIdx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
+          ${ssBlockOpen}
+          <div class="wo-ex-card ${inSsBlock ? "in-ss-group" : entry.supersetGroup ? "is-superset" : ""} ${isExpanded ? "is-expanded" : "is-collapsed"} ${opts.focusExIdx === exIdx ? "just-active" : ""}" data-ex-card="${exIdx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            <div class="wo-ex-head wo-ex-head-toggle" data-wo-toggle="${exIdx}" role="button" tabindex="0" aria-expanded="${isExpanded}">
               <button type="button" class="guide-avatar-btn" data-wo-info="${esc(entry.exerciseId)}" title="Tap for exercise guide">
                 ${ex ? Illu.renderThumb(ex) : ""}
                 <span class="guide-avatar-badge">?</span>
               </button>
               <div style="min-width:0;flex:1">
-                <div class="flex-row flex-wrap" style="gap:5px">
+                <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
                   <strong>${esc(ex ? ex.name : entry.exerciseId)}</strong>
-                  ${
-                    entry.supersetGroup
-                      ? `<span class="badge badge-ss" style="border-color:${ssCol};color:${ssCol}">SS ${esc(entry.supersetGroup)}</span>`
-                      : ""
-                  }
+                  ${entry.supersetGroup ? `<span class="badge badge-ss" style="border-color:${ssCol};color:${ssCol};font-size:10px;padding:1px 6px">${ssLabel}</span>` : ""}
                 </div>
-                <div class="small muted">${isRun ? `Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> • ~<strong data-wo-dist="${exIdx}">${distHint}</strong> • ` : ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
+                <div class="small muted">
+                  ${allSetsDone ? `<span style="color:var(--accent);font-weight:700">✓ ${doneSetCount}/${entry.sets.length} sets</span>` : `${doneSetCount}/${entry.sets.length} sets`}
+                  ${isRun ? ` • ${entry.sets[0]?.speedKph ?? rDef.speedKph} kph${isTread ? ` • ${entry.sets[0]?.inclinePct ?? rDef.inclinePct}%` : ""} • ~${distHint}` : ex ? ` • ${esc(ex.equipment)}` : ""}
+                </div>
               </div>
-              <div class="wo-ex-actions">
-                <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
-              </div>
+              ${
+                isRun && !isExpanded && !allSetsDone
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-wo-quick-run="${exIdx}" title="Expand & start timer immediately" style="flex-shrink:0">▶ Start</button>`
+                  : ""
+              }
+              <span class="wo-chevron" aria-hidden="true">${isExpanded ? "▴" : "▾"}</span>
             </div>
             ${
-              plateHint
-                ? `<div class="plate-hint-row"><button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button></div>`
+              isExpanded
+                ? `<div class="wo-ex-body">
+                    <div class="wo-meta-row">
+                      <div class="wo-meta-chips">
+                        ${plateHint ? `<button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button>` : ""}
+                        ${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button><button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button>` : ""}
+                        ${!inSsBlock ? `<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">Rest: ${Storage.formatSecs(entry.restSec)} ✎</button>` : ""}
+                      </div>
+                      <button class="btn btn-secondary btn-sm wo-replace-pin" data-wo-replace="${exIdx}" title="Replace exercise"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
+                    </div>
+                    ${progHint ? `<div class="prog-hint-pill">↗ ${esc(progHint)}</div>` : ""}
+                    <input type="text" class="wo-ex-note-in" data-wo-note="${exIdx}" value="${esc(entry.note || "")}" placeholder="${lastNote ? `Prev: ${esc(lastNote)}` : "Add note..."}"/>
+                    <div class="set-tag-legend">Tap set #: <span class="tag-pill-w">W Warm-up</span> <span class="tag-pill-d">D Drop</span> <span class="tag-pill-f">F Failure</span></div>
+                    <div class="wo-set-header">
+                      <span>Set</span>
+                      ${
+                        isRun
+                          ? isTread
+                            ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
+                            : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
+                          : `<span style="text-align:center">Prev</span><span style="text-align:center">${unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
+                      }
+                      <span style="text-align:center">Done</span>
+                    </div>
+                    ${rows}
+                    <div class="flex-between">
+                      <button class="btn btn-ghost btn-sm" data-wo-addset="${exIdx}">+ Add Set</button>
+                      ${entry.sets.length > 1 ? `<button class="btn btn-ghost btn-sm dim" data-wo-rmset="${exIdx}">− Remove Set</button>` : ""}
+                    </div>
+                  </div>`
                 : ""
             }
-            <div class="wo-set-header">
-              <span>Set</span>
-              ${
-                isRun
-                  ? isTread
-                    ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
-                    : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
-                  : `<span style="text-align:center">Prev</span><span style="text-align:center">${unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
-              }
-              <span style="text-align:center">Done</span>
-            </div>
-            ${rows}
-            <div class="flex-between">
-              <button class="btn btn-ghost btn-sm" data-wo-addset="${exIdx}">+ Add Set</button>
-              ${entry.sets.length > 1 ? `<button class="btn btn-ghost btn-sm dim" data-wo-rmset="${exIdx}">− Remove Set</button>` : ""}
-            </div>
           </div>
-          ${connector}
+          ${ssInnerDivider}
+          ${ssBlockClose}
+          ${betweenExConnector}
         `;
       })
       .join("");
@@ -6090,28 +6594,36 @@
                 <strong class="small">${esc(d.name)}</strong>
                 <div class="small dim">${esc(d.tip || "")}</div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm phase-drill-swap-btn" data-phase-swap="${phaseKey}:${i}" title="Swap drill">⇄</button>
+              <button type="button" class="btn btn-secondary btn-sm phase-drill-swap-btn" data-phase-swap="${phaseKey}:${i}" title="Replace drill" aria-label="Replace drill"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg></button>
               <button type="button" class="timer-set-btn ${running ? "running" : ""}" style="min-width:58px" data-phase-timer="${phaseKey}:${i}">${running ? `⏸ ${Storage.formatSecs(ui.phaseTimer.remaining)}` : `▶ ${Storage.formatSecs(d.durationSec)}`}</button>
               <button type="button" class="check-btn ${d.completed ? "done" : ""}" data-phase-chk="${phaseKey}:${i}" aria-label="Done">✓</button>
             </div>`;
         })
         .join("");
 
+      const phaseExpanded = Boolean(ui.woExpandedPhase && ui.woExpandedPhase[phaseKey]);
       return `
         <div class="phase-card ${cls}" data-phase-card="${phaseKey}">
-          <div class="flex-between flex-wrap" style="gap:6px">
-            <div>
+          <div class="flex-between flex-wrap wo-ex-head-toggle" data-phase-toggle="${phaseKey}" role="button" tabindex="0" aria-expanded="${phaseExpanded}" style="gap:6px">
+            <div style="min-width:0;flex:1">
               <div class="phase-kicker">${kicker} (${doneCount}/${phase.drills.length})</div>
               <strong style="font-size:15px">${title}</strong>
             </div>
-            <div class="flex-row flex-wrap" style="gap:4px">
+            <div class="flex-row" style="gap:6px;align-items:center;flex-shrink:0">
               <button type="button" class="btn btn-primary btn-sm" data-phase-start="${phaseKey}">▶ Start</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-phase-add="${phaseKey}">+ Add</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-phase-all="${phaseKey}">Done All</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-phase-skip="${phaseKey}">Skip</button>
+              <span class="wo-chevron" aria-hidden="true">${phaseExpanded ? "▴" : "▾"}</span>
             </div>
           </div>
-          ${rows}
+          ${
+            phaseExpanded
+              ? `<div class="flex-row flex-wrap" style="gap:4px;margin-top:4px">
+                  <button type="button" class="btn btn-secondary btn-sm" data-phase-add="${phaseKey}">+ Add</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-phase-all="${phaseKey}">Done All</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-phase-skip="${phaseKey}">Skip</button>
+                </div>
+                ${rows}`
+              : ""
+          }
         </div>`;
     };
 
@@ -6132,8 +6644,9 @@
               <input type="text" inputmode="none" readonly id="wo-between-rest-in" value="${Storage.formatSecs(wo.restBetweenExSec ?? 90)}" aria-label="Rest between exercises"/>
             </label>
           </div>
-          <div class="flex-row" style="gap:6px">
-            ${wo.entries.length >= 2 ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
+          <div class="flex-row flex-wrap" style="gap:6px">
+            ${wo.entries.length >= 2 ? `<button type="button" class="btn ${ui.woCompactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="wo-compact-toggle">${ui.woCompactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
+            ${wo.entries.length >= 2 && !ui.woCompactReorder ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
             <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
           </div>
         </div>
@@ -6428,6 +6941,105 @@
       };
     });
 
+    const woCompactBtn = ov.querySelector("#wo-compact-toggle");
+    if (woCompactBtn) {
+      woCompactBtn.onclick = () => {
+        ui.woCompactReorder = !ui.woCompactReorder;
+        renderWorkoutOverlay();
+      };
+    }
+    ov.querySelectorAll("[data-phase-toggle]").forEach((head) => {
+      head.onclick = (e) => {
+        if (e.target.closest("[data-phase-start]")) return;
+        const pk = head.dataset.phaseToggle;
+        if (!ui.woExpandedPhase) ui.woExpandedPhase = {};
+        ui.woExpandedPhase[pk] = !ui.woExpandedPhase[pk];
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-wo-quick-run]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const eI = Number(btn.dataset.woQuickRun);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const ex = getExerciseById(entry.exerciseId);
+        const pendingIdx = entry.sets
+          .map((s, idx) => (!s.completed ? idx : -1))
+          .filter((idx) => idx >= 0);
+        const targetIdx = pendingIdx.length ? pendingIdx : entry.sets.map((_, idx) => idx);
+        const firstSet = entry.sets[targetIdx[0]] || entry.sets[0] || {};
+        const wS = Math.max(5, Number(firstSet.durationSec) || 45);
+        const rS = Math.max(0, Number(entry.restSec ?? 60));
+        const rN = targetIdx.length;
+        const spd = firstSet.speedKph;
+        const inc = firstSet.inclinePct;
+        const sub = spd ? `${spd} kph${inc != null ? ` • ${inc}%` : ""}` : "";
+        launchGuidedInterval(wS, rS, rN, () => {
+          persistActiveWorkout();
+          renderWorkoutOverlay({ focusExIdx: eI });
+        }, {
+          title: ex ? ex.name : "Running Interval",
+          sub,
+          onRoundDone: (roundPos) => {
+            const sIdx = targetIdx[roundPos];
+            if (entry.sets[sIdx]) {
+              entry.sets[sIdx].completed = true;
+              persistActiveWorkout();
+            }
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-toggle]").forEach((head) => {
+      head.onclick = (e) => {
+        if (e.target.closest("[data-wo-info], [data-wo-quick-run]")) return;
+        const idx = Number(head.dataset.woToggle);
+        if (!ui.woExpandedEx) ui.woExpandedEx = {};
+        ui.woExpandedEx[idx] = !ui.woExpandedEx[idx];
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-wo-ss-round]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsRound;
+        const members = wo.entries.filter((e) => e.supersetGroup === grp);
+        if (!members.length) return;
+        const cur = Math.max(...members.map((m) => Number(m.restSec ?? 60)));
+        openDurationPicker({
+          title: `Rest After Round (${grp})`,
+          hint: "Applies to all exercises in this superset",
+          value: cur,
+          min: 0,
+          max: 600,
+          onApply: (sec) => {
+            members.forEach((m) => (m.restSec = sec));
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-move-up]").forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.woMoveUp);
+        if (i <= 0) return;
+        const [m] = wo.entries.splice(i, 1);
+        wo.entries.splice(i - 1, 0, m);
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      };
+    });
+    ov.querySelectorAll("[data-wo-move-dn]").forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.woMoveDn);
+        if (i >= wo.entries.length - 1) return;
+        const [m] = wo.entries.splice(i, 1);
+        wo.entries.splice(i + 1, 0, m);
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      };
+    });
     const ssBtn = ov.querySelector("#wo-superset-btn");
     if (ssBtn) {
       ssBtn.onclick = () =>
@@ -6448,12 +7060,14 @@
     }
 
     ov.querySelectorAll("[data-wo-info]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.woInfo)));
-    bindDragReorder(ov, ".wo-ex-card", (fromIdx, toIdx) => {
-      const [moved] = wo.entries.splice(fromIdx, 1);
-      wo.entries.splice(toIdx, 0, moved);
-      persistActiveWorkout();
-      renderWorkoutOverlay();
-    });
+    if (ui.woCompactReorder) {
+      bindDragReorder(ov, ".compact-reorder-row", (fromIdx, toIdx) => {
+        const [moved] = wo.entries.splice(fromIdx, 1);
+        wo.entries.splice(toIdx, 0, moved);
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      }, { wholeRow: true });
+    }
     ov.querySelectorAll("[data-open-plates]").forEach((b) => {
       b.onclick = () => {
         const eI = Number(b.dataset.openPlates);
@@ -6465,6 +7079,74 @@
       };
     });
     ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = () => openReplaceExerciseModal(Number(b.dataset.woReplace))));
+    ov.querySelectorAll("[data-wo-tag]").forEach((b) => {
+      b.onclick = () => {
+        const [eI, sI] = b.dataset.woTag.split(":").map(Number);
+        const st = wo.entries[eI] && wo.entries[eI].sets[sI];
+        if (!st) return;
+        const order = ["", "W", "D", "F"];
+        const cur = order.indexOf(st.tag || "");
+        st.tag = order[(cur + 1) % order.length];
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+        const label = st.tag === "W" ? "Warm-up (excluded from volume/PR)" : st.tag === "D" ? "Drop set" : st.tag === "F" ? "Failure set" : "Normal set";
+        toast(`Set ${sI + 1}: ${label}`);
+      };
+    });
+    ov.querySelectorAll("[data-wo-note]").forEach((inp) => {
+      inp.oninput = () => {
+        const eI = Number(inp.dataset.woNote);
+        if (wo.entries[eI]) {
+          wo.entries[eI].note = inp.value;
+          persistActiveWorkout();
+        }
+      };
+    });
+    ov.querySelectorAll("[data-wo-pace-calc]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.woPaceCalc);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const curKph = entry.sets[0] && entry.sets[0].speedKph != null ? entry.sets[0].speedKph : 8;
+        openPaceCalculatorModal(curKph, (newKph) => {
+          entry.sets.forEach((s) => (s.speedKph = newKph));
+          persistActiveWorkout();
+          renderWorkoutOverlay();
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-interval]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.woInterval);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const ex = getExerciseById(entry.exerciseId);
+        const firstSet = entry.sets[0] || {};
+        const spd = firstSet.speedKph;
+        const inc = firstSet.inclinePct;
+        const sub = spd ? `${spd} kph${inc != null ? ` • ${inc}%` : ""}` : "";
+        const defWork = Math.max(5, Number(firstSet.durationSec) || 45);
+        const defRest = Math.max(0, Number(entry.restSec ?? 60));
+        const defRounds = Math.max(1, entry.sets.length || 1);
+        openIntervalTimerModal(defWork, defRest, defRounds, (totalSec) => {
+          if (entry.sets[0]) {
+            entry.sets[0].durationSec = totalSec;
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+            toast(`Set duration updated to ${Storage.formatSecs(totalSec)}`);
+          }
+        }, {
+          title: ex ? ex.name : "Running Interval",
+          sub,
+          onRoundDone: (roundPos) => {
+            if (entry.sets[roundPos]) {
+              entry.sets[roundPos].completed = true;
+              persistActiveWorkout();
+            }
+          },
+        });
+      };
+    });
     ov.querySelectorAll("[data-wo-spd]").forEach((inp) => {
       inp.onclick = () => {
         const [eI, sI] = inp.dataset.woSpd.split(":").map(Number);
@@ -6924,8 +7606,8 @@
       totalPlanned += en.sets.length;
       en.sets.forEach((s) => {
         if (s.completed) {
-          totalSets += 1;
-          if (s.reps) totalVolume += (Number(s.weight) || 0) * s.reps;
+          if (s.tag !== "W") totalSets += 1;
+          if (s.reps && s.tag !== "W") totalVolume += (Number(s.weight) || 0) * s.reps;
         }
       });
     });

@@ -2,6 +2,36 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v84 — 2026-12-25 (`feat/pr-notes-recovery-cardio`)
+### Added
+- **PR Detection, Progressive Overload Hints & Exercise Progress Chart**: highlights new personal records (`🏆`), suggests next target weight/reps/speed, and renders an SVG progress chart inside `Exercise Detail → History`.
+- **Weekly Streak & Per-Exercise Notes**: shows `🔥 Xw streak` on the Plan hero and saves quick notes per exercise (`Add note...` / `Prev: ...`).
+- **Set Type Tags (`W` / `D` / `F`)**: tap any set number to cycle Warm-Up, Drop Set, and Failure; warm-up sets are excluded from volume, muscle heatmaps, and PRs.
+- **Two-Way Speed ⇄ Pace Calculator & Full-Screen Hands-Free Interval Timer**: reuses the shared ring-timer screen with audio cues and automatically syncs running card `Sets × Time / Rest`.
+- **Recovery Hints (`Ready to Train`)** below the Training Frequency body map showing muscle groups rested 5+ days.
+
+### Changed
+- **Unified Live Workout Superset Box**: matches Session Builder with top header, `↓ Transition rest`, and `↻ Rest after round` footer (fixed flex-column collapse bug).
+- **Click-to-Collapse by Default** on Live Workout exercise cards, Warm-Up, and Stretching, with one-tap **`▶ Start`** on running cards and dedicated flat **`⋮⋮ Reorder`** mode.
+- **Consistent Layout, Icons & Modals**: enlarged `Done` buttons with clear vertical spacing, pinned `Replace` right on a unified metadata row, unified inline SVG icons for **Superset** (chain link) and **Replace** (swap arrows), centered hands-free timer screens with uniform `← Prev | Pause | Skip →` buttons, and standardized bottom-sheet setup modals.
+
+## v73 — 2026-12-25 (`feat/ux-polish`)
+### Added
+- **Compact 2-row Session Builder header**, dedicated flat **`⋮⋮ Reorder`** mode with glowing insertion bar, and **multi-choice Focus Areas / Equipment filters** in both Session Builder and the main `Exercises` tab.
+- **Deletable Default Sessions + `⊞ Templates` Modal** to recreate any default template at Easy / Medium / Hard.
+- **Plan Hero multi-session list** when multiple sessions are scheduled today.
+- **Custom Date Range** (`3M`, `6M`, `1Y`, `2Y`, `From → To`) with workout count badge in `Training Frequency`.
+- **Estimated Distance (`~km`)** in Session Builder, Live Workout, and Report Cardio KPIs.
+
+### Changed
+- Removed `n` session count from `Training Sessions` subtitle, removed redundant `History` button from Training tab, and moved `+ Custom Session` to the `Custom Sessions` section.
+- Fixed `.form-row-2` input overflow (`Max Pull-Ups`) and cleaned up unused event bindings.
+
+## v68 — 2026-12-25 (`feat/running-speed-incline`)
+### Added
+- **Speed (`kph`), live Pace (`m:ss/km`), and Incline (`%`)** replacing `kg` for treadmill and outdoor running/walking exercises, plus editable **Rest** time in Session Builder.
+- Full **`openNumpad`** sync across all numeric inputs in Session Builder.
+
 ## v64 — 2026-12-25 (`feat/cardio-and-picker-search-fix`)
 ### Added
 - **12 Cardio, Treadmill & Walk exercises** (`Treadmill Incline Walk`, `Treadmill Easy Walk`, `Treadmill Jogging`, `Treadmill Tempo Run`, `Treadmill Sprint Intervals (HIIT)`, `Outdoor Brisk Walk`, `Outdoor Easy Run / Jog`, `Stairmaster / Stair Climber`, `Stationary Bike (Cycling)`, `Elliptical Cross-Trainer`, `Rowing Machine (Erg)`, `Jump Rope (Cardio)`).
