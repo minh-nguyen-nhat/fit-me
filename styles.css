@@ -3780,6 +3780,20 @@ body.kb-open .modal-sheet.modal-picker-tall {
 }
 .compact-reorder-row.is-dragging {
   cursor: grabbing;
+  position: relative;
+  z-index: 50;
+  background: var(--surface-2);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.period-seg {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.period-seg button {
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .compact-ex-thumb {
   width: 38px;

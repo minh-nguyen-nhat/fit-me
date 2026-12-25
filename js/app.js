@@ -49,7 +49,9 @@
     exLimit: 40,
     exFiltersOpen: false,
     tabStack: [],
-    reportPeriod: "total", // week | month | year | total
+    reportPeriod: "total", // week | month | year | total | custom
+    reportFrom: "",
+    reportTo: "",
     reportTab: "overview", // overview | history
     historySearch: "",
     expandedHistoryId: null,
@@ -1848,6 +1850,7 @@
     const favoriteSessions = state.sessions.filter((s) => s.isFavorite);
     const defaultSessions = state.sessions.filter((s) => s.isDefault && !s.isFavorite);
     const customSessions = state.sessions.filter((s) => !s.isDefault && !s.isFavorite);
+    const totalDefaultCount = state.sessions.filter((s) => s.isDefault).length;
     const totalCustomCount = state.sessions.filter((s) => !s.isDefault).length;
 
     const renderSessionCard = (s) => {
@@ -1925,7 +1928,7 @@
       <section class="view-section">
         <div class="section-header flex-wrap" style="gap:8px">
           <div>
-            <h2 class="section-title">${favoriteSessions.length ? `★ Favorites (${favoriteSessions.length})` : "Default Sessions"}</h2>
+            <h2 class="section-title">${favoriteSessions.length ? `★ Favorites (${favoriteSessions.length})` : `Default Sessions (${totalDefaultCount})`}</h2>
             <p class="section-sub">${favoriteSessions.length ? "Your pinned sessions (default &amp; custom) stay right on top" : "Choose Easy / Medium / Hard &amp; regenerate balanced workouts"}</p>
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
@@ -1938,7 +1941,7 @@
             ? `<div class="sessions-grid">${favoriteSessions.map(renderSessionCard).join("")}</div>
                <div class="section-header" style="margin-top:8px">
                  <div>
-                   <h2 class="section-title">Default Sessions</h2>
+                   <h2 class="section-title">Default Sessions (${totalDefaultCount})</h2>
                    <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
                  </div>
                </div>`
@@ -3856,6 +3859,14 @@
       const start = new Date(now.getFullYear(), 0, 1);
       return state.workoutHistory.filter((w) => new Date(w.date) >= start);
     }
+    if (period === "custom") {
+      const fromTs = ui.reportFrom ? new Date(`${ui.reportFrom}T00:00:00`).getTime() : -Infinity;
+      const toTs = ui.reportTo ? new Date(`${ui.reportTo}T23:59:59.999`).getTime() : Infinity;
+      return state.workoutHistory.filter((w) => {
+        const t = new Date(w.date).getTime();
+        return t >= fromTs && t <= toTs;
+      });
+    }
     return state.workoutHistory;
   }
 
@@ -4303,12 +4314,13 @@
               <h2 class="section-title">Training Frequency</h2>
               <p class="section-sub">Muscle heatmap built from your workout history</p>
             </div>
-            <div class="segmented">
+            <div class="segmented period-seg">
               ${[
-                ["week", "This Week"],
-                ["month", "This Month"],
-                ["year", "This Year"],
+                ["week", "Week"],
+                ["month", "Month"],
+                ["year", "Year"],
                 ["total", "Total"],
+                ["custom", "Custom"],
               ]
                 .map(
                   ([k, lbl]) =>
@@ -4317,6 +4329,29 @@
                 .join("")}
             </div>
           </div>
+          ${
+            ui.reportPeriod === "custom"
+              ? `<div class="sb-expand-panel" style="margin-bottom:10px">
+                   <div class="flex-row flex-wrap" style="gap:6px;margin-bottom:8px">
+                     <span class="small muted">Quick:</span>
+                     ${[["3", "3M"], ["6", "6M"], ["12", "1Y"], ["24", "2Y"]]
+                       .map(([m, lbl]) => `<button type="button" class="focus-select-chip" data-period-preset="${m}">${lbl}</button>`)
+                       .join("")}
+                     ${ui.reportFrom || ui.reportTo ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="rep-custom-clear">Clear</button>` : ""}
+                   </div>
+                   <div class="form-row-2" style="gap:8px">
+                     <div class="form-group" style="margin:0">
+                       <label class="form-label">From</label>
+                       <input type="date" class="text-input" id="rep-from" value="${esc(ui.reportFrom || "")}"/>
+                     </div>
+                     <div class="form-group" style="margin:0">
+                       <label class="form-label">To</label>
+                       <input type="date" class="text-input" id="rep-to" value="${esc(ui.reportTo || "")}"/>
+                     </div>
+                   </div>
+                 </div>`
+              : ""
+          }
 
           ${
             !hasHistory
@@ -4421,9 +4456,31 @@
     container.querySelectorAll("[data-period]").forEach((b) => {
       b.onclick = () => {
         ui.reportPeriod = b.dataset.period;
+        if (ui.reportPeriod === "custom" && !ui.reportFrom && !ui.reportTo) {
+          const d = new Date();
+          d.setMonth(d.getMonth() - 3);
+          ui.reportFrom = d.toISOString().slice(0, 10);
+          ui.reportTo = Storage.todayIsoDate();
+        }
         render();
       };
     });
+    container.querySelectorAll("[data-period-preset]").forEach((b) => {
+      b.onclick = () => {
+        const months = Number(b.dataset.periodPreset) || 3;
+        const d = new Date();
+        d.setMonth(d.getMonth() - months);
+        ui.reportFrom = d.toISOString().slice(0, 10);
+        ui.reportTo = Storage.todayIsoDate();
+        render();
+      };
+    });
+    const repFromIn = container.querySelector("#rep-from");
+    if (repFromIn) repFromIn.onchange = () => { ui.reportFrom = repFromIn.value; render(); };
+    const repToIn = container.querySelector("#rep-to");
+    if (repToIn) repToIn.onchange = () => { ui.reportTo = repToIn.value; render(); };
+    const repClear = container.querySelector("#rep-custom-clear");
+    if (repClear) repClear.onclick = () => { ui.reportFrom = ""; ui.reportTo = ""; render(); };
     container.querySelectorAll("[data-muscle]").forEach((el) => {
       el.onclick = () => {
         const m = el.getAttribute("data-muscle");
@@ -5106,6 +5163,7 @@
   }
 
   // Smooth pointer/touch drag-and-drop reordering for mobile & desktop
+  let activeDragCleanup = null;
   function bindDragReorder(container, rowSelector, onReorder, opts = {}) {
     const targets = opts.wholeRow
       ? container.querySelectorAll(rowSelector)
@@ -5114,30 +5172,58 @@
       handle.onpointerdown = (e) => {
         if (e.button !== 0 && e.pointerType === "mouse") return;
         if (opts.wholeRow && e.target.closest("button[data-move-up], button[data-move-dn]")) return;
+        // Always clean up any previous stuck drag state first
+        if (activeDragCleanup) {
+          activeDragCleanup();
+          activeDragCleanup = null;
+        }
         e.preventDefault();
         const rows = Array.from(container.querySelectorAll(rowSelector));
         if (rows.length < 2) return;
+        rows.forEach((r) => {
+          r.style.transform = "";
+          r.style.zIndex = "";
+          r.classList.remove("is-dragging", "drag-over-top", "drag-over-bottom");
+        });
         const fromIdx = Number(opts.wholeRow ? handle.dataset.dragIdx : handle.dataset.dragHandle);
         const dragEl = rows[fromIdx];
         if (!dragEl) return;
         const startY = e.clientY;
+        const pointerId = e.pointerId;
         let toIdx = fromIdx;
         let moved = false;
+        let finished = false;
 
-        try { handle.setPointerCapture(e.pointerId); } catch {}
         dragEl.classList.add("is-dragging");
+        dragEl.style.zIndex = "50";
         if (navigator.vibrate) try { navigator.vibrate(12); } catch {}
 
         const clearMarks = () => {
           rows.forEach((r) => r.classList.remove("drag-over-top", "drag-over-bottom"));
         };
 
+        const cleanup = () => {
+          if (finished) return;
+          finished = true;
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onCancel);
+          window.removeEventListener("blur", onCancel);
+          rows.forEach((r) => {
+            r.style.transform = "";
+            r.style.zIndex = "";
+            r.classList.remove("is-dragging", "drag-over-top", "drag-over-bottom");
+          });
+          if (activeDragCleanup === cleanup) activeDragCleanup = null;
+        };
+        activeDragCleanup = cleanup;
+
         const onMove = (ev) => {
+          if (ev.pointerId !== pointerId) return;
           const dy = ev.clientY - startY;
           if (Math.abs(dy) > 4) moved = true;
-          dragEl.style.transform = `translateY(${dy}px)`;
+          dragEl.style.transform = `translate3d(0, ${dy}px, 0)`;
           clearMarks();
-          // Closest row midpoint so gaps between cards never drop back to fromIdx
           let bestIdx = fromIdx;
           let bestDist = Infinity;
           let bestAbove = false;
@@ -5157,28 +5243,23 @@
           }
         };
 
-        const cleanup = (ev) => {
-          handle.removeEventListener("pointermove", onMove);
-          handle.removeEventListener("pointerup", onUp);
-          handle.removeEventListener("pointercancel", onCancel);
-          try { handle.releasePointerCapture(ev.pointerId); } catch {}
-          dragEl.style.transform = "";
-          dragEl.classList.remove("is-dragging");
-          clearMarks();
-        };
-
         const onUp = (ev) => {
-          cleanup(ev);
-          if (moved && toIdx !== fromIdx) {
-            onReorder(fromIdx, toIdx);
+          if (ev.pointerId !== pointerId) return;
+          const shouldMove = moved && toIdx !== fromIdx;
+          const finalFrom = fromIdx;
+          const finalTo = toIdx;
+          cleanup();
+          if (shouldMove) {
+            onReorder(finalFrom, finalTo);
           }
         };
 
-        const onCancel = (ev) => cleanup(ev);
+        const onCancel = () => cleanup();
 
-        handle.addEventListener("pointermove", onMove);
-        handle.addEventListener("pointerup", onUp);
-        handle.addEventListener("pointercancel", onCancel);
+        window.addEventListener("pointermove", onMove, { passive: true });
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+        window.addEventListener("blur", onCancel);
       };
     });
   }
