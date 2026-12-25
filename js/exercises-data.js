@@ -2169,7 +2169,7 @@ window.EXERCISES_DATA = [
     "equipment": "Kettlebell",
     "countType": "reps",
     "difficulty": "Beginner",
-    "pattern": "overhead_press",
+    "pattern": "kettlebell_halo",
     "preparation": "Set your core tight, glutes squeezed, elbows slightly ahead of the load, and wrists stacked directly over forearms. (Kettlebell • Gym).",
     "execution": [
       "Press vertically overhead while slightly moving your chin clear of the bar path.",
@@ -3079,7 +3079,7 @@ window.EXERCISES_DATA = [
     "equipment": "Cable",
     "countType": "reps",
     "difficulty": "Intermediate",
-    "pattern": "curl",
+    "pattern": "cable_preacher_curl",
     "preparation": "Stand or sit tall with elbows pinned comfortably near your ribs, shoulders back, and core braced. (Cable • Gym).",
     "execution": [
       "Curl the load upward by flexing strictly at the elbow joint while squeezing your biceps.",
@@ -3103,7 +3103,7 @@ window.EXERCISES_DATA = [
     "equipment": "Cable",
     "countType": "reps",
     "difficulty": "Intermediate",
-    "pattern": "curl",
+    "pattern": "lying_cable_curl",
     "preparation": "Stand or sit tall with elbows pinned comfortably near your ribs, shoulders back, and core braced. (Cable • Gym).",
     "execution": [
       "Curl the load upward by flexing strictly at the elbow joint while squeezing your biceps.",
@@ -4041,7 +4041,7 @@ window.EXERCISES_DATA = [
     "equipment": "Other",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "wrist_curl",
+    "pattern": "rice_bucket",
     "preparation": "Rest your forearms comfortably along your thighs or a flat bench with wrists hanging freely past the edge. (Other • Gym).",
     "execution": [
       "Lower your hands smoothly to open up the forearm stretch.",

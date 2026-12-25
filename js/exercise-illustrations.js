@@ -1634,11 +1634,17 @@
         const elbY = isPeak ? 27 : 52;
         body += limbChain(66, 45, 58, elbY, 64, handY, 4.1, 3.2, 2.5, SKIN);
         body += limbChain(94, 45, 102, elbY, 96, handY, 4.1, 3.2, 2.5, SKIN);
-        body += equipment === "Dumbbell" || equipment === "Kettlebell"
-          ? propDumbbell(64, handY - 2) + propDumbbell(96, handY - 2)
-          : equipment === "Bodyweight" || equipment === "Resistance Band"
-          ? ""
-          : propBarbellFront(80, handY - 2, 42);
+        if (equipment === "Kettlebell") {
+          body += propKettlebell(64, handY - 2) + propKettlebell(96, handY - 2);
+        } else if (equipment === "Cable") {
+          body += `<circle cx="38" cy="106" r="3.4" fill="${EQUIP_MID}" stroke="${INK}" stroke-width="1"/>`;
+          body += `<circle cx="122" cy="106" r="3.4" fill="${EQUIP_MID}" stroke="${INK}" stroke-width="1"/>`;
+          body += propCableHandle(64, handY - 2, 38, 106) + propCableHandle(96, handY - 2, 122, 106);
+        } else if (equipment === "Dumbbell") {
+          body += propDumbbell(64, handY - 2) + propDumbbell(96, handY - 2);
+        } else if (equipment !== "Bodyweight" && equipment !== "Resistance Band") {
+          body += propBarbellFront(80, handY - 2, 42);
+        }
         if (isPeak) body += arrow(120, 42, 120, 14);
         break;
       }
@@ -1686,6 +1692,89 @@
         break;
       }
 
+      case "kettlebell_halo": {
+        body += legChain(74, 68, 72, 88, 71, 108, 6.2, 4.3, 3.0);
+        body += legChain(86, 68, 88, 88, 89, 108, 6.2, 4.3, 3.0);
+        body += shoe(71, 109, -1);
+        body += shoe(89, 109, 1);
+        body += torsoFront(80, 43, 68, 14.8, 9.8, 11.4, "Shoulders");
+        body += athleteHead(80, 29, 6.8, 80, 39, "front");
+        const kbX = isPeak ? 98 : 80;
+        const kbY = isPeak ? 20 : 48;
+        body += limbChain(66, 45, isPeak ? 68 : 62, isPeak ? 26 : 56, kbX - 4, kbY, 4.0, 3.1, 2.4, SKIN);
+        body += limbChain(94, 45, isPeak ? 108 : 98, isPeak ? 30 : 56, kbX + 4, kbY, 4.0, 3.1, 2.4, SKIN);
+        body += propKettlebell(kbX, kbY);
+        if (isPeak) {
+          body += `<path d="M58,24 A24,11 0 0,1 102,24" fill="none" stroke="${ACCENT || "#ef4444"}" stroke-width="1.8" stroke-dasharray="3 2"/>`;
+        }
+        break;
+      }
+
+      case "rice_bucket": {
+        // Bucket filled with rice on table/stool beside seated/standing athlete
+        body += legChain(58, 68, 56, 88, 54, 108, 6.0, 4.2, 3.0, SKIN_BACK);
+        body += shoe(54, 109, 1);
+        body += legChain(62, 68, 66, 88, 69, 108, 6.3, 4.3, 3.1, SKIN);
+        body += shoe(69, 109, 1);
+        body += torsoSide(62, 43, 60, 68, 8.5, 6.3);
+        body += athleteHead(64, 29, 6.6, 62, 39, "right");
+        // Stand + Bucket
+        body += `<rect x="88" y="84" width="38" height="27" rx="2" fill="#e2e8f0" stroke="${INK}" stroke-width="1"/>`;
+        body += `<polygon points="90,62 124,62 120,86 94,86" fill="#cbd5e1" stroke="${EQUIP_DARK}" stroke-width="1.4"/>`;
+        body += `<ellipse cx="107" cy="62" rx="17" ry="3.8" fill="#f8fafc" stroke="${INK}" stroke-width="1.2"/>`;
+        // Arm dipping hand straight into rice bucket
+        const hx = isPeak ? 109 : 105;
+        const hy = isPeak ? 67 : 62;
+        body += limbChain(65, 46, 88, 51, hx, hy, 4.2, 3.3, 2.5, SKIN);
+        body += mZone(88, 51, hx, hy, 3.4, 2.6);
+        if (isPeak) body += `<path d="M97,53 A11,5 0 1,1 117,53" fill="none" stroke="${ACCENT || "#ef4444"}" stroke-width="1.8" stroke-dasharray="3 2"/>`;
+        break;
+      }
+
+      case "cable_preacher_curl": {
+        // Seated at preacher curl bench facing low cable pulley
+        body += `<rect x="38" y="76" width="26" height="5" rx="2" fill="${EQUIP_DARK}"/>`;
+        body += `<line x1="51" y1="81" x2="51" y2="110" stroke="${EQUIP_MID}" stroke-width="3.5"/>`;
+        // Angled preacher pad
+        body += `<polygon points="68,54 88,78 82,82 62,58" fill="${SHORTS}" stroke="${INK}" stroke-width="1.2"/>`;
+        body += `<line x1="76" y1="70" x2="76" y2="110" stroke="${EQUIP_MID}" stroke-width="3.5"/>`;
+        // Low pulley tower on right
+        body += `<rect x="122" y="88" width="12" height="22" rx="2" fill="#e2e8f0" stroke="${INK}" stroke-width="1.1"/>`;
+        body += `<circle cx="122" cy="102" r="3.4" fill="${EQUIP_MID}" stroke="${INK}" stroke-width="1"/>`;
+        // Athlete seated
+        body += legChain(52, 74, 68, 86, 68, 108, 6.2, 4.3, 3.0, SKIN);
+        body += shoe(69, 109, 1);
+        body += torsoSide(54, 48, 52, 74, 8.4, 6.3);
+        body += athleteHead(58, 34, 6.5, 55, 44, "right");
+        // Upper arm resting on pad, forearm curling cable handle
+        const hx = isPeak ? 74 : 96;
+        const hy = isPeak ? 45 : 74;
+        body += limbChain(58, 51, 79, 68, hx, hy, 4.3, 3.3, 2.5, SKIN);
+        body += mZone(58, 51, 79, 68, 4.1, 3.1);
+        body += propCableHandle(hx, hy, 122, 102);
+        if (isPeak) body += arrow(104, 70, 88, 44);
+        break;
+      }
+
+      case "lying_cable_curl": {
+        // Lying flat on mat facing low cable pulley on right
+        body = propFloor() + propMat();
+        body += `<rect x="122" y="88" width="12" height="22" rx="2" fill="#e2e8f0" stroke="${INK}" stroke-width="1.1"/>`;
+        body += `<circle cx="122" cy="102" r="3.4" fill="${EQUIP_MID}" stroke="${INK}" stroke-width="1"/>`;
+        // Athlete lying supine, head on left, feet toward right
+        body += athleteHead(32, 99, 6.3, 41, 101, "right");
+        body += torsoSide(43, 102, 72, 102, 8.0, 6.2);
+        body += legChain(72, 102, 94, 92, 106, 107, 6.0, 4.2, 2.9, SKIN);
+        body += shoe(107, 108, 1);
+        const hx = isPeak ? 54 : 84;
+        const hy = isPeak ? 76 : 94;
+        body += limbChain(47, 100, 62, 97, hx, hy, 4.2, 3.2, 2.5, SKIN);
+        body += mZone(47, 100, 62, 97, 3.8, 3.0);
+        body += propCableHandle(hx, hy, 122, 102);
+        if (isPeak) body += arrow(82, 84, 58, 70);
+        break;
+      }
+
       case "curl":
       case "wrist_curl": {
         body += legChain(74, 68, 72, 88, 70, 108, 6.1, 4.2, 3.0, SKIN_BACK);
@@ -1700,7 +1789,11 @@
         if (pattern === "wrist_curl") body += mZone(85, 65, hx, hy, 3.4, 2.6);
         else body += mZone(79, 46, 85, 65, 4.2, 3.3);
         if (equipment !== "Bodyweight" && equipment !== "Resistance Band") {
-          body += equipment === "Barbell" ? propBarbellSide(hx, hy, 8.2) : propHandEquip(equipment, hx, hy, 0, 126, 98);
+          if (equipment === "Cable") {
+            body += `<rect x="126" y="86" width="10" height="24" rx="2" fill="#e2e8f0" stroke="${INK}" stroke-width="1"/>`;
+            body += `<circle cx="126" cy="102" r="3.2" fill="${EQUIP_MID}" stroke="${INK}" stroke-width="0.9"/>`;
+          }
+          body += equipment === "Barbell" ? propBarbellSide(hx, hy, 8.2) : propHandEquip(equipment, hx, hy, 0, 126, 102);
         }
         if (isPeak) body += arrow(116, 80, 116, 48);
         break;
@@ -2128,6 +2221,11 @@
     if (n.includes("torso rotation")) return "torso_rotation";
     if (n.includes("scapular push")) return "scapular_pushup";
     if (n.includes("dead hang") || n.includes("lat hang") || n.includes("scapular pull")) return "scapular_hang";
+    // Special tool / cable / kettlebell poses
+    if (n.includes("kettlebell halo") || (n.includes("halo") && n.includes("kettlebell"))) return "kettlebell_halo";
+    if (n.includes("rice bucket")) return "rice_bucket";
+    if (n.includes("cable preacher curl")) return "cable_preacher_curl";
+    if (n.includes("lying cable curl")) return "lying_cable_curl";
     // Running, cardio machines & plyo patterns
     if (n.includes("treadmill")) return "treadmill";
     if (n.includes("stairmaster") || n.includes("stair climber")) return "stairmaster";
