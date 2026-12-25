@@ -960,6 +960,69 @@
       // =====================================================================
       // NEW RUNNING & PLYOMETRIC POSES (Single-Leg Pogos, Skips, Strides!)
       // =====================================================================
+      case "treadmill": {
+        const swap = isPeak;
+        const deckX1 = 36, deckY1 = 104;
+        const deckX2 = 118, deckY2 = 97;
+        const beltY = (x) => deckY1 + ((deckY2 - deckY1) * (x - deckX1)) / (deckX2 - deckX1);
+        const hipX = 73, hipY = 60;
+        const shX = 77, shY = 34;
+
+        // Treadmill rear/side structure (drawn behind athlete)
+        body += `<rect x="34" y="106" width="88" height="4.5" rx="2" fill="#cbd5e1" stroke="#334155" stroke-width="1.3"/>`;
+        body += `<polygon points="${deckX1},${deckY1} ${deckX2},${deckY2} ${deckX2},${deckY2 + 7} ${deckX1},${deckY1 + 7}" fill="#334155" stroke="#0f172a" stroke-width="1.4"/>`;
+        body += `<line x1="${deckX1 + 6}" y1="${deckY1 + 2.5}" x2="${deckX2 - 6}" y2="${deckY2 + 2.5}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="6 5"/>`;
+        body += `<circle cx="${deckX1 + 2}" cy="${deckY1 + 3.5}" r="3.4" fill="#94a3b8" stroke="#0f172a" stroke-width="1.2"/>`;
+        body += `<circle cx="${deckX2 - 2}" cy="${deckY2 + 3.5}" r="3.4" fill="#94a3b8" stroke="#0f172a" stroke-width="1.2"/>`;
+        // Front upright column & console
+        body += `<path d="M114,98 L122,42" stroke="#334155" stroke-width="5.5" stroke-linecap="round"/>`;
+        body += `<path d="M114,98 L122,42" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>`;
+        // Console screen housing
+        body += `<polygon points="108,34 133,40 131,49 106,43" fill="#1e293b" stroke="#0f172a" stroke-width="1.4"/>`;
+        body += `<line x1="112" y1="39" x2="126" y2="42.5" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>`;
+        // Back handrail (behind athlete)
+        body += `<path d="M118,52 L96,54" stroke="#64748b" stroke-width="3.2" stroke-linecap="round"/>`;
+
+        // 1. Far arm BEHIND torso
+        const faEX = swap ? 82 : 66, faEY = swap ? 49 : 48;
+        const faHX = swap ? 94 : 74, faHY = swap ? 43 : 56;
+        body += limbChain(shX, shY + 3, faEX, faEY, faHX, faHY, 3.6, 2.9, 2.3, SKIN_BACK);
+        body += hand(faHX, faHY, 2.2, SKIN_BACK);
+
+        // 2. Far leg (alternating stride)
+        const bFX = swap ? 88 : 54;
+        const bKX = swap ? 86 : 66;
+        const bKY = swap ? 79 : 81;
+        const bFY = beltY(bFX) - 2;
+        body += legChain(hipX, hipY, bKX, bKY, bFX, bFY, 5.6, 4.1, 2.9, SKIN_BACK);
+        body += shoe(bFX + 1, bFY + 1, 1, swap ? -6 : 18);
+
+        // 3. Near leg (alternating stride with muscle highlight)
+        const fFX = swap ? 54 : 88;
+        const fKX = swap ? 66 : 86;
+        const fKY = swap ? 81 : 79;
+        const fFY = beltY(fFX) - 2;
+        body += legChain(hipX, hipY, fKX, fKY, fFX, fFY, 5.8, 4.2, 3.0, SKIN);
+        body += mZone(hipX, hipY, fKX, fKY, 4.8, 3.6);
+        body += mZone(fKX, fKY, fFX, fFY, 3.6, 2.6);
+        body += shoe(fFX + 1, fFY + 1, 1, swap ? 18 : -6);
+
+        // 4. Torso + shorts over hip + head (facing console on right)
+        body += torsoSide(shX, shY + 2, hipX, hipY, 7.9, 6.1);
+        body += athleteHead(80, 21, 6.4, 77, 31, "right");
+
+        // 5. Near arm swinging naturally IN FRONT
+        const naEX = swap ? 66 : 82, naEY = swap ? 48 : 49;
+        const naHX = swap ? 76 : 94, naHY = swap ? 56 : 43;
+        body += limbChain(shX, shY + 3, naEX, naEY, naHX, naHY, 3.7, 3.0, 2.4, SKIN);
+        body += hand(naHX, naHY, 2.2);
+
+        // Subtle forward motion & belt direction indicator
+        body += arrow(58, 92, 42, 93.5);
+        if (isPeak) body += arrow(102, 27, 114, 27);
+        break;
+      }
+
       case "pogo_hop": {
         // Anatomically accurate human running elbow & shorts layering!
         const lift = isPeak ? -12 : 0;
@@ -1958,7 +2021,8 @@
     if (n.includes("torso rotation")) return "torso_rotation";
     if (n.includes("scapular push")) return "scapular_pushup";
     if (n.includes("dead hang") || n.includes("lat hang") || n.includes("scapular pull")) return "scapular_hang";
-    // Running & plyo patterns
+    // Running, treadmill & plyo patterns
+    if (n.includes("treadmill")) return "treadmill";
     if (n.includes("pogo")) return "pogo_hop";
     if (n.includes("high knee") || n.includes("a-skip") || n.includes("knee drive")) return "high_knees";
     if (n.includes("butt kick")) return "butt_kicks";

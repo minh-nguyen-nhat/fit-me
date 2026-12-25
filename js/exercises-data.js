@@ -7508,7 +7508,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "run_stride",
+    "pattern": "treadmill",
     "preparation": "Set the treadmill to a moderate-to-steep incline (6–12%) and a steady brisk walking speed (4–5.5 km/h). Avoid holding the handrails.",
     "execution": [
       "Walk tall with shoulders relaxed and a natural arm swing.",
@@ -7533,7 +7533,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "run_stride",
+    "pattern": "treadmill",
     "preparation": "Set the treadmill incline to 0–2% and select a comfortable recovery walking pace (3.5–4.5 km/h).",
     "execution": [
       "Stand upright with relaxed posture and natural arm swing.",
@@ -7559,7 +7559,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "run_stride",
+    "pattern": "treadmill",
     "preparation": "Set treadmill incline to 1% to simulate outdoor air resistance and start with a 2–3 minute easy walk before ramping to a conversational jog.",
     "execution": [
       "Land softly beneath your hips with a quick, light cadence.",
@@ -7585,7 +7585,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Intermediate",
-    "pattern": "run_stride",
+    "pattern": "treadmill",
     "preparation": "Warm up with 5 minutes of easy jogging at 1% incline, then increase speed to a comfortably hard pace you could sustain for ~20 minutes.",
     "execution": [
       "Maintain an upright torso with a slight forward lean from the ankles.",
@@ -7612,7 +7612,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Advanced",
-    "pattern": "run_stride",
+    "pattern": "treadmill",
     "preparation": "Warm up thoroughly for 5 minutes with light jogging and dynamic leg swings. Know your treadmill's quick-speed buttons.",
     "execution": [
       "Run hard for 20–45 seconds at high intensity.",
@@ -7637,7 +7637,7 @@ window.EXERCISES_DATA = [
     "equipment": "Bodyweight",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "run_stride",
+    "pattern": "running_stride",
     "preparation": "Wear comfortable walking shoes on a flat or gently rolling path with space to keep a steady cadence.",
     "execution": [
       "Stand tall with chest open and shoulders dropped away from ears.",
@@ -7663,7 +7663,7 @@ window.EXERCISES_DATA = [
     "equipment": "Bodyweight",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "run_stride",
+    "pattern": "running_stride",
     "preparation": "Warm up ankles, calves, and hips for 2–3 minutes before setting off on a safe running route.",
     "execution": [
       "Run at an easy, conversational pace with short, light strides.",
@@ -7742,7 +7742,7 @@ window.EXERCISES_DATA = [
     "equipment": "Machine",
     "countType": "timer",
     "difficulty": "Beginner",
-    "pattern": "run_stride",
+    "pattern": "running_stride",
     "preparation": "Place feet evenly on the pedals, grip the moving handles softly, and select a light-to-moderate resistance level.",
     "execution": [
       "Glide smoothly forward using both leg drive and upper-body push/pull.",
