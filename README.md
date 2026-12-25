@@ -6,25 +6,25 @@ A fast, offline-ready, mobile-first **gym & calisthenics fitness tracker PWA** b
 
 ## Features
 
-### 1. 500 Gym & Calisthenics Exercises
-- **500 unique exercises** (`335` gym, `165` calisthenics; `450` rep-based, `50` timer-based) across 12 muscle groups (`Chest`, `Back`, `Shoulders`, `Biceps`, `Triceps`, `Forearms`, `Core`, `Quads`, `Hamstrings`, `Glutes`, `Calves`, `Full Body`).
-- **Unified textbook-style guidance illustrations** (`1. START` → `2. PEAK`) with consistent black-and-white line-art poses, compact mobile framing, SVG fallbacks with proper equipment orientation, and highlighted primary target muscles. Selected two-frame line-art illustrations are sourced from **Everkinetic** via [wger.de](https://wger.de/) under **CC BY-SA 3.0**.
+### 1. Curated Gym, Calisthenics & Cardio Exercise Library
+- **322 curated exercises** across 12 muscle groups (`Chest`, `Back`, `Shoulders`, `Biceps`, `Triceps`, `Forearms`, `Core`, `Quads`, `Hamstrings`, `Glutes`, `Calves`, `Full Body`) — pruned of niche variations and expanded with **Cardio, Treadmill, Walk, Running**, **Single-Leg Kettlebell RDL**, **Wall-Assisted Handstand Push-Up**, and **Parallel Bar L-Sit Hold**.
+- **Unified textbook-style guidance illustrations** (`1. START` → `2. PEAK`) with strict equipment/attachment/stance matching (Dumbbell vs Barbell vs Cable vs Kettlebell, rope vs bar, bilateral vs unilateral), custom SVG fallbacks (including **Treadmill**, **Stairmaster**, **Cycling**, **Kettlebell Halo**, **Cable Preacher Curl**, **Lying Cable Curl**, forward-hinge **Deadlift**, and **Goblet Squat / Lunge** props), and highlighted primary target muscles. Selected two-frame line-art illustrations are sourced from **Everkinetic** via [wger.de](https://wger.de/) under **CC BY-SA 3.0**.
 - Complete **Preparation**, step-by-step **Execution**, **Key Tips**, auto-saved personal **Notes**, and **Records** history with quick-logging and best weight/reps/hold stats.
 - **Custom Exercises**: add exercises with **Name**, **Body Part**, **Equipment**, and **Count By (`Reps` or `Timer`)**, plus optional category, setup, and notes.
 
 ### 2. 5 Default Training Sessions + Custom Session Builder
 - Preloaded default splits: **Chest Workout**, **Back Workout**, **Shoulders Workout**, **Lower Body Workout**, and **Upper Body Workout**.
-- **Difficulty Modes (`Easy` / `Medium` / `Hard`) & Smart Regenerate**: switch levels or regenerate balanced, non-duplicate workout combinations directly from the 500-exercise library.
+- **Difficulty Modes (`Easy` / `Medium` / `Hard`) & Smart Regenerate**: switch levels or regenerate balanced, non-duplicate workout combinations directly from the exercise library.
 - **Level Guide**: get a recommended starting difficulty based on your **Deadlift weight (kg)**, **max Push-Ups**, and **max Pull-Ups**.
-- **Warm-Up & Stretching Phases**: tailored pre-workout warm-ups and post-workout stretches on every session — each drill includes a **visual guide modal** (`1. START` / `2. PEAK`, prep, execution, tips), countdown timer, check-off, **`Done All`**, and **`Skip`**. Customizable inside the Session Builder's **Warm-Up** tab (library picker, custom drills, duration edit, or reset defaults).
-- **Custom Sessions**: clean mobile-first 3-tab builder (`Session` | `+ Add Ex` | `Warm-Up`) with single-scroll UX, duplicate/edit/delete, and drag-free reorder controls.
+- **Hands-Free Warm-Up & Stretching Runner**: tailored pre-workout warm-ups and post-workout stretches on every session — tap **Start** for automatic countdowns, rest between drills, bilateral left/right side switching, pause/skip controls, and wake-lock. Customize inside the Session Builder's **Mobility** tab.
+- **Custom Sessions**: clean mobile-first 3-tab builder (`Session` | `Exercises` | `Mobility`) with scroll-preserving edits, touch/mouse **drag-and-drop reordering (`⋮⋮`)**, inline **Replace (`⇄`)** preserving weight & reps when mechanisms match, and keyboard-safe sticky search.
 
 ### 3. Live Workout Tracker
-- **Enforced full-screen Rest Timer overlay** with circular SVG countdown ring, `-15s` / `+15s` / `Skip Rest →`, Web Audio chimes, and an **UP NEXT** card displaying the next exercise thumbnail, name, set number, and target load/reps.
+- **Enforced full-screen Rest Timer overlay** with circular SVG countdown ring, `-15s` / `+15s` / `Skip Rest →`, **h / min / sec Duration Picker**, warm low-pitched **"tick-tick" Web Audio cues** for the last 5 seconds and start of each new set, and an **UP NEXT** card displaying the next exercise thumbnail, name, set number, and target load/reps.
 - **Inline Rest Between Exercises** configurable per session and editable live.
 - **True Progressive Overload History**: automatically pre-fills sets from your last logged session and displays a **`PREV`** reference column. Auto-saves in-progress workouts across reloads and app switches.
-- **Direct Replace Exercise**: swap any exercise mid-workout with an option (on by default) to persist the replacement for next time.
-- **Superset Creator**: group 2+ exercises inside a session into color-coded supersets (`SS A`, `SS B`...) with smart rotation prompts during rest.
+- **Direct Replace Exercise**: swap any exercise mid-workout or in Session Builder while preserving weight & reps/duration for matching movement types (with optional save-to-session).
+- **Unified Superset Box**: groups paired exercises cleanly inside one bordered container with editable **transition rest (`A1 → A2`)**, single **rest after round**, **`Sync Sets`**, and 1-tap **`Ungroup`**.
 - **Clickable Guide Avatars** on every exercise and warm-up/stretch drill.
 - **Custom Mobile Numeric Keypad**: slide-up keypad (`0–9`, `.`, `⌫`, `C`, `±step`, `Done`) for numeric workout inputs while keeping the normal OS keyboard for text/search fields.
 - **Equipment-Aware Weight Calculators**:
@@ -43,7 +43,7 @@ A fast, offline-ready, mobile-first **gym & calisthenics fitness tracker PWA** b
 - **Weight Log**: weigh-in form, current weight, delta from start, editable goal weight, SVG trend line chart, and history list.
 
 ### 6. Polished Mobile UI & Installable Offline PWA
-- Unified custom **dropdown popovers**, **centered in-app confirm/prompt modals** (zero native browser `alert`/`confirm`/`prompt`), **Dark / Light theme**, **`kg` / `lb` unit toggle**, and **JSON Export / Import** backup.
+- Unified custom **dropdown popovers**, **centered in-app confirm/prompt modals** (zero native browser `alert`/`confirm`/`prompt`), **Android hardware Back guard** (walks back through overlays & tab history and asks before exiting), **Dark / Light theme**, **`kg` / `lb` unit toggle**, and **JSON Export / Import** backup.
 - Offline **Service Worker** (`sw.js`) + `manifest.json` + PNG app icons (`icons/`):
   - **iPhone (Safari)**: open the GitHub Pages URL → **Share → Add to Home Screen**.
   - **Android (Chrome)**: open the URL → **⋮ → Install App** (or use **Install** inside Settings).
@@ -75,17 +75,19 @@ index.html                  # App shell & PWA meta tags
 styles.css                  # Athletic dark/light responsive stylesheet
 manifest.json               # PWA manifest
 sw.js                       # Offline service worker (network-first)
+firestore.rules             # Firestore security rules (per-user ownerUid + schema check)
 icons/                      # App icons (180/192/512 PNG)
+assets/poses/               # Textbook line-art poses & Everkinetic frames
 js/
-  exercises-data.js         # 500 curated gym & calisthenics exercises
-  exercise-illustrations.js # Unified textbook-style SVG generator
+  exercises-data.js         # 322 curated gym, calisthenics & cardio exercises
+  exercise-illustrations.js # Unified textbook-style SVG & line-art renderer
   body-map.js               # Anatomical Front & Back SVG body map
   default-data.js           # 5 default sessions, warm-ups, stretches, blueprints
-  storage.js                # localStorage persistence & unit helpers
-  audio.js                  # Web Audio API timer chimes
-  app.js                    # State, views, live workout, numpad, calculators, modals
+  storage.js                # localStorage persistence, unit & h/m/s format helpers
+  audio.js                  # Warm low-pitched Web Audio API cues
+  app.js                    # State, views, live workout, guided warm-up, drag-reorder, modals
 scripts/
-  generate_exercises.py     # Generator script for the 500-exercise dataset
+  generate_exercises.py     # Seed generator script
 .github/workflows/
   deploy-pages.yml          # GitHub Pages deployment workflow
 ```
