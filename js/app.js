@@ -50,6 +50,7 @@
     exFiltersOpen: false,
     tabStack: [],
     reportPeriod: "total", // week | month | year | total | custom
+    reportPreset: "",
     reportFrom: "",
     reportTo: "",
     reportTab: "overview", // overview | history
@@ -2395,11 +2396,11 @@
               : isTimer
                 ? `${cfg.sets || 3} × ${Storage.formatSecs(cfg.targetSec || 45)}`
                 : `${cfg.sets || 3} × ${cfg.targetReps || 10}`;
+            // Flat list in Reorder mode (no SS wrapper box) so dragging across supersets works cleanly
             return `
-            ${ssBlockOpen}
-            <div class="builder-ex-row compact-reorder-row ${inSsBlock ? "in-ss-group" : cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol}` : ""}">
+            <div class="builder-ex-row compact-reorder-row ${cfg.supersetGroup ? "is-superset" : ""}" data-drag-idx="${idx}" style="${ssCol ? `--ss-color:${ssCol};border-left:4px solid ${ssCol}` : ""}">
               <div class="builder-ex-top" style="align-items:center">
-                <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Hold & drag to reorder">⋮⋮</button>
+                <button type="button" class="drag-handle" data-drag-handle="${idx}" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 <div class="compact-ex-thumb">${ex ? Illu.renderThumb(ex) : ""}</div>
                 <div class="builder-ex-title-wrap">
                   <strong class="small">${esc(ex ? ex.name : cfg.exerciseId)}</strong>
@@ -2411,8 +2412,6 @@
                 </div>
               </div>
             </div>
-            ${ssInnerDivider}
-            ${ssBlockClose}
             `;
           }
           return `
@@ -4335,7 +4334,7 @@
                    <div class="flex-row flex-wrap" style="gap:6px;margin-bottom:8px">
                      <span class="small muted">Quick:</span>
                      ${[["3", "3M"], ["6", "6M"], ["12", "1Y"], ["24", "2Y"]]
-                       .map(([m, lbl]) => `<button type="button" class="focus-select-chip" data-period-preset="${m}">${lbl}</button>`)
+                       .map(([m, lbl]) => `<button type="button" class="focus-select-chip ${ui.reportPreset === m ? "active" : ""}" data-period-preset="${m}">${lbl}</button>`)
                        .join("")}
                      ${ui.reportFrom || ui.reportTo ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="rep-custom-clear">Clear</button>` : ""}
                    </div>
@@ -4461,6 +4460,7 @@
           d.setMonth(d.getMonth() - 3);
           ui.reportFrom = d.toISOString().slice(0, 10);
           ui.reportTo = Storage.todayIsoDate();
+          ui.reportPreset = "3";
         }
         render();
       };
@@ -4470,17 +4470,18 @@
         const months = Number(b.dataset.periodPreset) || 3;
         const d = new Date();
         d.setMonth(d.getMonth() - months);
+        ui.reportPreset = String(months);
         ui.reportFrom = d.toISOString().slice(0, 10);
         ui.reportTo = Storage.todayIsoDate();
         render();
       };
     });
     const repFromIn = container.querySelector("#rep-from");
-    if (repFromIn) repFromIn.onchange = () => { ui.reportFrom = repFromIn.value; render(); };
+    if (repFromIn) repFromIn.onchange = () => { ui.reportPreset = ""; ui.reportFrom = repFromIn.value; render(); };
     const repToIn = container.querySelector("#rep-to");
-    if (repToIn) repToIn.onchange = () => { ui.reportTo = repToIn.value; render(); };
+    if (repToIn) repToIn.onchange = () => { ui.reportPreset = ""; ui.reportTo = repToIn.value; render(); };
     const repClear = container.querySelector("#rep-custom-clear");
-    if (repClear) repClear.onclick = () => { ui.reportFrom = ""; ui.reportTo = ""; render(); };
+    if (repClear) repClear.onclick = () => { ui.reportPreset = ""; ui.reportFrom = ""; ui.reportTo = ""; render(); };
     container.querySelectorAll("[data-muscle]").forEach((el) => {
       el.onclick = () => {
         const m = el.getAttribute("data-muscle");
@@ -5190,7 +5191,12 @@
         if (!dragEl) return;
         const startY = e.clientY;
         const pointerId = e.pointerId;
-        let toIdx = fromIdx;
+        // Cache row midpoints before moving anything so gap detection is rock-solid
+        const rects = rows.map((r) => {
+          const rc = r.getBoundingClientRect();
+          return { top: rc.top, bottom: rc.bottom, mid: rc.top + rc.height / 2 };
+        });
+        let insertIdx = fromIdx; // 0..rows.length slot where item will be inserted
         let moved = false;
         let finished = false;
 
@@ -5224,33 +5230,32 @@
           if (Math.abs(dy) > 4) moved = true;
           dragEl.style.transform = `translate3d(0, ${dy}px, 0)`;
           clearMarks();
-          let bestIdx = fromIdx;
-          let bestDist = Infinity;
-          let bestAbove = false;
-          for (let i = 0; i < rows.length; i++) {
-            const rect = rows[i].getBoundingClientRect();
-            const mid = rect.top + rect.height / 2;
-            const d = Math.abs(ev.clientY - mid);
-            if (d < bestDist) {
-              bestDist = d;
-              bestIdx = i;
-              bestAbove = ev.clientY < mid;
+          // Find exact insertion slot between rows using cached midpoints
+          let slot = rows.length;
+          for (let i = 0; i < rects.length; i++) {
+            if (ev.clientY < rects[i].mid) {
+              slot = i;
+              break;
             }
           }
-          toIdx = bestIdx;
-          if (toIdx !== fromIdx) {
-            rows[toIdx].classList.add(bestAbove ? "drag-over-top" : "drag-over-bottom");
+          insertIdx = slot;
+          // Show unmistakable insertion bar in the exact gap (skip no-op slots next to self)
+          if (slot !== fromIdx && slot !== fromIdx + 1) {
+            if (slot < rows.length) {
+              rows[slot].classList.add("drag-over-top");
+            } else {
+              rows[rows.length - 1].classList.add("drag-over-bottom");
+            }
           }
         };
 
         const onUp = (ev) => {
           if (ev.pointerId !== pointerId) return;
-          const shouldMove = moved && toIdx !== fromIdx;
-          const finalFrom = fromIdx;
-          const finalTo = toIdx;
+          const targetIdx = insertIdx > fromIdx ? insertIdx - 1 : insertIdx;
+          const shouldMove = moved && targetIdx !== fromIdx;
           cleanup();
           if (shouldMove) {
-            onReorder(finalFrom, finalTo);
+            onReorder(fromIdx, targetIdx);
           }
         };
 

@@ -3513,12 +3513,66 @@ body.kb-open .modal-sheet.modal-picker-tall {
   white-space: nowrap;
 }
 .builder-ex-row.drag-over-top,
-.wo-ex-card.drag-over-top {
-  box-shadow: inset 0 3px 0 var(--accent);
-}
+.wo-ex-card.drag-over-top,
 .builder-ex-row.drag-over-bottom,
 .wo-ex-card.drag-over-bottom {
-  box-shadow: inset 0 -3px 0 var(--accent);
+  position: relative;
+}
+.builder-ex-row.drag-over-top::before,
+.wo-ex-card.drag-over-top::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -7px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(163, 230, 53, 0.28), 0 0 12px rgba(163, 230, 53, 0.65);
+  z-index: 40;
+  pointer-events: none;
+}
+.builder-ex-row.drag-over-top::after,
+.wo-ex-card.drag-over-top::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -11px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(163, 230, 53, 0.8);
+  z-index: 41;
+  pointer-events: none;
+}
+.builder-ex-row.drag-over-bottom::before,
+.wo-ex-card.drag-over-bottom::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(163, 230, 53, 0.28), 0 0 12px rgba(163, 230, 53, 0.65);
+  z-index: 40;
+  pointer-events: none;
+}
+.builder-ex-row.drag-over-bottom::after,
+.wo-ex-card.drag-over-bottom::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  bottom: -11px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(163, 230, 53, 0.8);
+  z-index: 41;
+  pointer-events: none;
 }
 .sb-replace-root {
   position: fixed;
