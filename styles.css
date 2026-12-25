@@ -3206,14 +3206,17 @@ body.kb-open .modal-sheet.modal-picker-tall {
 /* Exercises: sticky search + collapsible filters */
 .ex-sticky {
   position: sticky;
-  top: 0;
+  top: var(--header-h);
   z-index: 20;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 0 8px;
-  margin-top: -4px;
-  background: var(--bg);
+  padding: 10px 16px;
+  margin: -10px -16px 0;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
 }
 .ex-sticky .search-row { align-items: stretch; }
 .ex-sticky .search-input { padding-right: 36px; height: 42px; border-radius: 12px; }
