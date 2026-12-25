@@ -2217,7 +2217,7 @@
               (wtKg, sIdx) => `
               <label class="set-wt-pill">
                 <span>S${sIdx + 1}</span>
-                <input type="number" min="0" step="0.5" value="${Storage.fromKg(wtKg || 0, unit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
+                <input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(wtKg || 0, unit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
               </label>`
             )
             .join("");
@@ -2272,14 +2272,14 @@
                 </div>
               </div>
               <div class="builder-ex-controls ${inSsBlock && !isRun ? "cols-3" : ""}">
-                <label>Sets<input type="number" min="1" max="20" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
+                <label>Sets<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.sets || 3}" data-cfg="${idx}:sets"/></label>
                 ${
                   isRun
                     ? `<label>Time<input type="number" data-dur min="5" max="10800" value="${cfg.targetSec || rDef.sec}" data-cfg="${idx}:targetSec"/></label>
-                       <label>Speed (kph)<input type="number" min="0.5" max="40" step="0.5" value="${cfg.targetSpeedKph ?? rDef.speedKph}" data-cfg="${idx}:targetSpeedKph"/></label>
+                       <label>Speed (kph)<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetSpeedKph ?? rDef.speedKph}" data-cfg="${idx}:targetSpeedKph"/></label>
                        ${
                          isTread
-                           ? `<label>Incline (%)<input type="number" min="0" max="30" step="0.5" value="${cfg.targetInclinePct ?? rDef.inclinePct}" data-cfg="${idx}:targetInclinePct"/></label>`
+                           ? `<label>Incline (%)<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetInclinePct ?? rDef.inclinePct}" data-cfg="${idx}:targetInclinePct"/></label>`
                            : inSsBlock
                              ? ""
                              : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`
@@ -2287,9 +2287,9 @@
                     : `${
                         isTimer
                           ? `<label>Time<input type="number" data-dur min="5" max="3600" value="${cfg.targetSec || 45}" data-cfg="${idx}:targetSec"/></label>`
-                          : `<label>Reps<input type="number" min="1" max="200" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
+                          : `<label>Reps<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
                       }
-                      <label>Base (${unit})<input type="number" min="0" step="0.5" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
+                      <label>Base (${unit})<input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
                       ${inSsBlock ? "" : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}`
                 }
               </div>
@@ -2504,7 +2504,7 @@
             </div>
             <div class="phase-custom-row">
               <input type="text" class="text-input" data-sb-custom-name="${phaseKey}" placeholder="Or custom drill name..."/>
-              <input type="number" min="5" max="600" step="5" class="text-input" data-sb-custom-sec="${phaseKey}" value="40" style="text-align:center;padding:8px 4px"/>
+              <input type="text" inputmode="none" readonly class="text-input numpad-field" data-sb-custom-sec="${phaseKey}" value="40" style="text-align:center;padding:8px 4px"/>
               <button type="button" class="btn btn-primary btn-sm" data-sb-custom-add="${phaseKey}">Add</button>
             </div>
           </div>`;
@@ -2834,38 +2834,122 @@
               draw();
             };
           });
-          root.querySelectorAll("[data-cfg]").forEach((inp) => {
-            inp.oninput = () => {
-              const [iStr, field] = inp.dataset.cfg.split(":");
-              const i = Number(iStr);
-              const val = Number(inp.value) || 0;
+          root.querySelectorAll("[data-sb-custom-sec]").forEach((inp) => {
+            inp.onclick = () => {
+              openNumpad({
+                label: "Custom Drill Duration (sec)",
+                value: inp.value,
+                unitSuffix: "s",
+                allowDecimal: false,
+                step: 5,
+                inputEl: inp,
+                onDone: (num) => {
+                  const v = Math.max(5, Math.min(600, Math.round(Number(num) || 40)));
+                  inp.value = String(v);
+                },
+              });
+            };
+          });
+          root.querySelectorAll("[data-cfg]:not([data-dur])").forEach((inp) => {
+            const [iStr, field] = inp.dataset.cfg.split(":");
+            const i = Number(iStr);
+            const openCfgNumpad = () => {
               const cfg = draft.exercises[i];
-              if (field === "targetWeight") {
-                const kg = Storage.toKg(val, unit);
-                cfg.targetWeight = kg;
-                ensureSetWeights(cfg);
-                cfg.setWeights = cfg.setWeights.map(() => kg);
-                root.querySelectorAll(`[data-set-wt^="${i}:"]`).forEach((swIn) => {
-                  swIn.value = val;
+              if (!cfg) return;
+              const ex = getExerciseById(cfg.exerciseId);
+              const exName = ex ? ex.name : "Exercise";
+              if (field === "sets") {
+                openNumpad({
+                  label: `${exName} • Sets`,
+                  value: inp.value,
+                  unitSuffix: "sets",
+                  allowDecimal: false,
+                  step: 1,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(1, Math.min(20, Math.round(Number(num) || 1)));
+                    cfg.sets = v;
+                    ensureSetWeights(cfg);
+                    inp.value = String(v);
+                    draw();
+                  },
                 });
-              } else if (field === "sets") {
-                cfg.sets = Math.max(1, Math.min(20, Math.round(val) || 1));
-                ensureSetWeights(cfg);
+              } else if (field === "reps" || field === "targetReps") {
+                openNumpad({
+                  label: `${exName} • Reps`,
+                  value: inp.value,
+                  unitSuffix: "reps",
+                  allowDecimal: false,
+                  step: 1,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(1, Math.min(200, Math.round(Number(num) || 1)));
+                    cfg.targetReps = v;
+                    inp.value = String(v);
+                  },
+                });
+              } else if (field === "targetWeight") {
+                openNumpad({
+                  label: `${exName} • Base Weight (${unit})`,
+                  value: inp.value,
+                  unitSuffix: unit,
+                  allowDecimal: true,
+                  step: unit === "lb" ? 5 : 2.5,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(0, Number(num) || 0);
+                    const kg = Storage.toKg(v, unit);
+                    cfg.targetWeight = kg;
+                    ensureSetWeights(cfg);
+                    cfg.setWeights = cfg.setWeights.map(() => kg);
+                    inp.value = String(v);
+                    root.querySelectorAll(`[data-set-wt^="${i}:"]`).forEach((swIn) => {
+                      swIn.value = String(v);
+                    });
+                  },
+                });
               } else if (field === "targetSpeedKph") {
-                cfg.targetSpeedKph = Math.max(0, val);
-                const paceEl = root.querySelector(`[data-pace-lbl="${i}"]`);
-                if (paceEl) paceEl.textContent = formatPaceFromKph(cfg.targetSpeedKph);
+                openNumpad({
+                  label: `${exName} • Speed (kph)`,
+                  value: inp.value,
+                  unitSuffix: "kph",
+                  allowDecimal: true,
+                  step: 0.5,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(0.5, Math.min(40, Number(num) || 0));
+                    cfg.targetSpeedKph = v;
+                    inp.value = String(v);
+                    const paceEl = root.querySelector(`[data-pace-lbl="${i}"]`);
+                    if (paceEl) paceEl.textContent = formatPaceFromKph(v);
+                  },
+                });
               } else if (field === "targetInclinePct") {
-                cfg.targetInclinePct = Math.max(0, Math.min(30, val));
-                const incEl = root.querySelector(`[data-incline-lbl="${i}"]`);
-                if (incEl) incEl.textContent = `${cfg.targetInclinePct}%`;
-              } else {
-                cfg[field] = val;
+                openNumpad({
+                  label: `${exName} • Incline (%)`,
+                  value: inp.value,
+                  unitSuffix: "%",
+                  allowDecimal: true,
+                  step: 0.5,
+                  inputEl: inp,
+                  onDone: (num) => {
+                    const v = Math.max(0, Math.min(30, Number(num) || 0));
+                    cfg.targetInclinePct = v;
+                    inp.value = String(v);
+                    const incEl = root.querySelector(`[data-incline-lbl="${i}"]`);
+                    if (incEl) incEl.textContent = `${v}%`;
+                  },
+                });
               }
             };
-            if (inp.dataset.cfg.endsWith(":sets")) {
-              inp.onchange = () => draw();
-            }
+            inp.onclick = openCfgNumpad;
+          });
+          root.querySelectorAll("[data-cfg][data-dur]").forEach((inp) => {
+            inp.oninput = () => {
+              const [iStr, field] = inp.dataset.cfg.split(":");
+              const cfg = draft.exercises[Number(iStr)];
+              if (cfg) cfg[field] = Number(inp.value) || 0;
+            };
           });
           root.querySelectorAll("[data-sb-tread-rest]").forEach((btn) => {
             btn.onclick = () => {
@@ -2887,12 +2971,28 @@
             };
           });
           root.querySelectorAll("[data-set-wt]").forEach((inp) => {
-            inp.oninput = () => {
+            inp.onclick = () => {
               const [iStr, sStr] = inp.dataset.setWt.split(":");
-              const cfg = draft.exercises[Number(iStr)];
-              ensureSetWeights(cfg);
-              cfg.setWeights[Number(sStr)] = Storage.toKg(Number(inp.value) || 0, unit);
-              cfg.targetWeight = cfg.setWeights[0] || 0;
+              const i = Number(iStr);
+              const sIdx = Number(sStr);
+              const cfg = draft.exercises[i];
+              if (!cfg) return;
+              const ex = getExerciseById(cfg.exerciseId);
+              openNumpad({
+                label: `${ex ? ex.name : "Exercise"} • Set ${sIdx + 1} (${unit})`,
+                value: inp.value,
+                unitSuffix: unit,
+                allowDecimal: true,
+                step: unit === "lb" ? 5 : 2.5,
+                inputEl: inp,
+                onDone: (num) => {
+                  const v = Math.max(0, Number(num) || 0);
+                  ensureSetWeights(cfg);
+                  cfg.setWeights[sIdx] = Storage.toKg(v, unit);
+                  cfg.targetWeight = cfg.setWeights[0] || 0;
+                  inp.value = String(v);
+                },
+              });
             };
           });
           root.querySelectorAll("[data-sync-wt]").forEach((btn) => {
