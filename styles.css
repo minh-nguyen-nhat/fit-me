@@ -3663,6 +3663,8 @@ body.kb-open .modal-sheet.modal-picker-tall {
 
 /* Unified Superset Group Box (v56) */
 .ss-group-box {
+  flex: 0 0 auto;
+  flex-shrink: 0;
   border: 1.5px solid var(--ss-color, #38bdf8);
   border-radius: 16px;
   overflow: hidden;
