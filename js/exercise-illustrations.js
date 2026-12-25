@@ -1901,9 +1901,19 @@
         else body += mZone(hipX + 2, hipY + 1, deep ? 94 : 82, deep ? 82 : 90, 6.4, 4.6);
         body += torsoSide(shX, shY, hipX, hipY, 8.9, 7.1);
         body += athleteHead(shX, shY - 12, 7.0, shX, shY - 2, "right");
-        if (equipment === "Barbell") body += propBarbellSide(shX, shY, 10.2);
-        else if (equipment === "Dumbbell") body += propDumbbell(shX + 10, shY + 12);
-        else if (equipment === "Kettlebell") body += propKettlebell(shX + 10, shY + 12);
+        if (equipment === "Barbell") {
+          body += propBarbellSide(shX, shY, 10.2);
+          body += limbChain(shX, shY + 2, shX - 4, shY + 11, shX + 3, shY + 1, 4.0, 3.1, 2.4, SKIN);
+        } else if (equipment === "Dumbbell" || equipment === "Kettlebell") {
+          // Goblet hold: arm bent cleanly holding dumbbell/kettlebell at chest height
+          const hx = shX + 14, hy = shY + 12;
+          body += limbChain(shX, shY + 3, shX + 6, shY + 16, hx, hy, 4.2, 3.3, 2.5, SKIN);
+          body += hand(hx, hy, 2.3);
+          body += equipment === "Kettlebell" ? propKettlebell(hx + 2, hy + 2) : propDumbbell(hx + 2, hy + 1);
+        } else {
+          // Bodyweight counter-balance arms forward
+          body += limbChain(shX, shY + 3, shX + 13, shY + 4, shX + 24, shY + 5, 4.0, 3.1, 2.4, SKIN);
+        }
         if (pattern === "squat" && isPeak) body += arrow(120, 44, 120, 82);
         else if (pattern === "wall_sit") body += holdBadge("HOLD");
         break;
@@ -1912,13 +1922,27 @@
       case "lunge": {
         const deep = isPeak;
         const hipY = deep ? 80 : 68;
+        const shY = hipY - 28;
         body += legChain(76, hipY, deep ? 60 : 64, deep ? 102 : 90, 42, 108, 6.4, 4.4, 3.1, SKIN_BACK, SHORTS_BACK);
         body += shoe(42, 109, 1, deep ? 35 : 22);
         body += legChain(76, hipY, deep ? 102 : 92, deep ? 82 : 90, 104, 108, 6.9, 4.7, 3.2, SKIN, SHORTS);
         body += shoe(104, 109, 1);
         body += mZone(76, hipY, deep ? 101 : 91, deep ? 82 : 89, 6.4, 4.4);
-        body += torsoSide(76, hipY - 28, 76, hipY, 8.8, 6.9);
+        body += torsoSide(76, shY, 76, hipY, 8.8, 6.9);
         body += athleteHead(76, hipY - 40, 7.0, 76, hipY - 30, "right");
+        if (equipment === "Barbell") {
+          body += propBarbellSide(76, shY, 10.0);
+          body += limbChain(76, shY + 2, 72, shY + 11, 78, shY + 2, 4.0, 3.1, 2.4, SKIN);
+        } else if (equipment === "Dumbbell" || equipment === "Kettlebell") {
+          // Arm hanging straight down at side holding dumbbell or kettlebell clearly
+          const hx = 78, hy = hipY + 3;
+          body += limb(76, shY + 4, hx, hy, 4.2, 3.0, SKIN);
+          body += hand(hx, hy, 2.3);
+          body += equipment === "Kettlebell" ? propKettlebell(hx, hy + 2) : propDumbbell(hx, hy + 1);
+        } else {
+          // Bodyweight hands on hips/bent slightly
+          body += limbChain(76, shY + 4, 71, shY + 15, 76, hipY - 2, 3.9, 3.0, 2.3, SKIN);
+        }
         if (isPeak) body += arrow(124, 52, 124, 84);
         break;
       }
