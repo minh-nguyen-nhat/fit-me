@@ -2128,11 +2128,14 @@
               </label>`
             )
             .join("");
+          const ssDifferentSets = ssGroupList.length > 1 && new Set(ssGroupList.map((gi) => Number(draft.exercises[gi].sets) || 3)).size > 1;
           const ssConnector = sameSsNext
             ? `<div class="ss-connector" style="--ss-color:${ssCol}">
                 <button type="button" class="ss-connector-pill" data-sb-ss-rest="${esc(cfg.supersetGroup)}">
-                  ⇄ Between ${esc(cfg.supersetGroup)}${ssPos + 1} → ${esc(cfg.supersetGroup)}${ssPos + 2}: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
+                  ⇄ ${esc(cfg.supersetGroup)}${ssPos + 1} → ${esc(cfg.supersetGroup)}${ssPos + 2}: <strong>${Storage.formatSecs(ssBetweenSec)}</strong> ✎
                 </button>
+                ${ssDifferentSets ? `<button type="button" class="ss-action-chip" data-sb-ss-sync="${esc(cfg.supersetGroup)}" title="Match set count across superset">Sync Sets</button>` : ""}
+                <button type="button" class="ss-action-chip danger" data-sb-ss-ungroup="${esc(cfg.supersetGroup)}" title="Remove superset grouping">Ungroup</button>
               </div>`
             : "";
           return `
@@ -2630,6 +2633,32 @@
                   toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
                 },
               });
+            };
+          });
+          root.querySelectorAll("[data-sb-ss-sync]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsSync;
+              const members = draft.exercises.filter((e) => e.supersetGroup === grp);
+              const maxSets = Math.max(...members.map((m) => Number(m.sets) || 3));
+              members.forEach((m) => {
+                m.sets = maxSets;
+                ensureSetWeights(m);
+              });
+              draw();
+              toast(`Synced Superset ${grp} to ${maxSets} sets`);
+            };
+          });
+          root.querySelectorAll("[data-sb-ss-ungroup]").forEach((b) => {
+            b.onclick = () => {
+              const grp = b.dataset.sbSsUngroup;
+              draft.exercises.forEach((m) => {
+                if (m.supersetGroup === grp) {
+                  delete m.supersetGroup;
+                  delete m.supersetRestSec;
+                }
+              });
+              draw();
+              toast(`Ungrouped Superset ${grp}`);
             };
           });
           bindDragReorder(root, ".builder-ex-row", (fromIdx, toIdx) => {
@@ -5095,10 +5124,16 @@
           })
           .join("");
 
+        const woSsMembers = entry.supersetGroup ? wo.entries.filter((e) => e.supersetGroup === entry.supersetGroup) : [];
+        const woSsDiffSets = woSsMembers.length > 1 && new Set(woSsMembers.map((m) => m.sets.length)).size > 1;
         const connector =
           exIdx < wo.entries.length - 1
             ? sameSupersetNext
-              ? `<div class="ss-connector" style="--ss-color:${ssCol}"><button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}">⇄ Between ${esc(entry.supersetGroup)} exercises: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button></div>`
+              ? `<div class="ss-connector" style="--ss-color:${ssCol}">
+                  <button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}">⇄ Between ${esc(entry.supersetGroup)}: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button>
+                  ${woSsDiffSets ? `<button type="button" class="ss-action-chip" data-wo-ss-sync="${esc(entry.supersetGroup)}">Sync Sets</button>` : ""}
+                  <button type="button" class="ss-action-chip danger" data-wo-ss-ungroup="${esc(entry.supersetGroup)}">Ungroup</button>
+                </div>`
               : `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
             : "";
 
@@ -5434,6 +5469,56 @@
             toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
           },
         });
+      };
+    });
+    ov.querySelectorAll("[data-wo-ss-sync]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsSync;
+        const members = wo.entries.filter((e) => e.supersetGroup === grp);
+        const maxSets = Math.max(...members.map((m) => m.sets.length));
+        members.forEach((m) => {
+          while (m.sets.length < maxSets) {
+            const last = m.sets[m.sets.length - 1] || { weight: 0, reps: 10, durationSec: 45, completed: false };
+            m.sets.push({ ...last, completed: false });
+          }
+        });
+        const sess = getSessionById(wo.sessionId);
+        if (sess && sess.exercises) {
+          sess.exercises.forEach((c) => {
+            if (c.supersetGroup === grp) {
+              c.sets = maxSets;
+              ensureSetWeights(c);
+            }
+          });
+          save();
+        }
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+        toast(`Synced Superset ${grp} to ${maxSets} sets`);
+      };
+    });
+    ov.querySelectorAll("[data-wo-ss-ungroup]").forEach((b) => {
+      b.onclick = () => {
+        const grp = b.dataset.woSsUngroup;
+        wo.entries.forEach((m) => {
+          if (m.supersetGroup === grp) {
+            m.supersetGroup = null;
+            delete m.supersetRestSec;
+          }
+        });
+        const sess = getSessionById(wo.sessionId);
+        if (sess && sess.exercises) {
+          sess.exercises.forEach((c) => {
+            if (c.supersetGroup === grp) {
+              delete c.supersetGroup;
+              delete c.supersetRestSec;
+            }
+          });
+          save();
+        }
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+        toast(`Ungrouped Superset ${grp}`);
       };
     });
     ov.querySelectorAll("[data-wo-set-rest]").forEach((b) => {
