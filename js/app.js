@@ -358,16 +358,54 @@
     }, 2200);
   }
 
+  const THEME_MODE_KEY = "fit_me_theme_mode";
+  function getThemeMode() {
+    try {
+      const m = localStorage.getItem(THEME_MODE_KEY);
+      if (m === "auto" || m === "light" || m === "dark") return m;
+    } catch {}
+    return "auto";
+  }
+
+  function resolveThemeByTime() {
+    const h = new Date().getHours();
+    return h >= 6 && h < 18 ? "light" : "dark";
+  }
+
+  function setThemeMode(mode) {
+    try {
+      localStorage.setItem(THEME_MODE_KEY, mode);
+    } catch {}
+    // Always keep state.settings.theme strictly 'light' | 'dark' for Firestore rules compatibility
+    state.settings.theme = mode === "auto" ? resolveThemeByTime() : mode;
+    save();
+    applyTheme();
+  }
+
   function applyTheme() {
-    document.documentElement.setAttribute("data-theme", state.settings.theme || "dark");
+    const mode = getThemeMode();
+    if (mode === "auto") {
+      state.settings.theme = resolveThemeByTime();
+    }
+    const theme = state.settings.theme || "dark";
+    document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = state.settings.theme === "light" ? "#f3f6fb" : "#0b0f17";
+    if (meta) meta.content = theme === "light" ? "#f3f6fb" : "#0b0f17";
+    const toggleBtn = document.getElementById("btn-theme-toggle");
+    if (toggleBtn) {
+      toggleBtn.title = mode === "auto" ? `Theme: Auto (${theme})` : `Theme: ${mode === "light" ? "Light" : "Dark"}`;
+    }
     const icon = document.getElementById("theme-icon");
     if (icon) {
-      icon.innerHTML =
-        state.settings.theme === "light"
-          ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
-          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      if (mode === "auto") {
+        // Clock / auto-brightness icon
+        icon.innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" opacity="0.22"/>';
+      } else {
+        icon.innerHTML =
+          theme === "light"
+            ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
+            : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      }
     }
   }
 
@@ -6250,6 +6288,20 @@
             <button data-set-unit="lb" class="${state.settings.unit === "lb" ? "active" : ""}">lb</button>
           </div>
         </div>
+        <div class="flex-between card-flat" style="flex-wrap:wrap;gap:8px">
+          <div>
+            <strong>Appearance</strong>
+            <div class="small muted">Auto: Light 06:00–18:00 • Dark 18:00–06:00</div>
+          </div>
+          <div class="segmented">
+            ${["auto", "light", "dark"]
+              .map(
+                (m) =>
+                  `<button type="button" data-set-theme="${m}" class="${getThemeMode() === m ? "active" : ""}">${m === "auto" ? "Auto" : m === "light" ? "Light" : "Dark"}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
         <div class="flex-between card-flat">
           <div>
             <strong>Timer Chimes</strong>
@@ -6311,6 +6363,14 @@
             openSettingsModal();
           };
         }
+        root.querySelectorAll("[data-set-theme]").forEach((b) => {
+          b.onclick = () => {
+            const m = b.dataset.setTheme;
+            setThemeMode(m);
+            openSettingsModal();
+            toast(m === "auto" ? `Theme: Auto (${state.settings.theme})` : `Theme: ${m === "light" ? "Light" : "Dark"}`);
+          };
+        });
         root.querySelectorAll("[data-set-unit]").forEach((b) => {
           b.onclick = () => {
             state.settings.unit = b.dataset.setUnit;
@@ -6383,10 +6443,21 @@
       btn.onclick = () => switchTab(btn.dataset.tab);
     });
     document.getElementById("btn-theme-toggle").onclick = () => {
-      state.settings.theme = state.settings.theme === "light" ? "dark" : "light";
-      save();
-      applyTheme();
+      const order = ["auto", "light", "dark"];
+      const next = order[(order.indexOf(getThemeMode()) + 1) % order.length];
+      setThemeMode(next);
+      toast(next === "auto" ? `Theme: Auto (${state.settings.theme})` : `Theme: ${next === "light" ? "Light" : "Dark"}`);
     };
+    // Keep Auto theme synced with real time (every 5 min + on app return)
+    setInterval(() => {
+      if (getThemeMode() === "auto") {
+        const expected = resolveThemeByTime();
+        if (state.settings.theme !== expected) applyTheme();
+      }
+    }, 300000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && getThemeMode() === "auto") applyTheme();
+    });
     document.getElementById("btn-settings").onclick = openSettingsModal;
     const syncHeaderBtn = document.getElementById("btn-sync-status");
     if (syncHeaderBtn) syncHeaderBtn.onclick = openSettingsModal;
