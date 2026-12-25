@@ -524,6 +524,293 @@
     const v = Number(km) || 0;
     return `${v < 10 ? v.toFixed(2) : v.toFixed(1)} km`;
   }
+  function estimate1RM(weightKg, reps) {
+    const w = Number(weightKg) || 0;
+    const r = Number(reps) || 0;
+    if (w <= 0 || r <= 0) return 0;
+    return r === 1 ? w : w * (1 + r / 30);
+  }
+  function getExerciseRecords(exerciseId) {
+    let bestWeightKg = 0;
+    let best1RM = 0;
+    let bestReps = 0;
+    let bestSpeedKph = 0;
+    let bestSec = 0;
+    const points = [];
+    const sorted = state.workoutHistory
+      .slice()
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+    for (const wo of sorted) {
+      for (const en of wo.entries || []) {
+        if (en.exerciseId !== exerciseId) continue;
+        let maxW = 0, maxR = 0, maxSpd = 0, maxSec = 0, max1rm = 0;
+        for (const st of en.sets || []) {
+          if (st.completed === false || st.tag === "W") continue;
+          const w = Number(st.weight) || 0;
+          const r = Number(st.reps) || 0;
+          const spd = Number(st.speedKph) || 0;
+          const sec = Number(st.durationSec) || 0;
+          if (w > maxW) maxW = w;
+          if (r > maxR) maxR = r;
+          if (spd > maxSpd) maxSpd = spd;
+          if (sec > maxSec) maxSec = sec;
+          const rm = estimate1RM(w, r);
+          if (rm > max1rm) max1rm = rm;
+        }
+        if (maxW > bestWeightKg) bestWeightKg = maxW;
+        if (max1rm > best1RM) best1RM = max1rm;
+        if (maxR > bestReps) bestReps = maxR;
+        if (maxSpd > bestSpeedKph) bestSpeedKph = maxSpd;
+        if (maxSec > bestSec) bestSec = maxSec;
+        if (maxW > 0 || maxR > 0 || maxSpd > 0 || maxSec > 0) {
+          points.push({ date: wo.date, weight: maxW, reps: maxR, oneRM: max1rm, speedKph: maxSpd, sec: maxSec });
+        }
+      }
+    }
+    return { bestWeightKg, best1RM, bestReps, bestSpeedKph, bestSec, points };
+  }
+  function getExerciseLastNote(exerciseId) {
+    const sorted = state.workoutHistory
+      .slice()
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    for (const wo of sorted) {
+      for (const en of wo.entries || []) {
+        if (en.exerciseId === exerciseId && en.note && String(en.note).trim()) {
+          return String(en.note).trim();
+        }
+      }
+    }
+    return "";
+  }
+  function getProgressionHint(ex, entry, unit) {
+    if (!ex || !entry || !Array.isArray(entry.sets)) return "";
+    const isRun = isRunningEx(ex);
+    const prevSets = entry.sets.map((s) => s.prev).filter(Boolean);
+    if (!prevSets.length) return "";
+    if (isRun) {
+      const topSpd = Math.max(...prevSets.map((p) => Number(p.speedKph) || 0));
+      if (topSpd > 0) return `Next: try ${(topSpd + 0.5).toFixed(1)} kph (+0.5)`;
+      return "";
+    }
+    if (ex.countType === "timer") {
+      const topSec = Math.max(...prevSets.map((p) => Number(p.durationSec) || 0));
+      if (topSec > 0) return `Next: try ${Storage.formatSecs(topSec + 5)} (+5s)`;
+      return "";
+    }
+    const topWt = Math.max(...prevSets.map((p) => Number(p.weight) || 0));
+    const topRep = Math.max(...prevSets.map((p) => Number(p.reps) || 0));
+    if (topWt > 0) {
+      const stepKg = unit === "lb" ? Storage.toKg(5, "lb") : 2.5;
+      return `Next: try ${Storage.formatWeight(topWt + stepKg, unit)} or ${topRep + 1} reps`;
+    }
+    if (topRep > 0) return `Next: try ${topRep + 1} reps (+1)`;
+    return "";
+  }
+  function computeWeeklyStreak(workouts) {
+    if (!workouts || !workouts.length) return 0;
+    const weekKeys = new Set(
+      workouts.map((w) => {
+        const ws = startOfWeekSun(new Date(w.date));
+        return `${ws.getFullYear()}-${ws.getMonth()}-${ws.getDate()}`;
+      })
+    );
+    let streak = 0;
+    const cursor = startOfWeekSun(new Date());
+    const curKey = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`;
+    if (!weekKeys.has(curKey)) {
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    while (true) {
+      const k = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`;
+      if (!weekKeys.has(k)) break;
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    return streak;
+  }
+  function renderExerciseProgressSvg(points, unit, mode) {
+    if (!points || points.length < 2) return "";
+    const vals = points.map((p) =>
+      mode === "speed" ? p.speedKph : mode === "timer" ? p.sec : mode === "weight" ? Storage.fromKg(p.weight, unit) : p.reps
+    );
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = Math.max(1, maxV - minV);
+    const W = 320;
+    const H = 110;
+    const padX = 14;
+    const padY = 14;
+    const xStep = (W - padX * 2) / Math.max(1, vals.length - 1);
+    const pts = vals.map((v, i) => {
+      const x = padX + i * xStep;
+      const y = H - padY - ((v - minV) / span) * (H - padY * 2);
+      return [x, y];
+    });
+    const dLine = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    const dArea = `${dLine} L${pts[pts.length - 1][0].toFixed(1)},${(H - padY).toFixed(1)} L${pts[0][0].toFixed(1)},${(H - padY).toFixed(1)} Z`;
+    const lblUnit = mode === "speed" ? "kph" : mode === "timer" ? "s" : mode === "weight" ? unit : "reps";
+    return `
+      <div class="progress-chart-box">
+        <div class="flex-between small muted" style="margin-bottom:4px">
+          <span>Progress (${vals.length} sessions)</span>
+          <strong style="color:var(--accent)">Peak: ${maxV} ${lblUnit}</strong>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" class="progress-chart-svg" preserveAspectRatio="none">
+          <path d="${dArea}" fill="rgba(163, 230, 53, 0.14)"/>
+          <path d="${dLine}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          ${pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent)"/>`).join("")}
+        </svg>
+        <div class="flex-between small dim" style="font-size:10px">
+          <span>${new Date(points[0].date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+          <span>${new Date(points[points.length - 1].date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+        </div>
+      </div>
+    `;
+  }
+  function openPaceCalculatorModal(currentKph, onApply) {
+    let kph = Math.max(0.5, Math.min(40, Number(currentKph) || 8));
+    const draw = () => {
+      const totalSec = Math.round(3600 / kph);
+      const pm = Math.floor(totalSec / 60);
+      const ps = totalSec % 60;
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">Speed ⇄ Pace</h3>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label">Speed (kph)</label>
+              <input type="text" inputmode="none" readonly class="text-input numpad-field" id="pc-kph" value="${kph}" style="text-align:center;font-weight:800"/>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Pace (min/km)</label>
+              <div class="flex-row" style="gap:4px;align-items:center">
+                <input type="text" inputmode="none" readonly class="text-input numpad-field" id="pc-pm" value="${pm}" style="text-align:center;font-weight:800"/>
+                <span class="bold">:</span>
+                <input type="text" inputmode="none" readonly class="text-input numpad-field" id="pc-ps" value="${String(ps).padStart(2, "0")}" style="text-align:center;font-weight:800"/>
+              </div>
+            </div>
+          </div>
+          <div class="flex-row flex-wrap" style="gap:6px">
+            <span class="small muted">Presets:</span>
+            ${[[5, "Walk 5 kph"], [8.5, "Easy 7:03"], [10, "6:00/km"], [12, "5:00/km"], [15, "4:00/km"]]
+              .map(([v, lbl]) => `<button type="button" class="focus-select-chip ${Math.abs(kph - v) < 0.1 ? "active" : ""}" data-pc-pre="${v}">${lbl}</button>`)
+              .join("")}
+          </div>
+          <button type="button" class="btn btn-primary btn-block" id="pc-apply">Apply ${kph} kph (${formatPaceFromKph(kph)})</button>
+        </div>
+        `,
+        (root) => {
+          const kIn = root.querySelector("#pc-kph");
+          const mIn = root.querySelector("#pc-pm");
+          const sIn = root.querySelector("#pc-ps");
+          if (kIn) kIn.onclick = () => openNumpad({ label: "Speed (kph)", value: String(kph), unitSuffix: "kph", allowDecimal: true, step: 0.5, inputEl: kIn, onDone: (n) => { kph = Math.max(0.5, Math.min(40, Number(n) || kph)); draw(); } });
+          if (mIn) mIn.onclick = () => openNumpad({ label: "Pace Minutes", value: String(pm), unitSuffix: "min", allowDecimal: false, step: 1, inputEl: mIn, onDone: (n) => { const sec = Math.max(1, Math.round(Number(n) || 0)) * 60 + ps; kph = Math.max(0.5, Math.min(40, Math.round((3600 / sec) * 10) / 10)); draw(); } });
+          if (sIn) sIn.onclick = () => openNumpad({ label: "Pace Seconds", value: String(ps), unitSuffix: "sec", allowDecimal: false, step: 5, inputEl: sIn, onDone: (n) => { const sec = Math.max(1, pm * 60 + Math.min(59, Math.max(0, Math.round(Number(n) || 0)))); kph = Math.max(0.5, Math.min(40, Math.round((3600 / sec) * 10) / 10)); draw(); } });
+          root.querySelectorAll("[data-pc-pre]").forEach((b) => {
+            b.onclick = () => { kph = Number(b.dataset.pcPre); draw(); };
+          });
+          const ap = root.querySelector("#pc-apply");
+          if (ap) ap.onclick = () => { closeModal(); if (onApply) onApply(kph); };
+        }
+      );
+    };
+    draw();
+  }
+  function openIntervalTimerModal(workSec = 30, restSec = 60, rounds = 6, onApplyTotal) {
+    let wS = workSec;
+    let rS = restSec;
+    let rN = rounds;
+    let running = false;
+    let phase = "work"; // work | rest
+    let round = 1;
+    let rem = wS;
+    let handle = null;
+    const stop = () => { if (handle) { clearInterval(handle); handle = null; } running = false; };
+    const draw = () => {
+      const totalPlanned = (wS + rS) * rN;
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">Interval Timer</h3>
+          <button type="button" class="icon-btn" id="iv-close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:12px;text-align:center">
+          <p class="small muted" style="margin:0">No treadmill sync needed — tap Start once the belt reaches speed.</p>
+          <div class="guided-timer-box" style="padding:18px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border-strong)">
+            <div class="small bold" style="color:${phase === "work" ? "var(--accent)" : "#38bdf8"};letter-spacing:0.08em">${phase === "work" ? "WORK" : "REST"} • ROUND ${round}/${rN}</div>
+            <div style="font-size:48px;font-weight:900;font-variant-numeric:tabular-nums;margin:4px 0" id="iv-clock">${Storage.formatSecs(rem)}</div>
+            <div class="flex-row" style="justify-content:center;gap:8px;margin-top:8px">
+              <button type="button" class="btn ${running ? "btn-secondary" : "btn-primary"}" id="iv-toggle">${running ? "⏸ Pause" : "▶ Start"}</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="iv-skip">Skip →</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="iv-reset">Reset</button>
+            </div>
+          </div>
+          <div class="form-row-2" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+            <div class="form-group" style="margin:0"><label class="form-label">Work (s)</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-w" value="${wS}" style="text-align:center"/></div>
+            <div class="form-group" style="margin:0"><label class="form-label">Rest (s)</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-r" value="${rS}" style="text-align:center"/></div>
+            <div class="form-group" style="margin:0"><label class="form-label">Rounds</label><input type="text" inputmode="none" readonly class="text-input numpad-field" id="iv-n" value="${rN}" style="text-align:center"/></div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-block" id="iv-log">Log Total (${Storage.formatSecs(totalPlanned)}) to Set</button>
+        </div>
+        `,
+        (root) => {
+          const advance = () => {
+            if (phase === "work" && rS > 0) {
+              phase = "rest";
+              rem = rS;
+            } else {
+              if (round >= rN) {
+                stop();
+                if (state.settings.soundEnabled) Audio.playWorkoutDone();
+                toast("Interval complete!");
+                draw();
+                return;
+              }
+              round += 1;
+              phase = "work";
+              rem = wS;
+            }
+            if (state.settings.soundEnabled) Audio.playGo();
+            draw();
+          };
+          const closeB = root.querySelector("#iv-close");
+          if (closeB) closeB.onclick = () => { stop(); closeModal(); };
+          const tog = root.querySelector("#iv-toggle");
+          if (tog) tog.onclick = () => {
+            if (running) { stop(); draw(); return; }
+            running = true;
+            if (state.settings.soundEnabled) Audio.playGo();
+            handle = setInterval(() => {
+              rem -= 1;
+              if (rem > 0 && rem <= 3 && state.settings.soundEnabled) Audio.playCountdownTick();
+              if (rem <= 0) { advance(); return; }
+              const clk = document.getElementById("iv-clock");
+              if (clk) clk.textContent = Storage.formatSecs(rem);
+            }, 1000);
+            draw();
+          };
+          const sk = root.querySelector("#iv-skip");
+          if (sk) sk.onclick = () => advance();
+          const rs = root.querySelector("#iv-reset");
+          if (rs) rs.onclick = () => { stop(); phase = "work"; round = 1; rem = wS; draw(); };
+          const wIn = root.querySelector("#iv-w");
+          if (wIn) wIn.onclick = () => openNumpad({ label: "Work Seconds", value: String(wS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: wIn, onDone: (n) => { stop(); wS = Math.max(5, Math.round(Number(n) || 30)); phase = "work"; round = 1; rem = wS; draw(); } });
+          const rIn = root.querySelector("#iv-r");
+          if (rIn) rIn.onclick = () => openNumpad({ label: "Rest Seconds", value: String(rS), unitSuffix: "s", allowDecimal: false, step: 5, inputEl: rIn, onDone: (n) => { stop(); rS = Math.max(0, Math.round(Number(n) || 0)); phase = "work"; round = 1; rem = wS; draw(); } });
+          const nIn = root.querySelector("#iv-n");
+          if (nIn) nIn.onclick = () => openNumpad({ label: "Rounds", value: String(rN), unitSuffix: "rds", allowDecimal: false, step: 1, inputEl: nIn, onDone: (n) => { stop(); rN = Math.max(1, Math.min(30, Math.round(Number(n) || 6))); phase = "work"; round = 1; rem = wS; draw(); } });
+          const lg = root.querySelector("#iv-log");
+          if (lg) lg.onclick = () => { stop(); closeModal(); if (onApplyTotal) onApplyTotal(totalPlanned); };
+        },
+        { onClose: stop }
+      );
+    };
+    draw();
+  }
 
   function formatPrevSet(prev, unit) {
     if (!prev) return "—";
@@ -1560,6 +1847,7 @@
       thisWeekWorkouts.some((w) => w.sessionId === sid && new Date(w.date).getDay() === dayIdx);
     const heroSess = todaySessions.find((x) => !isFinishedOn(x.id, todayIdx)) || todaySessions[0];
     const heroDone = todaySessions.length > 0 && todaySessions.every((x) => isFinishedOn(x.id, todayIdx));
+    const weekStreak = computeWeeklyStreak(state.workoutHistory);
 
     const scheduleRows = DAYS_SHORT.map((label, dayIdx) => {
       const ids = (plan.schedule && plan.schedule[dayIdx]) || [];
@@ -1608,6 +1896,7 @@
           <div class="hero-top">
             <div class="hero-kicker">
               <span>${DAYS_FULL[todayIdx]} • Active Plan</span>
+              ${weekStreak > 0 ? `<span class="streak-badge">🔥 ${weekStreak}w streak</span>` : ""}
               ${heroDone ? '<span class="finished-badge">✓ Finished</span>' : ""}
             </div>
             ${
@@ -3620,6 +3909,11 @@
             ? `<div class="small muted">Best session volume: <strong style="color:var(--accent)">${Storage.formatWeight(bestVol, unit, 0)}</strong></div>`
             : ""
         }
+        ${(() => {
+          const rec = getExerciseRecords(ex.id);
+          const mode = isRunningEx(ex) ? "speed" : ex.countType === "timer" ? "timer" : rec.bestWeightKg > 0 ? "weight" : "reps";
+          return renderExerciseProgressSvg(rec.points, unit, mode);
+        })()}
         <div class="card-flat">
           <div class="form-label" style="margin-bottom:8px">Quick-Log a Set</div>
           <div class="flex-row flex-wrap">
@@ -3911,7 +4205,7 @@
     for (const wo of workouts) {
       const seenInWo = new Set();
       for (const en of wo.entries || []) {
-        const doneSets = (en.sets || []).filter((s) => s.completed).length;
+        const doneSets = (en.sets || []).filter((s) => s.completed && s.tag !== "W").length;
         if (!doneSets) continue;
         const ex = getExerciseById(en.exerciseId);
         if (!ex) continue;
@@ -4050,6 +4344,16 @@
     // Training Frequency Body Map
     const freqWo = getHistoryForPeriod(ui.reportPeriod);
     const { counts, lastTrained, sessionsByMuscle } = computeMuscleFrequency(freqWo);
+    const allTimeFreq = computeMuscleFrequency(allWo);
+    const recoveredMuscles = FOCUS_AREAS.filter((m) => m !== "Full Body")
+      .map((m) => {
+        const dt = allTimeFreq.lastTrained[m];
+        const days = dt ? Math.floor((Date.now() - new Date(dt).getTime()) / 86400000) : null;
+        return { name: m, days };
+      })
+      .filter((x) => x.days === null || x.days >= 5)
+      .sort((a, b) => (b.days ?? 999) - (a.days ?? 999))
+      .slice(0, 3);
     const hasHistory = Object.values(counts).some((v) => v > 0);
     const sortedMuscles = Object.entries(counts).sort((a, b) => b[1] - a[1]);
     const topSets = sortedMuscles.length ? sortedMuscles[0][1] : 1;
@@ -4065,6 +4369,13 @@
            </div>`
         : hasHistory
         ? `<div class="small dim" style="text-align:center">Tap any muscle region on the map to inspect details</div>`
+        : "";
+    const recoveryHintHtml =
+      allWo.length && recoveredMuscles.length
+        ? `<div class="recovery-hint-box">
+             <span class="small bold" style="color:var(--accent)">Ready to Train:</span>
+             <span class="small muted">${recoveredMuscles.map((m) => `${esc(m.name)} (${m.days == null ? "not yet" : `${m.days}d rest`})`).join(" • ")}</span>
+           </div>`
         : "";
 
     // Weight Log
@@ -4401,6 +4712,7 @@
 
           ${BodyMap.renderBodyMap(counts, { selectedMuscle: ui.selectedMuscle, hasHistory })}
           <div class="mt-8">${selInfo}</div>
+          ${recoveryHintHtml}
 
           ${
             sortedMuscles.length
@@ -5961,16 +6273,31 @@
         const plateHint = isRun ? "" : formatPlateHint(ex, entry, unit);
         const paceHint = isRun && entry.sets[0] ? formatPaceFromKph(entry.sets[0].speedKph ?? rDef.speedKph) : "";
         const distHint = isRun ? formatKm(calcEntryDistanceKm(entry.sets)) : "";
+        const exRec = getExerciseRecords(entry.exerciseId);
+        const progHint = getProgressionHint(ex, entry, unit);
+        const lastNote = getExerciseLastNote(entry.exerciseId);
 
         const rows = entry.sets
           .map((st, sIdx) => {
             const running = ui.setTimer && ui.setTimer.exIdx === exIdx && ui.setTimer.setIdx === sIdx;
+            const tag = st.tag || "";
+            const tagLbl = tag || String(sIdx + 1);
+            const tagCls = tag === "W" ? "tag-w" : tag === "D" ? "tag-d" : tag === "F" ? "tag-f" : "";
+            const isPR =
+              st.completed &&
+              tag !== "W" &&
+              (isRun
+                ? Number(st.speedKph) > 0 && Number(st.speedKph) > exRec.bestSpeedKph
+                : isTimer
+                  ? Number(st.durationSec) > 0 && Number(st.durationSec) > exRec.bestSec
+                  : Number(st.weight) > 0 && Number(st.weight) > exRec.bestWeightKg);
+            const setNumBtn = `<button type="button" class="wo-set-num ${tagCls}" data-wo-tag="${exIdx}:${sIdx}" title="Tap to cycle: Normal / Warm-up (W) / Drop (D) / Failure (F)">${esc(tagLbl)}${isPR ? `<span class="pr-dot" title="New PR!">🏆</span>` : ""}</button>`;
             if (isRun) {
               const spd = st.speedKph ?? rDef.speedKph;
               const inc = st.inclinePct ?? rDef.inclinePct;
               return `
                 <div class="wo-set-row ${st.completed ? "done" : ""}">
-                  <span class="wo-set-num">${sIdx + 1}</span>
+                  ${setNumBtn}
                   ${
                     isTread
                       ? `<input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${spd}" data-wo-spd="${exIdx}:${sIdx}" aria-label="Speed kph"/>
@@ -5985,7 +6312,7 @@
             }
             return `
               <div class="wo-set-row ${st.completed ? "done" : ""}">
-                <span class="wo-set-num">${sIdx + 1}</span>
+                ${setNumBtn}
                 <span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, unit)}</span>
                 <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${Storage.fromKg(st.weight || 0, unit)}" data-wo-wt="${exIdx}:${sIdx}" aria-label="Weight"/>
                 ${
@@ -6029,7 +6356,9 @@
                       : ""
                   }
                 </div>
-                <div class="small muted">${isRun ? `Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> • ~<strong data-wo-dist="${exIdx}">${distHint}</strong> • ` : ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
+                <div class="small muted">${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button> • ~<strong data-wo-dist="${exIdx}">${distHint}</strong> • <button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button> • ` : ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
+                ${progHint ? `<div class="prog-hint-pill">↗ ${esc(progHint)}</div>` : ""}
+                <input type="text" class="wo-ex-note-in" data-wo-note="${exIdx}" value="${esc(entry.note || "")}" placeholder="${lastNote ? `Prev note: ${esc(lastNote)}` : "📝 Add note (optional)..."}"/>
               </div>
               <div class="wo-ex-actions">
                 <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
@@ -6465,6 +6794,57 @@
       };
     });
     ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = () => openReplaceExerciseModal(Number(b.dataset.woReplace))));
+    ov.querySelectorAll("[data-wo-tag]").forEach((b) => {
+      b.onclick = () => {
+        const [eI, sI] = b.dataset.woTag.split(":").map(Number);
+        const st = wo.entries[eI] && wo.entries[eI].sets[sI];
+        if (!st) return;
+        const order = ["", "W", "D", "F"];
+        const cur = order.indexOf(st.tag || "");
+        st.tag = order[(cur + 1) % order.length];
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+        const label = st.tag === "W" ? "Warm-up (excluded from volume/PR)" : st.tag === "D" ? "Drop set" : st.tag === "F" ? "Failure set" : "Normal set";
+        toast(`Set ${sI + 1}: ${label}`);
+      };
+    });
+    ov.querySelectorAll("[data-wo-note]").forEach((inp) => {
+      inp.oninput = () => {
+        const eI = Number(inp.dataset.woNote);
+        if (wo.entries[eI]) {
+          wo.entries[eI].note = inp.value;
+          persistActiveWorkout();
+        }
+      };
+    });
+    ov.querySelectorAll("[data-wo-pace-calc]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.woPaceCalc);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const curKph = entry.sets[0] && entry.sets[0].speedKph != null ? entry.sets[0].speedKph : 8;
+        openPaceCalculatorModal(curKph, (newKph) => {
+          entry.sets.forEach((s) => (s.speedKph = newKph));
+          persistActiveWorkout();
+          renderWorkoutOverlay();
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-interval]").forEach((b) => {
+      b.onclick = () => {
+        const eI = Number(b.dataset.woInterval);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        openIntervalTimerModal(30, 60, 6, (totalSec) => {
+          if (entry.sets[0]) {
+            entry.sets[0].durationSec = totalSec;
+            persistActiveWorkout();
+            renderWorkoutOverlay();
+            toast(`Set duration updated to ${Storage.formatSecs(totalSec)}`);
+          }
+        });
+      };
+    });
     ov.querySelectorAll("[data-wo-spd]").forEach((inp) => {
       inp.onclick = () => {
         const [eI, sI] = inp.dataset.woSpd.split(":").map(Number);
@@ -6924,8 +7304,8 @@
       totalPlanned += en.sets.length;
       en.sets.forEach((s) => {
         if (s.completed) {
-          totalSets += 1;
-          if (s.reps) totalVolume += (Number(s.weight) || 0) * s.reps;
+          if (s.tag !== "W") totalSets += 1;
+          if (s.reps && s.tag !== "W") totalVolume += (Number(s.weight) || 0) * s.reps;
         }
       });
     });
