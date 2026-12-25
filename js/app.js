@@ -44,7 +44,10 @@
     exSearch: "",
     exCategory: "all", // all | gym | calisthenics | custom
     exArea: "All",
-    exEquipment: "All",
+    exAreas: [],
+    exEquips: [],
+    exAreaPanelOpen: false,
+    exEquipPanelOpen: false,
     exCountType: "all", // all | reps | timer
     exLimit: 40,
     exFiltersOpen: false,
@@ -1693,8 +1696,6 @@
       </section>
     `;
 
-    const heroQuickBtn = document.getElementById("btn-hero-quick-ex");
-    if (heroQuickBtn) heroQuickBtn.onclick = () => openQuickStandaloneExercisePicker();
     container.querySelectorAll("[data-go-tab]").forEach((b) => {
       b.onclick = () => switchTab(b.dataset.goTab);
     });
@@ -1976,8 +1977,6 @@
 
     const openNew = () => openSessionBuilder(null);
     document.getElementById("btn-new-session").onclick = openNew;
-    const histBtn = document.getElementById("btn-go-history");
-    if (histBtn) histBtn.onclick = () => { ui.reportTab = "history"; switchTab("report"); };
     const tplBtn = document.getElementById("btn-session-templates");
     if (tplBtn) tplBtn.onclick = () => openSessionTemplatesModal();
     const guideBtn = document.getElementById("btn-level-guide");
@@ -2368,7 +2367,7 @@
           const ssBlockOpen = isSsStart
             ? `<div class="ss-group-box" style="--ss-color:${ssCol}">
                 <div class="ss-group-head">
-                  <span class="ss-group-title">⇄ Superset ${esc(cfg.supersetGroup)}</span>
+                  <span class="ss-group-title" style="display:inline-flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset ${esc(cfg.supersetGroup)}</span>
                   <div class="ss-group-actions">
                     ${ssDifferentSets ? `<button type="button" class="ss-action-chip" data-sb-ss-sync="${esc(cfg.supersetGroup)}">Sync Sets</button>` : ""}
                     <button type="button" class="ss-action-chip danger" data-sb-ss-ungroup="${esc(cfg.supersetGroup)}">Ungroup</button>
@@ -2460,7 +2459,7 @@
                 isRun
                   ? `<div class="set-weights-strip">
                       <div class="set-weights-head">
-                        <span>Pace ≈ <strong style="color:var(--accent)" data-pace-lbl="${idx}">${formatPaceFromKph(cfg.targetSpeedKph ?? rDef.speedKph)}</strong>${isTread ? ` • Incline <strong data-incline-lbl="${idx}">${cfg.targetInclinePct ?? rDef.inclinePct}%</strong>` : ""}</span>
+                        <span>Pace ≈ <strong style="color:var(--accent)" data-pace-lbl="${idx}">${formatPaceFromKph(cfg.targetSpeedKph ?? rDef.speedKph)}</strong> • ~<strong data-dist-lbl="${idx}">${formatKm(calcEntryDistanceKm([{ speedKph: cfg.targetSpeedKph ?? rDef.speedKph, durationSec: cfg.targetSec || rDef.sec }]))}</strong>${isTread ? ` • Incline <strong data-incline-lbl="${idx}">${cfg.targetInclinePct ?? rDef.inclinePct}%</strong>` : ""}</span>
                         ${isTread ? (inSsBlock ? "" : `<button type="button" class="inline-rest-link" data-sb-tread-rest="${idx}">Rest: ${Storage.formatSecs(cfg.restSec ?? 60)} ✎</button>`) : `<span class="muted">Outdoor</span>`}
                       </div>
                     </div>`
@@ -2848,10 +2847,6 @@
 
           const nameIn = root.querySelector("#sb-name");
           if (nameIn) nameIn.oninput = () => (draft.name = nameIn.value);
-          const descIn = root.querySelector("#sb-desc");
-          if (descIn) descIn.oninput = () => (draft.description = descIn.value);
-          const restBetweenIn = root.querySelector("#sb-rest-between");
-          if (restBetweenIn) restBetweenIn.oninput = () => (draft.restBetweenExSec = Math.max(0, Number(restBetweenIn.value) || 0));
 
           const goPicker = root.querySelector("#sb-go-picker");
           if (goPicker) goPicker.onclick = () => { builderTab = "picker"; draw(); };
@@ -3160,6 +3155,8 @@
                     inp.value = String(v);
                     const paceEl = root.querySelector(`[data-pace-lbl="${i}"]`);
                     if (paceEl) paceEl.textContent = formatPaceFromKph(v);
+                    const distEl = root.querySelector(`[data-dist-lbl="${i}"]`);
+                    if (distEl) distEl.textContent = formatKm(calcEntryDistanceKm([{ speedKph: v, durationSec: cfg.targetSec || 900 }]));
                   },
                 });
               } else if (field === "targetInclinePct") {
@@ -3287,8 +3284,8 @@
       if (ui.exCategory === "calisthenics" && e.category !== "calisthenics") return false;
       if (ui.exCategory === "warmup" && e.category !== "warmup") return false;
       if (ui.exCategory === "stretch" && e.category !== "stretch") return false;
-      if (ui.exArea !== "All" && e.focusArea !== ui.exArea) return false;
-      if (ui.exEquipment !== "All" && e.equipment !== ui.exEquipment) return false;
+      if (ui.exAreas.length && !ui.exAreas.includes(e.focusArea)) return false;
+      if (ui.exEquips.length && !ui.exEquips.includes(e.equipment)) return false;
       if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
       if (q) {
         const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
@@ -3303,7 +3300,7 @@
     const visible = filtered.slice(0, ui.exLimit);
 
     const activeFilterCount =
-      (ui.exArea !== "All" ? 1 : 0) + (ui.exEquipment !== "All" ? 1 : 0) + (ui.exCountType !== "all" ? 1 : 0);
+      ui.exAreas.length + ui.exEquips.length + (ui.exCountType !== "all" ? 1 : 0);
     container.innerHTML = `
       <section class="view-section">
         <div class="ex-sticky">
@@ -3343,22 +3340,52 @@
                 )
                 .join("")}
             </div>
-            <div class="filter-select-row">
-              <select class="select-input" id="ex-area-sel" aria-label="Filter by focus area">
-                <option value="All" ${ui.exArea === "All" ? "selected" : ""}>All Focus Areas</option>
-                ${FOCUS_AREAS.map((a) => `<option value="${esc(a)}" ${ui.exArea === a ? "selected" : ""}>${esc(a)}</option>`).join("")}
-              </select>
-              <select class="select-input" id="ex-equip-sel" aria-label="Filter by equipment">
-                <option value="All" ${ui.exEquipment === "All" ? "selected" : ""}>All Equipment</option>
-                ${EQUIPMENT_LIST.map((eq) => `<option value="${esc(eq)}" ${ui.exEquipment === eq ? "selected" : ""}>${esc(eq)}</option>`).join("")}
-              </select>
+            <div class="sb-meta-pills">
+              <button type="button" class="sb-meta-pill ${ui.exAreaPanelOpen || ui.exAreas.length ? "active" : ""}" id="ex-area-toggle">
+                Focus: <strong>${ui.exAreas.length ? (ui.exAreas.length === 1 ? esc(ui.exAreas[0]) : `${ui.exAreas.length} selected`) : "All"}</strong> ${ui.exAreaPanelOpen ? "▴" : "▾"}
+              </button>
+              <button type="button" class="sb-meta-pill ${ui.exEquipPanelOpen || ui.exEquips.length ? "active" : ""}" id="ex-equip-toggle">
+                Equip: <strong>${ui.exEquips.length ? (ui.exEquips.length === 1 ? esc(ui.exEquips[0]) : `${ui.exEquips.length} selected`) : "All"}</strong> ${ui.exEquipPanelOpen ? "▴" : "▾"}
+              </button>
             </div>
+            ${
+              ui.exAreaPanelOpen
+                ? `<div class="sb-expand-panel">
+                    <div class="flex-between" style="margin-bottom:6px">
+                      <span class="small muted">Focus Areas (${ui.exAreas.length || "All"})</span>
+                      ${ui.exAreas.length ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="ex-area-clear">Clear</button>` : `<span class="small dim">Tap multiple</span>`}
+                    </div>
+                    <div class="focus-chip-grid">
+                      ${FOCUS_AREAS.map((a) => {
+                        const on = ui.exAreas.includes(a);
+                        return `<button type="button" class="focus-select-chip ${on ? "active" : ""}" data-ex-parea="${esc(a)}">${on ? "✓ " : ""}${esc(a)}</button>`;
+                      }).join("")}
+                    </div>
+                  </div>`
+                : ""
+            }
+            ${
+              ui.exEquipPanelOpen
+                ? `<div class="sb-expand-panel">
+                    <div class="flex-between" style="margin-bottom:6px">
+                      <span class="small muted">Equipment (${ui.exEquips.length || "All"})</span>
+                      ${ui.exEquips.length ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="ex-equip-clear">Clear</button>` : `<span class="small dim">Tap multiple</span>`}
+                    </div>
+                    <div class="focus-chip-grid">
+                      ${EQUIPMENT_LIST.map((eq) => {
+                        const on = ui.exEquips.includes(eq);
+                        return `<button type="button" class="focus-select-chip ${on ? "active" : ""}" data-ex-pequip="${esc(eq)}">${on ? "✓ " : ""}${esc(eq)}</button>`;
+                      }).join("")}
+                    </div>
+                  </div>`
+                : ""
+            }
           </div>
         </div>
 
         <div class="flex-between">
           <span class="small muted">Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises</span>
-          ${ui.exSearch || ui.exArea !== "All" || ui.exEquipment !== "All" || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
+          ${ui.exSearch || ui.exAreas.length || ui.exEquips.length || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
         </div>
 
         <div class="ex-list" id="ex-list-grid">
@@ -3468,29 +3495,37 @@
         render();
       };
     });
-    const areaSel = document.getElementById("ex-area-sel");
-    if (areaSel) {
-      areaSel.onchange = () => {
-        ui.exArea = areaSel.value;
+    const areaToggle = document.getElementById("ex-area-toggle");
+    if (areaToggle) areaToggle.onclick = () => { ui.exAreaPanelOpen = !ui.exAreaPanelOpen; if (ui.exAreaPanelOpen) ui.exEquipPanelOpen = false; render(); };
+    const equipToggle = document.getElementById("ex-equip-toggle");
+    if (equipToggle) equipToggle.onclick = () => { ui.exEquipPanelOpen = !ui.exEquipPanelOpen; if (ui.exEquipPanelOpen) ui.exAreaPanelOpen = false; render(); };
+    const areaClear = document.getElementById("ex-area-clear");
+    if (areaClear) areaClear.onclick = () => { ui.exAreas = []; ui.exLimit = 40; render(); };
+    const equipClear = document.getElementById("ex-equip-clear");
+    if (equipClear) equipClear.onclick = () => { ui.exEquips = []; ui.exLimit = 40; render(); };
+    container.querySelectorAll("[data-ex-parea]").forEach((b) => {
+      b.onclick = () => {
+        const f = b.dataset.exParea;
+        ui.exAreas = ui.exAreas.includes(f) ? ui.exAreas.filter((x) => x !== f) : [...ui.exAreas, f];
         ui.exLimit = 40;
         render();
       };
-    }
-    const equipSel = document.getElementById("ex-equip-sel");
-    if (equipSel) {
-      equipSel.onchange = () => {
-        ui.exEquipment = equipSel.value;
+    });
+    container.querySelectorAll("[data-ex-pequip]").forEach((b) => {
+      b.onclick = () => {
+        const eq = b.dataset.exPequip;
+        ui.exEquips = ui.exEquips.includes(eq) ? ui.exEquips.filter((x) => x !== eq) : [...ui.exEquips, eq];
         ui.exLimit = 40;
         render();
       };
-    }
+    });
     const clearBtn = document.getElementById("btn-clear-filters");
     if (clearBtn) {
       clearBtn.onclick = () => {
         ui.exSearch = "";
         ui.exCategory = "all";
-        ui.exArea = "All";
-        ui.exEquipment = "All";
+        ui.exAreas = [];
+        ui.exEquips = [];
         ui.exCountType = "all";
         ui.exLimit = 40;
         render();
@@ -4331,12 +4366,15 @@
           ${
             ui.reportPeriod === "custom"
               ? `<div class="sb-expand-panel" style="margin-bottom:10px">
-                   <div class="flex-row flex-wrap" style="gap:6px;margin-bottom:8px">
-                     <span class="small muted">Quick:</span>
-                     ${[["3", "3M"], ["6", "6M"], ["12", "1Y"], ["24", "2Y"]]
-                       .map(([m, lbl]) => `<button type="button" class="focus-select-chip ${ui.reportPreset === m ? "active" : ""}" data-period-preset="${m}">${lbl}</button>`)
-                       .join("")}
-                     ${ui.reportFrom || ui.reportTo ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="rep-custom-clear">Clear</button>` : ""}
+                   <div class="flex-between flex-wrap" style="gap:6px;margin-bottom:8px">
+                     <div class="flex-row flex-wrap" style="gap:6px;align-items:center">
+                       <span class="small muted">Quick:</span>
+                       ${[["3", "3M"], ["6", "6M"], ["12", "1Y"], ["24", "2Y"]]
+                         .map(([m, lbl]) => `<button type="button" class="focus-select-chip ${ui.reportPreset === m ? "active" : ""}" data-period-preset="${m}">${lbl}</button>`)
+                         .join("")}
+                       ${ui.reportFrom || ui.reportTo ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px" id="rep-custom-clear">Clear</button>` : ""}
+                     </div>
+                     <span class="badge badge-accent">${freqWo.length} workout${freqWo.length === 1 ? "" : "s"}</span>
                    </div>
                    <div class="form-row-2" style="gap:8px">
                      <div class="form-group" style="margin:0">
@@ -5967,7 +6005,7 @@
           exIdx < wo.entries.length - 1
             ? sameSupersetNext
               ? `<div class="ss-connector" style="--ss-color:${ssCol}">
-                  <button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}">⇄ Between ${esc(entry.supersetGroup)}: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button>
+                  <button type="button" class="ss-connector-pill" data-wo-ss-rest="${esc(entry.supersetGroup)}" style="display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Between ${esc(entry.supersetGroup)}: <strong>${Storage.formatSecs(Number(entry.supersetRestSec ?? wo.supersetRestSec ?? 15))}</strong> ✎</button>
                   ${woSsDiffSets ? `<button type="button" class="ss-action-chip" data-wo-ss-sync="${esc(entry.supersetGroup)}">Sync Sets</button>` : ""}
                   <button type="button" class="ss-action-chip danger" data-wo-ss-ungroup="${esc(entry.supersetGroup)}">Ungroup</button>
                 </div>`
@@ -5994,7 +6032,7 @@
                 <div class="small muted">${isRun ? `Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> • ~<strong data-wo-dist="${exIdx}">${distHint}</strong> • ` : ex ? `${esc(ex.focusArea)} • ${esc(ex.equipment)} • ` : ""}<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">${entry.supersetGroup ? "Rest/round" : "Rest"}: ${Storage.formatSecs(entry.restSec)} ✎</button></div>
               </div>
               <div class="wo-ex-actions">
-                <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise">⇄ Replace</button>
+                <button class="btn btn-secondary btn-sm" data-wo-replace="${exIdx}" title="Replace exercise" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
               </div>
             </div>
             ${
@@ -6095,7 +6133,7 @@
             </label>
           </div>
           <div class="flex-row" style="gap:6px">
-            ${wo.entries.length >= 2 ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn">⇄ Superset</button>` : ""}
+            ${wo.entries.length >= 2 ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
             <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
           </div>
         </div>
