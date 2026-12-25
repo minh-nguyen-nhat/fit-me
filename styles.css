@@ -2803,8 +2803,8 @@ body.kb-open .modal-sheet.modal-picker-tall {
 }
 
 .picker-scroll-list {
-  min-height: 220px;
-  flex: 1 1 auto;
+  min-height: 0;
+  flex: 1 1 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding-bottom: 12px;
@@ -2814,9 +2814,20 @@ body.kb-open .modal-sheet.modal-picker-tall {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  flex: 1 1 auto;
-  min-height: 240px;
+  flex: 1 1 0;
+  min-height: 0;
   overflow: hidden;
+}
+
+.picker-body-flex > *:not(.picker-scroll-list),
+.picker-controls,
+.picker-search-wrap {
+  flex-shrink: 0;
+}
+
+.picker-search-wrap .search-input {
+  height: 42px;
+  padding-right: 36px;
 }
 
 .picker-group-label {

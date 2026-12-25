@@ -2188,7 +2188,7 @@
           if (pickerArea !== "All" && e.focusArea !== pickerArea) return false;
           if (pickerEquip !== "All" && e.equipment !== pickerEquip) return false;
           if (q) {
-            const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category}`.toLowerCase();
+            const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
@@ -2284,7 +2284,13 @@
 
       const pickerBody = `
         <div class="picker-body-flex">
-          <input type="search" class="text-input" id="sb-picker-search" placeholder="Search exercises by name, muscle, or gear..." value="${esc(pickerSearch)}"/>
+          <div class="search-wrap picker-search-wrap">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="text-input search-input" id="sb-picker-search" placeholder="Search name, muscle, cardio, treadmill..." value="${esc(pickerSearch)}"/>
+            <button type="button" class="search-clear ${pickerSearch ? "" : "hidden"}" id="sb-picker-clear" aria-label="Clear search">✕</button>
+          </div>
           <div class="filter-select-row">
             <select class="select-input" id="sb-picker-area" aria-label="Filter by focus area">
               <option value="All" ${pickerArea === "All" ? "selected" : ""}>All Focus Areas</option>
@@ -2517,9 +2523,20 @@
             }
           }
           const ps = root.querySelector("#sb-picker-search");
+          const psClear = root.querySelector("#sb-picker-clear");
+          if (psClear && ps) {
+            psClear.onclick = () => {
+              ps.value = "";
+              pickerSearch = "";
+              psClear.classList.add("hidden");
+              refreshPicker(root);
+              ps.focus();
+            };
+          }
           if (ps) {
             ps.oninput = () => {
               pickerSearch = ps.value;
+              if (psClear) psClear.classList.toggle("hidden", !ps.value);
               refreshPicker(root);
             };
           }
@@ -2690,7 +2707,7 @@
       if (ui.exEquipment !== "All" && e.equipment !== ui.exEquipment) return false;
       if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
       if (q) {
-        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
+        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
