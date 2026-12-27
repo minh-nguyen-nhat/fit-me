@@ -9,6 +9,7 @@
       settings: {
         unit: "kg", // "kg" | "lb"
         theme: "dark", // "dark" | "light"
+        language: "auto", // "auto" | "en" | "vi"
         targetWeight: null,
         soundEnabled: true,
         barbellWeightKg: 20,
@@ -23,6 +24,22 @@
       workoutHistory: [], // [{ id, sessionId, sessionName, date, durationSec, totalVolume, totalSets, entries }]
       weightLog: [], // [{ id, date: 'YYYY-MM-DD', weight: number (in kg), note }]
       activeWorkout: null, // persisted live workout so reloads / mobile switches keep progress
+      nutrition: {
+        profile: {
+          weight_kg: 74,
+          height_cm: 171,
+          age: 30,
+          gender: "male",
+          body_fat_pct: null,
+          activity_level: 1.55,
+        },
+        target: null, // calculated by FitNutritionEngine.calculateNutritionTarget
+        reduceOnRest: false,
+        customFoods: [], // user-created foods merged with FitFoodsSeed.SEED_FOODS
+        dailyLogs: {}, // { [YYYY-MM-DD]: { date, workout_sync, totals, meals } }
+        latestInbodySummary: null, // compact summary + active_alerts
+      },
+      inbodyScans: [], // [{ id, scan_date, drive_file_id, metrics, weight_control, segmental_lean, segmental_fat, ai_insights }]
     };
   }
 
@@ -80,6 +97,24 @@
         workoutHistory: Array.isArray(parsed.workoutHistory) ? parsed.workoutHistory : [],
         weightLog: Array.isArray(parsed.weightLog) ? parsed.weightLog : [],
         activeWorkout: parsed.activeWorkout || null,
+        nutrition: {
+          ...base.nutrition,
+          ...(parsed.nutrition && typeof parsed.nutrition === "object" ? parsed.nutrition : {}),
+          profile: {
+            ...base.nutrition.profile,
+            ...(parsed.nutrition && parsed.nutrition.profile ? parsed.nutrition.profile : {}),
+          },
+          customFoods: Array.isArray(parsed.nutrition && parsed.nutrition.customFoods)
+            ? parsed.nutrition.customFoods
+            : [],
+          dailyLogs:
+            parsed.nutrition && parsed.nutrition.dailyLogs && typeof parsed.nutrition.dailyLogs === "object"
+              ? parsed.nutrition.dailyLogs
+              : {},
+          latestInbodySummary:
+            parsed.nutrition && parsed.nutrition.latestInbodySummary ? parsed.nutrition.latestInbodySummary : null,
+        },
+        inbodyScans: Array.isArray(parsed.inbodyScans) ? parsed.inbodyScans : [],
       };
     } catch (e) {
       console.warn("FitMe: failed to load saved state, using defaults.", e);

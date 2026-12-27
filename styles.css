@@ -364,7 +364,7 @@ button {
   border-color: rgba(168, 85, 247, 0.32);
 }
 
-/* Bottom Navigation (4 Icons) */
+/* Bottom Navigation (5 Icons) */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -373,10 +373,10 @@ button {
   width: 100%;
   max-width: 920px;
   height: var(--nav-h);
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -4075,4 +4075,480 @@ button.wo-set-num.tag-f {
   .kpi-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+
+/* =========================================================================
+   NUTRITION, CARBON FOOTPRINT & INBODY AI MODULE (v85)
+   ========================================================================= */
+.nutrition-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nutrition-subnav {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.date-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+
+.workout-sync-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.workout-sync-banner.is-boost {
+  border-color: rgba(163, 230, 53, 0.45);
+  background: linear-gradient(135deg, rgba(163, 230, 53, 0.14), rgba(56, 189, 248, 0.08));
+}
+.workout-sync-banner.is-rest {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.macro-dashboard-grid {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+@media (max-width: 420px) {
+  .macro-dashboard-grid {
+    grid-template-columns: 112px 1fr;
+    gap: 12px;
+  }
+}
+
+.macro-ring-wrap {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto;
+}
+.macro-ring-svg {
+  width: 100%;
+  height: 100%;
+}
+.macro-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.macro-ring-num {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.macro-ring-num.is-over {
+  color: var(--danger);
+}
+.macro-ring-lbl {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.macro-ring-sub {
+  font-size: 9.5px;
+  color: var(--text-dim);
+  margin-top: 1px;
+}
+
+.macro-bars-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.macro-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.macro-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.macro-mini-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nutrition-home-widget {
+  border-color: rgba(34, 197, 94, 0.25);
+}
+
+/* Eco-Score Card & Badges */
+.eco-score-card.eco-border-green { border-color: rgba(34, 197, 94, 0.4); }
+.eco-score-card.eco-border-yellow { border-color: rgba(234, 179, 8, 0.45); }
+.eco-score-card.eco-border-red { border-color: rgba(244, 63, 94, 0.5); }
+
+.eco-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.eco-pill.eco-green { background: rgba(34, 197, 94, 0.16); color: #22c55e; border-color: rgba(34, 197, 94, 0.35); }
+.eco-pill.eco-yellow { background: rgba(234, 179, 8, 0.16); color: #eab308; border-color: rgba(234, 179, 8, 0.35); }
+.eco-pill.eco-red { background: rgba(244, 63, 94, 0.16); color: #f43f5e; border-color: rgba(244, 63, 94, 0.4); }
+
+.eco-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.eco-dot.eco-green, .eco-bg-green { background: #22c55e; }
+.eco-dot.eco-yellow, .eco-bg-yellow { background: #eab308; }
+.eco-dot.eco-red, .eco-bg-red { background: #f43f5e; }
+
+.eco-equiv {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.eco-meter {
+  position: relative;
+  height: 10px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.eco-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+.eco-tick {
+  position: absolute;
+  top: 13px;
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  color: var(--text-dim);
+}
+.eco-tick::before {
+  content: "";
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+}
+
+/* Meals & Smart Swap */
+.meal-card {
+  padding: 12px 14px;
+}
+.meal-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meal-item-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.smart-swap-chip {
+  margin-top: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  transition: background 0.15s ease;
+}
+.smart-swap-chip:hover {
+  background: rgba(34, 197, 94, 0.22);
+}
+
+.food-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.food-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.food-pick-row.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.af-selected-box {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+.af-swap-box {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.chip-scroll {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+/* Goal Cards & Setup */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.goal-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 380px) {
+  .goal-cards-grid,
+  .form-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.goal-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.goal-card.active {
+  border-color: var(--goal-color, var(--accent));
+  background: color-mix(in srgb, var(--goal-color, var(--accent)) 12%, var(--surface));
+}
+
+.mini-stat-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 420px) {
+  .mini-stat-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.macro-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.macro-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+}
+.macro-pill.p { color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); }
+.macro-pill.c { color: #eab308; border-color: rgba(234, 179, 8, 0.35); }
+.macro-pill.f { color: #f97316; border-color: rgba(249, 115, 22, 0.35); }
+
+/* InBody Scanner, Review & Alerts */
+.inbody-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 140px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 2px dashed var(--border-strong);
+  background: var(--surface-2);
+  cursor: pointer;
+  text-align: center;
+}
+.inbody-preview-img {
+  max-height: 190px;
+  width: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+}
+
+.text-input.inbody-null {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.22);
+  background: rgba(244, 63, 94, 0.06);
+}
+
+.inbody-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.segmental-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.seg-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.delta-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+.delta-good { color: #22c55e; }
+.delta-warn { color: #f43f5e; }
+
+.inbody-alert-card,
+.inbody-wo-alert {
+  border-left: 4px solid var(--orange);
+}
+.inbody-alert-card.sev-high,
+.inbody-wo-alert.sev-high {
+  border-left-color: var(--danger);
+}
+
+.inbody-wo-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.inbody-wo-alert {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--orange);
+}
+.inbody-ex-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.chip-mini {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.empty-inline {
+  padding: 12px;
+  text-align: center;
+}
+.accent-text {
+  color: var(--accent);
+}
+
+/* Guided cue box & compact note chip (v92) */
+.guided-cue-box {
+  width: 100%;
+  max-width: 420px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  text-align: left;
+  line-height: 1.4;
+  margin-top: 8px;
+}
+.guided-cue-steps {
+  margin: 5px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.inline-rest-link.has-note {
+  color: var(--accent);
+  border-color: rgba(163, 230, 53, 0.4);
 }

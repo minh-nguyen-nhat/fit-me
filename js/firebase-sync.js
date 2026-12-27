@@ -14,6 +14,13 @@
   const SDK_VER = "10.14.1";
   const DEVICE_ID_KEY = "fit_me_device_id";
   const LAST_SYNC_KEY = "fit_me_last_sync_at";
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  const FOODS_CACHE_KEY = "fit_me_foods_cache_v1";
+  const FOODS_CACHE_TS_KEY = "fit_me_foods_cache_ts_v1";
+  const FOODS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h local cache -> near-0 Firestore reads
+
+  let driveAccessToken = null;
+  let driveTokenExpiresAt = 0;
 
   function getDeviceId() {
     let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -147,7 +154,20 @@
 
         const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(firebaseConfig);
         const auth = authMod.getAuth(app);
-        const db = fsMod.getFirestore(app);
+        // Enable persistentLocalCache (IndexedDB) for Spark Free Tier read optimization (< 15 reads/day)
+        let db;
+        try {
+          if (typeof fsMod.initializeFirestore === "function" && typeof fsMod.persistentLocalCache === "function") {
+            const cacheOpts = typeof fsMod.persistentMultipleTabManager === "function"
+              ? { localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() }) }
+              : { localCache: fsMod.persistentLocalCache() };
+            db = fsMod.initializeFirestore(app, cacheOpts);
+          } else {
+            db = fsMod.getFirestore(app);
+          }
+        } catch {
+          db = fsMod.getFirestore(app);
+        }
         sdk = { app, auth, db, authMod, fsMod };
 
         // Check redirect result if mobile Safari used redirect flow
@@ -355,7 +375,7 @@
     }
   }
 
-  async function signInGoogle() {
+  async function signInGoogle(opts = {}) {
     if (!navigator.onLine) {
       if (window.FitSyncCallbacks && window.FitSyncCallbacks.toast) {
         window.FitSyncCallbacks.toast("You're offline — connect to sign in with Google");
@@ -368,13 +388,22 @@
     try {
       setStatus({ state: "connecting", error: null });
       const provider = new sdk.authMod.GoogleAuthProvider();
+      if (opts.includeDriveScope !== false) {
+        provider.addScope(DRIVE_SCOPE);
+      }
       provider.setCustomParameters({ prompt: "select_account" });
-      await sdk.authMod.signInWithPopup(sdk.auth, provider);
+      const cred = await sdk.authMod.signInWithPopup(sdk.auth, provider);
+      const oauthCred = sdk.authMod.GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred && oauthCred.accessToken) {
+        driveAccessToken = oauthCred.accessToken;
+        driveTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+      }
     } catch (err) {
       const code = (err && err.code) || "";
       // Fallback to redirect for mobile standalone PWAs or blocked popups
       if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
         const provider = new sdk.authMod.GoogleAuthProvider();
+        if (opts.includeDriveScope !== false) provider.addScope(DRIVE_SCOPE);
         await sdk.authMod.signInWithRedirect(sdk.auth, provider);
         return;
       }
@@ -383,6 +412,187 @@
         return;
       }
       handleSyncError(err);
+    }
+  }
+
+  /**
+   * Ensure we have a live Google Drive OAuth access token (drive.file scope).
+   */
+  async function requestDriveToken() {
+    if (driveAccessToken && Date.now() < driveTokenExpiresAt) {
+      return driveAccessToken;
+    }
+    if (!navigator.onLine) {
+      throw new Error("Bạn đang ngoại tuyến — không thể kết nối Google Drive.");
+    }
+    if (!sdk) await init(window.FitSyncCallbacks || {});
+    if (!sdk) throw new Error("Firebase chưa được cấu hình.");
+
+    const provider = new sdk.authMod.GoogleAuthProvider();
+    provider.addScope(DRIVE_SCOPE);
+    provider.setCustomParameters({ prompt: "consent" });
+    const cred = sdk.auth.currentUser && typeof sdk.authMod.reauthenticateWithPopup === "function"
+      ? await sdk.authMod.reauthenticateWithPopup(sdk.auth.currentUser, provider)
+      : await sdk.authMod.signInWithPopup(sdk.auth, provider);
+    const oauthCred = sdk.authMod.GoogleAuthProvider.credentialFromResult(cred);
+    if (!oauthCred || !oauthCred.accessToken) {
+      throw new Error("Không nhận được quyền truy cập Google Drive.");
+    }
+    driveAccessToken = oauthCred.accessToken;
+    driveTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+    return driveAccessToken;
+  }
+
+  /**
+   * Save daily nutrition log document: users/{uid}/daily_logs/{YYYY-MM-DD}
+   */
+  async function saveDailyLog(dateStr, logDoc) {
+    if (!sdk || !status.user || !navigator.onLine) return false;
+    try {
+      const ref = sdk.fsMod.doc(sdk.db, "users", status.user.uid, "daily_logs", dateStr);
+      await sdk.fsMod.setDoc(
+        ref,
+        sanitizeForFirestore({ ...logDoc, date: dateStr, ownerUid: status.user.uid, updatedAt: new Date().toISOString() }),
+        { merge: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn("FitSync saveDailyLog error:", err);
+      return false;
+    }
+  }
+
+  /**
+   * Save user profile / nutrition_target / latest_inbody_summary on users/{uid}
+   */
+  async function saveUserNutritionDoc(patch) {
+    if (!sdk || !status.user || !navigator.onLine) return false;
+    try {
+      const ref = sdk.fsMod.doc(sdk.db, "users", status.user.uid);
+      await sdk.fsMod.setDoc(
+        ref,
+        sanitizeForFirestore({ ...patch, ownerUid: status.user.uid, updatedAt: new Date().toISOString() }),
+        { merge: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn("FitSync saveUserNutritionDoc error:", err);
+      return false;
+    }
+  }
+
+  /**
+   * Atomic writeBatch when saving a new InBody scan (PRD §4.3):
+   * - Writes users/{uid}/inbody_scans/{scanId}
+   * - Updates profile, nutrition_target, latest_inbody_summary on users/{uid}
+   */
+  async function saveInBodyBatch({ scanId, scanDoc, profile, nutritionTarget, latestSummary }) {
+    if (!sdk || !status.user || !navigator.onLine) return false;
+    try {
+      const uid = status.user.uid;
+      const batch = sdk.fsMod.writeBatch(sdk.db);
+      const scanRef = sdk.fsMod.doc(sdk.db, "users", uid, "inbody_scans", scanId);
+      const userRef = sdk.fsMod.doc(sdk.db, "users", uid);
+
+      batch.set(scanRef, sanitizeForFirestore({
+        ...scanDoc,
+        ownerUid: uid,
+        updatedAt: new Date().toISOString(),
+      }));
+      batch.set(
+        userRef,
+        sanitizeForFirestore({
+          ownerUid: uid,
+          profile,
+          nutrition_target: nutritionTarget,
+          latest_inbody_summary: latestSummary,
+          updatedAt: new Date().toISOString(),
+        }),
+        { merge: true }
+      );
+      await batch.commit();
+      return true;
+    } catch (err) {
+      console.warn("FitSync saveInBodyBatch error:", err);
+      return false;
+    }
+  }
+
+  /**
+   * Load cached global foods collection (localStorage TTL 24h + Firestore persistentLocalCache fallback).
+   */
+  async function loadFoodsCache(forceRefresh = false) {
+    const seedFoods = (window.FitFoodsSeed && window.FitFoodsSeed.SEED_FOODS) || [];
+    try {
+      const cachedTs = Number(localStorage.getItem(FOODS_CACHE_TS_KEY) || 0);
+      const cachedRaw = localStorage.getItem(FOODS_CACHE_KEY);
+      if (!forceRefresh && cachedRaw && Date.now() - cachedTs < FOODS_CACHE_TTL_MS) {
+        const parsed = JSON.parse(cachedRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+
+    if (!sdk || !navigator.onLine) return seedFoods;
+    try {
+      const colRef = sdk.fsMod.collection(sdk.db, "foods");
+      const snap = await sdk.fsMod.getDocs(colRef);
+      const remoteFoods = [];
+      snap.forEach((docSnap) => {
+        remoteFoods.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      if (remoteFoods.length > 0) {
+        localStorage.setItem(FOODS_CACHE_KEY, JSON.stringify(remoteFoods));
+        localStorage.setItem(FOODS_CACHE_TS_KEY, String(Date.now()));
+        return remoteFoods;
+      }
+    } catch (err) {
+      console.warn("FitSync loadFoodsCache fallback to seed:", err);
+    }
+    return seedFoods;
+  }
+
+  /**
+   * Seed system foods into Firestore `foods` collection using a single writeBatch.
+   */
+  async function seedFoodsToFirestore(foods) {
+    if (!sdk || !status.user || !navigator.onLine) {
+      throw new Error("Cần đăng nhập Google và có mạng để seed foods lên Firestore.");
+    }
+    const list = Array.isArray(foods) && foods.length ? foods : (window.FitFoodsSeed?.SEED_FOODS || []);
+    const batch = sdk.fsMod.writeBatch(sdk.db);
+    list.forEach((f) => {
+      const ref = sdk.fsMod.doc(sdk.db, "foods", f.id);
+      batch.set(ref, sanitizeForFirestore({
+        name: f.name,
+        aliases: f.aliases || [],
+        category: f.category,
+        per_100g: f.per_100g,
+        is_custom: Boolean(f.is_custom),
+        created_by: f.created_by || "system",
+      }), { merge: true });
+    });
+    await batch.commit();
+    localStorage.setItem(FOODS_CACHE_KEY, JSON.stringify(list));
+    localStorage.setItem(FOODS_CACHE_TS_KEY, String(Date.now()));
+    return list.length;
+  }
+
+  /**
+   * Save a user custom food to Firestore `foods/{foodId}`
+   */
+  async function saveCustomFood(food) {
+    if (!sdk || !status.user || !navigator.onLine) return false;
+    try {
+      const ref = sdk.fsMod.doc(sdk.db, "foods", food.id);
+      await sdk.fsMod.setDoc(ref, sanitizeForFirestore({
+        ...food,
+        is_custom: true,
+        created_by: status.user.uid,
+      }));
+      return true;
+    } catch (err) {
+      console.warn("FitSync saveCustomFood error:", err);
+      return false;
     }
   }
 
@@ -406,8 +616,17 @@
     init,
     signInGoogle,
     signOutGoogle,
+    requestDriveToken,
+    hasDriveToken: () => Boolean(driveAccessToken && Date.now() < driveTokenExpiresAt),
     schedulePush,
     pushNow,
     pullNow,
+    saveDailyLog,
+    saveUserNutritionDoc,
+    saveInBodyBatch,
+    loadFoodsCache,
+    seedFoodsToFirestore,
+    saveCustomFood,
+    DRIVE_SCOPE,
   };
 })();
