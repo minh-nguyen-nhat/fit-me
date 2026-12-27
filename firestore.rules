@@ -4,8 +4,51 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
-// Project: fit-1e3c8 (Fit Me fitness tracker)
+// Project: fit-1e3c8 (Fit Me fitness tracker + Nutrition, Carbon & InBody AI)
 // Auth: Firebase Authentication (Google Sign-In)
+//
+// Collection: users
+// Document ID: {userId} (mergeable nutrition profile doc per user)
+// Fields:
+//   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
+//   - profile: map (optional) with allowed keys:
+//       - weight_kg: number (10..500) or null
+//       - height_cm: number (50..300) or null
+//       - age: number (5..130) or null
+//       - gender: string ('male' | 'female' | 'nam' | 'nu' | 'other')
+//       - body_fat_pct: number (1..75) or null
+//       - activity_level: number (1.2..1.9) or null
+//   - nutrition_target: map (optional) or null with allowed keys:
+//       - goal: string ('cutting' | 'recomp' | 'maintenance' | 'lean_bulk')
+//       - bmr_kcal: number (0..10000)
+//       - bmr_method: string ('inbody' | 'katch_mcardle' | 'mifflin_st_jeor')
+//       - tdee_kcal: number (0..15000)
+//       - activity_level: number (1.2..1.9)
+//       - kcal_delta: number (-5000..5000)
+//       - daily_calorie_target: number (500..15000)
+//       - protein_g: number (0..1000)
+//       - carbs_g: number (0..2500)
+//       - fat_g: number (0..1000)
+//       - co2e_budget_kg: number (0..100)
+//       - co2e_green_target_kg: number (0..100)
+//       - workout_sync: map or null (see daily_logs.workout_sync)
+//   - latest_inbody_summary: map (optional) or null with allowed keys:
+//       - scan_id: string (0..128 chars)
+//       - scan_date: string (0..40 chars)
+//       - inbody_score: number (0..150) or null
+//       - weight_kg: number (10..500) or null
+//       - smm_kg: number (0..200) or null
+//       - pbf_pct: number (0..80) or null
+//       - bmr_kcal: number (0..10000) or null
+//       - visceral_fat_level: number (0..50) or null
+//       - leg_imbalance_kg: number (0..100) or null
+//       - leg_imbalance_pct: number (0..100) or null
+//       - arm_imbalance_kg: number (0..100) or null
+//       - arm_imbalance_pct: number (0..100) or null
+//       - trunk_fat_ratio: number (0..2) or null
+//       - suggested_goal: string ('cutting' | 'recomp' | 'maintenance' | 'lean_bulk')
+//       - active_alerts: list (max 20 items)
+//   - updatedAt: timestamp or ISO 8601 string (optional)
 //
 // Collection: users/{userId}/fitme
 // Document ID: 'state' (single synced state document per user)
@@ -37,14 +80,81 @@ rules_version = '2';
 //       - workoutHistory: list (optional, max 5000 entries)
 //       - weightLog: list (optional, max 5000 entries)
 //       - activeWorkout: map (optional, max 50 keys) or null
+//       - nutrition: map (optional, max 20 keys)
+//       - inbodyScans: list (optional, max 500 entries)
+//
+// Collection: users/{userId}/daily_logs
+// Document ID: {dateId} matching ^\d{4}-\d{2}-\d{2}$
+// Fields:
+//   - date: string (required, ^\d{4}-\d{2}-\d{2}$, must equal dateId)
+//   - workout_sync: map (optional) or null with allowed keys:
+//       - workout_title: string (0..200 chars)
+//       - intensity: string ('rest' | 'light' | 'moderate' | 'heavy')
+//       - extra_kcal: number (-2000..5000)
+//       - extra_carbs_g: number (-500..1500)
+//   - totals: map (optional) with allowed keys:
+//       - calories: number (0..30000)
+//       - protein_g: number (0..2000)
+//       - carbs_g: number (0..5000)
+//       - fat_g: number (0..2000)
+//       - co2e_kg: number (0..500)
+//       - eco_status: string ('green' | 'yellow' | 'red')
+//       - motorbike_km: number (0..5000)
+//   - meals: map (optional) with allowed keys:
+//       - pre_workout: list (max 100 items)
+//       - breakfast: list (max 100 items)
+//       - lunch: list (max 100 items)
+//       - dinner: list (max 100 items)
+//       - snack: list (max 100 items)
+//   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
+//   - updatedAt: timestamp or ISO 8601 string (optional)
+//
+// Collection: users/{userId}/inbody_scans
+// Document ID: {scanId} (1..128 chars)
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - scan_date: string (required, YYYY-MM-DD or ISO 8601 datetime)
+//   - drive_file_id: string (optional, 0..256 chars) or null
+//   - metrics: map (required) with allowed keys (all optional nullable numbers):
+//       - score (0..150), weight_kg (10..500), smm_kg (0..200),
+//         body_fat_mass_kg (0..300), pbf_pct (0..80), bmr_kcal (0..10000),
+//         visceral_fat_level (0..50), whr (0..3), recommended_calorie_intake (0..15000)
+//   - weight_control: map (optional) with allowed keys (nullable numbers):
+//       - target_weight_kg (10..500), fat_control_kg (-200..200), muscle_control_kg (-100..150)
+//   - segmental_lean: map (optional) with allowed keys (nullable numbers 0..150):
+//       - left_arm, right_arm, trunk, left_leg, right_leg
+//   - segmental_fat: map (optional) with allowed keys (nullable numbers 0..200):
+//       - left_arm, right_arm, trunk, left_leg, right_leg
+//   - ai_insights: list (optional, max 20 items)
+//   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
+//   - updatedAt: timestamp or ISO 8601 string (optional)
+//
+// Collection: foods (global food database; no PII)
+// Document ID: {foodId} (1..128 chars)
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - name: string (required, 1..120 chars)
+//   - aliases: list (optional, max 20 items)
+//   - category: string (required, enum)
+//   - per_100g: map (required) with required kcal/p/c/f/co2e and optional fiber
+//   - is_custom: bool (required; clients can only write is_custom == true)
+//   - created_by: string (required, immutable; clients can only write request.auth.uid)
+//   - createdAt: timestamp or ISO 8601 string (optional, immutable once set)
+//   - updatedAt: timestamp or ISO 8601 string (optional)
 //
 // Notes / Known Boundaries:
 //   - Firestore Security Rules (CEL) cannot iterate dynamically sized lists/maps,
 //     so nested entries inside customExercises, sessions, plans, workoutHistory,
-//     weightLog, exerciseNotes, and activeWorkout are bounded by container size
-//     limits plus Firestore's 1 MiB document size limit rather than per-element
-//     deep schemas.
-//   - No separate /users/{userId} parent document is required for access.
+//     weightLog, exerciseNotes, activeWorkout, nutrition, inbodyScans, meals.*,
+//     active_alerts, ai_insights, and aliases are bounded by container size limits
+//     plus Firestore's 1 MiB document size limit rather than per-element schemas.
+//   - System seed foods (is_custom: false, created_by: 'system') are intentionally
+//     NOT writable by clients to prevent catalog poisoning/overwrites. Seed system
+//     foods via Firebase Console / Admin SDK or rely on the local js/foods-seed.js
+//     fallback.
+//   - String dates (YYYY-MM-DD and ISO 8601) validate format only, not calendar
+//     logic (e.g., Feb 31); prefer Firestore timestamp values where possible.
+//   - No separate /users/{userId} parent document is required to access subcollections.
 //   - All other paths and docIds are denied by default.
 //
 // ===============================================================
@@ -111,9 +221,42 @@ service cloud.firestore {
          data[field].size() <= maxLen);
     }
 
+    // Validate an optional nullable string field with min/max length bounds
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate an optional number within [minVal, maxVal]
+    function isValidOptionalNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number &&
+         data[field] >= minVal &&
+         data[field] <= maxVal);
+    }
+
+    // Validate an optional nullable number within [minVal, maxVal]
+    function isValidOptionalNullableNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number &&
+         data[field] >= minVal &&
+         data[field] <= maxVal);
+    }
+
     // Validate a list type and maximum size
     function isValidList(list, maxSize) {
       return list is list && list.size() <= maxSize;
+    }
+
+    // Validate YYYY-MM-DD date string format (format check only, not calendar logic)
+    function isValidIsoDateOnly(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
     }
 
     // Validate ISO 8601 date-time string format (format check only, not calendar logic)
@@ -144,6 +287,7 @@ service cloud.firestore {
       return isValidMap(settings, [
           'unit',
           'theme',
+          'language',
           'targetWeight',
           'soundEnabled',
           'barbellWeightKg',
@@ -153,6 +297,7 @@ service cloud.firestore {
         ]) &&
         (!('unit' in settings) || settings.unit in ['kg', 'lb']) &&
         (!('theme' in settings) || settings.theme in ['dark', 'light']) &&
+        (!('language' in settings) || settings.language in ['auto', 'en', 'vi']) &&
         (!('targetWeight' in settings) ||
           settings.targetWeight == null ||
           (settings.targetWeight is number && settings.targetWeight > 0 && settings.targetWeight <= 1000)) &&
@@ -177,7 +322,9 @@ service cloud.firestore {
           'plans',
           'workoutHistory',
           'weightLog',
-          'activeWorkout'
+          'activeWorkout',
+          'nutrition',
+          'inbodyScans'
         ]) &&
         (!('version' in payload) ||
           (payload.version is number && payload.version >= 1 && payload.version <= 1000)) &&
@@ -191,7 +338,10 @@ service cloud.firestore {
         (!('weightLog' in payload) || isValidList(payload.weightLog, 5000)) &&
         (!('activeWorkout' in payload) ||
           payload.activeWorkout == null ||
-          (payload.activeWorkout is map && payload.activeWorkout.size() <= 50));
+          (payload.activeWorkout is map && payload.activeWorkout.size() <= 50)) &&
+        (!('nutrition' in payload) ||
+          (payload.nutrition is map && payload.nutrition.size() <= 20)) &&
+        (!('inbodyScans' in payload) || isValidList(payload.inbodyScans, 500));
     }
 
     function isValidFitMeState(data) {
@@ -205,9 +355,285 @@ service cloud.firestore {
         isValidPayload(data.payload);
     }
 
+    function isValidWorkoutSync(sync) {
+      return sync == null ||
+        (isValidMap(sync, ['workout_title', 'intensity', 'extra_kcal', 'extra_carbs_g']) &&
+         isValidOptionalString(sync, 'workout_title', 0, 200) &&
+         (!('intensity' in sync) || sync.intensity in ['rest', 'light', 'moderate', 'heavy']) &&
+         isValidOptionalNumberRange(sync, 'extra_kcal', -2000, 5000) &&
+         isValidOptionalNumberRange(sync, 'extra_carbs_g', -500, 1500));
+    }
+
+    function isValidUserProfile(profile) {
+      return isValidMap(profile, [
+          'weight_kg',
+          'height_cm',
+          'age',
+          'gender',
+          'body_fat_pct',
+          'activity_level'
+        ]) &&
+        isValidOptionalNullableNumberRange(profile, 'weight_kg', 10, 500) &&
+        isValidOptionalNullableNumberRange(profile, 'height_cm', 50, 300) &&
+        isValidOptionalNullableNumberRange(profile, 'age', 5, 130) &&
+        (!('gender' in profile) || profile.gender in ['male', 'female', 'nam', 'nu', 'other']) &&
+        isValidOptionalNullableNumberRange(profile, 'body_fat_pct', 1, 75) &&
+        isValidOptionalNullableNumberRange(profile, 'activity_level', 1.2, 1.9);
+    }
+
+    function isValidNutritionTarget(target) {
+      return target == null ||
+        (isValidMap(target, [
+            'goal',
+            'bmr_kcal',
+            'bmr_method',
+            'tdee_kcal',
+            'activity_level',
+            'kcal_delta',
+            'daily_calorie_target',
+            'protein_g',
+            'carbs_g',
+            'fat_g',
+            'co2e_budget_kg',
+            'co2e_green_target_kg',
+            'workout_sync'
+          ]) &&
+         (!('goal' in target) || target.goal in ['cutting', 'recomp', 'maintenance', 'lean_bulk']) &&
+         isValidOptionalNumberRange(target, 'bmr_kcal', 0, 10000) &&
+         (!('bmr_method' in target) || target.bmr_method in ['inbody', 'katch_mcardle', 'mifflin_st_jeor']) &&
+         isValidOptionalNumberRange(target, 'tdee_kcal', 0, 15000) &&
+         isValidOptionalNumberRange(target, 'activity_level', 1.2, 1.9) &&
+         isValidOptionalNumberRange(target, 'kcal_delta', -5000, 5000) &&
+         isValidOptionalNumberRange(target, 'daily_calorie_target', 500, 15000) &&
+         isValidOptionalNumberRange(target, 'protein_g', 0, 1000) &&
+         isValidOptionalNumberRange(target, 'carbs_g', 0, 2500) &&
+         isValidOptionalNumberRange(target, 'fat_g', 0, 1000) &&
+         isValidOptionalNumberRange(target, 'co2e_budget_kg', 0, 100) &&
+         isValidOptionalNumberRange(target, 'co2e_green_target_kg', 0, 100) &&
+         (!('workout_sync' in target) || isValidWorkoutSync(target.workout_sync)));
+    }
+
+    function isValidLatestInbodySummary(summary) {
+      return summary == null ||
+        (isValidMap(summary, [
+            'scan_id',
+            'scan_date',
+            'inbody_score',
+            'weight_kg',
+            'smm_kg',
+            'pbf_pct',
+            'bmr_kcal',
+            'visceral_fat_level',
+            'leg_imbalance_kg',
+            'leg_imbalance_pct',
+            'arm_imbalance_kg',
+            'arm_imbalance_pct',
+            'trunk_fat_ratio',
+            'suggested_goal',
+            'active_alerts'
+          ]) &&
+         isValidOptionalString(summary, 'scan_id', 0, 128) &&
+         isValidOptionalString(summary, 'scan_date', 0, 40) &&
+         isValidOptionalNullableNumberRange(summary, 'inbody_score', 0, 150) &&
+         isValidOptionalNullableNumberRange(summary, 'weight_kg', 10, 500) &&
+         isValidOptionalNullableNumberRange(summary, 'smm_kg', 0, 200) &&
+         isValidOptionalNullableNumberRange(summary, 'pbf_pct', 0, 80) &&
+         isValidOptionalNullableNumberRange(summary, 'bmr_kcal', 0, 10000) &&
+         isValidOptionalNullableNumberRange(summary, 'visceral_fat_level', 0, 50) &&
+         isValidOptionalNullableNumberRange(summary, 'leg_imbalance_kg', 0, 100) &&
+         isValidOptionalNullableNumberRange(summary, 'leg_imbalance_pct', 0, 100) &&
+         isValidOptionalNullableNumberRange(summary, 'arm_imbalance_kg', 0, 100) &&
+         isValidOptionalNullableNumberRange(summary, 'arm_imbalance_pct', 0, 100) &&
+         isValidOptionalNullableNumberRange(summary, 'trunk_fat_ratio', 0, 2) &&
+         (!('suggested_goal' in summary) ||
+           summary.suggested_goal in ['cutting', 'recomp', 'maintenance', 'lean_bulk']) &&
+         (!('active_alerts' in summary) || isValidList(summary.active_alerts, 20)));
+    }
+
+    function isValidUserDoc(data) {
+      return hasOnlyAllowedFields(data, [
+          'ownerUid',
+          'profile',
+          'nutrition_target',
+          'latest_inbody_summary',
+          'updatedAt'
+        ]) &&
+        uidUnchanged() &&
+        (!('profile' in data) || isValidUserProfile(data.profile)) &&
+        (!('nutrition_target' in data) || isValidNutritionTarget(data.nutrition_target)) &&
+        (!('latest_inbody_summary' in data) || isValidLatestInbodySummary(data.latest_inbody_summary)) &&
+        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+    }
+
+    function isValidDailyTotals(totals) {
+      return isValidMap(totals, [
+          'calories',
+          'protein_g',
+          'carbs_g',
+          'fat_g',
+          'co2e_kg',
+          'eco_status',
+          'motorbike_km'
+        ]) &&
+        isValidOptionalNumberRange(totals, 'calories', 0, 30000) &&
+        isValidOptionalNumberRange(totals, 'protein_g', 0, 2000) &&
+        isValidOptionalNumberRange(totals, 'carbs_g', 0, 5000) &&
+        isValidOptionalNumberRange(totals, 'fat_g', 0, 2000) &&
+        isValidOptionalNumberRange(totals, 'co2e_kg', 0, 500) &&
+        (!('eco_status' in totals) || totals.eco_status in ['green', 'yellow', 'red']) &&
+        isValidOptionalNumberRange(totals, 'motorbike_km', 0, 5000);
+    }
+
+    function isValidDailyMeals(meals) {
+      return isValidMap(meals, ['pre_workout', 'breakfast', 'lunch', 'dinner', 'snack']) &&
+        (!('pre_workout' in meals) || isValidList(meals.pre_workout, 100)) &&
+        (!('breakfast' in meals) || isValidList(meals.breakfast, 100)) &&
+        (!('lunch' in meals) || isValidList(meals.lunch, 100)) &&
+        (!('dinner' in meals) || isValidList(meals.dinner, 100)) &&
+        (!('snack' in meals) || isValidList(meals.snack, 100));
+    }
+
+    function isValidDailyLog(data, dateId) {
+      return hasRequiredFields(data, ['date']) &&
+        hasOnlyAllowedFields(data, ['date', 'workout_sync', 'totals', 'meals', 'updatedAt', 'ownerUid']) &&
+        isValidIsoDateOnly(data.date) &&
+        data.date == dateId &&
+        uidUnchanged() &&
+        (!('workout_sync' in data) || isValidWorkoutSync(data.workout_sync)) &&
+        (!('totals' in data) || isValidDailyTotals(data.totals)) &&
+        (!('meals' in data) || isValidDailyMeals(data.meals)) &&
+        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+    }
+
+    function isValidInBodyMetrics(metrics) {
+      return isValidMap(metrics, [
+          'score',
+          'weight_kg',
+          'smm_kg',
+          'body_fat_mass_kg',
+          'pbf_pct',
+          'bmr_kcal',
+          'visceral_fat_level',
+          'whr',
+          'recommended_calorie_intake'
+        ]) &&
+        isValidOptionalNullableNumberRange(metrics, 'score', 0, 150) &&
+        isValidOptionalNullableNumberRange(metrics, 'weight_kg', 10, 500) &&
+        isValidOptionalNullableNumberRange(metrics, 'smm_kg', 0, 200) &&
+        isValidOptionalNullableNumberRange(metrics, 'body_fat_mass_kg', 0, 300) &&
+        isValidOptionalNullableNumberRange(metrics, 'pbf_pct', 0, 80) &&
+        isValidOptionalNullableNumberRange(metrics, 'bmr_kcal', 0, 10000) &&
+        isValidOptionalNullableNumberRange(metrics, 'visceral_fat_level', 0, 50) &&
+        isValidOptionalNullableNumberRange(metrics, 'whr', 0, 3) &&
+        isValidOptionalNullableNumberRange(metrics, 'recommended_calorie_intake', 0, 15000);
+    }
+
+    function isValidWeightControl(wc) {
+      return isValidMap(wc, ['target_weight_kg', 'fat_control_kg', 'muscle_control_kg']) &&
+        isValidOptionalNullableNumberRange(wc, 'target_weight_kg', 10, 500) &&
+        isValidOptionalNullableNumberRange(wc, 'fat_control_kg', -200, 200) &&
+        isValidOptionalNullableNumberRange(wc, 'muscle_control_kg', -100, 150);
+    }
+
+    function isValidSegmentalMap(seg, maxVal) {
+      return isValidMap(seg, ['left_arm', 'right_arm', 'trunk', 'left_leg', 'right_leg']) &&
+        isValidOptionalNullableNumberRange(seg, 'left_arm', 0, maxVal) &&
+        isValidOptionalNullableNumberRange(seg, 'right_arm', 0, maxVal) &&
+        isValidOptionalNullableNumberRange(seg, 'trunk', 0, maxVal) &&
+        isValidOptionalNullableNumberRange(seg, 'left_leg', 0, maxVal) &&
+        isValidOptionalNullableNumberRange(seg, 'right_leg', 0, maxVal);
+    }
+
+    function isValidInBodyScan(data) {
+      return hasRequiredFields(data, ['scan_date', 'metrics']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'scan_date',
+          'drive_file_id',
+          'metrics',
+          'weight_control',
+          'segmental_lean',
+          'segmental_fat',
+          'ai_insights',
+          'ownerUid',
+          'updatedAt'
+        ]) &&
+        uidUnchanged() &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        (isValidIsoDateOnly(data.scan_date) || isValidDateString(data.scan_date)) &&
+        isValidOptionalNullableString(data, 'drive_file_id', 0, 256) &&
+        isValidInBodyMetrics(data.metrics) &&
+        (!('weight_control' in data) || isValidWeightControl(data.weight_control)) &&
+        (!('segmental_lean' in data) || isValidSegmentalMap(data.segmental_lean, 150)) &&
+        (!('segmental_fat' in data) || isValidSegmentalMap(data.segmental_fat, 200)) &&
+        (!('ai_insights' in data) || isValidList(data.ai_insights, 20)) &&
+        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+    }
+
+    function isValidFoodPer100g(p) {
+      return isValidMap(p, ['kcal', 'p', 'c', 'f', 'fiber', 'co2e']) &&
+        hasRequiredFields(p, ['kcal', 'p', 'c', 'f', 'co2e']) &&
+        p.kcal is number && p.kcal >= 0 && p.kcal <= 1200 &&
+        p.p is number && p.p >= 0 && p.p <= 100 &&
+        p.c is number && p.c >= 0 && p.c <= 100 &&
+        p.f is number && p.f >= 0 && p.f <= 100 &&
+        isValidOptionalNumberRange(p, 'fiber', 0, 100) &&
+        p.co2e is number && p.co2e >= 0 && p.co2e <= 50;
+    }
+
+    function isValidFood(data) {
+      return hasRequiredFields(data, ['name', 'category', 'per_100g', 'is_custom', 'created_by']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'name',
+          'aliases',
+          'category',
+          'per_100g',
+          'is_custom',
+          'created_by',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 128) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('aliases' in data) || isValidList(data.aliases, 20)) &&
+        data.category in [
+          'meat_red',
+          'meat_white',
+          'seafood',
+          'plant_protein',
+          'carb',
+          'veg_fruit',
+          'dairy',
+          'supplement',
+          'other'
+        ] &&
+        isValidFoodPer100g(data.per_100g) &&
+        data.is_custom is bool &&
+        data.created_by is string && data.created_by.size() >= 1 && data.created_by.size() <= 128 &&
+        (!('createdAt' in data) || isValidUpdatedAt(data.createdAt)) &&
+        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
+
+    // Per-user mergeable nutrition profile / target / InBody summary document
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidUserDoc(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+        (!('ownerUid' in resource.data) || isDocOwner()) &&
+        uidNotModified() &&
+        isValidUserDoc(request.resource.data);
+
+      allow delete: if isOwner(userId) &&
+        (!('ownerUid' in resource.data) || isDocOwner());
+    }
 
     // Per-user synced Fit Me app state (strictly docId == 'state')
     match /users/{userId}/fitme/{docId} {
@@ -226,6 +652,74 @@ service cloud.firestore {
       allow delete: if isOwner(userId) &&
         docId == 'state' &&
         (!('ownerUid' in resource.data) || isDocOwner());
+    }
+
+    // Per-user daily nutrition & carbon footprint logs (docId == YYYY-MM-DD)
+    match /users/{userId}/daily_logs/{dateId} {
+      allow read: if isOwner(userId) && isValidIsoDateOnly(dateId);
+
+      allow create: if isOwner(userId) &&
+        isValidIsoDateOnly(dateId) &&
+        isValidDailyLog(request.resource.data, dateId);
+
+      allow update: if isOwner(userId) &&
+        isValidIsoDateOnly(dateId) &&
+        (!('ownerUid' in resource.data) || isDocOwner()) &&
+        uidNotModified() &&
+        isValidDailyLog(request.resource.data, dateId);
+
+      allow delete: if isOwner(userId) &&
+        isValidIsoDateOnly(dateId) &&
+        (!('ownerUid' in resource.data) || isDocOwner());
+    }
+
+    // Per-user InBody AI scan history
+    match /users/{userId}/inbody_scans/{scanId} {
+      allow read: if isOwner(userId) && scanId.size() >= 1 && scanId.size() <= 128;
+
+      allow create: if isOwner(userId) &&
+        scanId.size() >= 1 && scanId.size() <= 128 &&
+        isValidInBodyScan(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+        scanId.size() >= 1 && scanId.size() <= 128 &&
+        (!('ownerUid' in resource.data) || isDocOwner()) &&
+        uidNotModified() &&
+        isValidInBodyScan(request.resource.data);
+
+      allow delete: if isOwner(userId) &&
+        scanId.size() >= 1 && scanId.size() <= 128 &&
+        (!('ownerUid' in resource.data) || isDocOwner());
+    }
+
+    // Global food database:
+    // - Authenticated users can read all foods (system + custom).
+    // - Authenticated users can create/update/delete ONLY their own custom foods
+    //   (is_custom == true && created_by == request.auth.uid).
+    // - System seed foods (is_custom == false, created_by == 'system') must be seeded
+    //   via Firebase Console / Admin SDK or served from the local js/foods-seed.js fallback.
+    match /foods/{foodId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        foodId.size() >= 1 && foodId.size() <= 128 &&
+        request.resource.data.is_custom == true &&
+        request.resource.data.created_by == request.auth.uid &&
+        isValidFood(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+        foodId.size() >= 1 && foodId.size() <= 128 &&
+        resource.data.is_custom == true &&
+        resource.data.created_by == request.auth.uid &&
+        request.resource.data.is_custom == true &&
+        request.resource.data.created_by == resource.data.created_by &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        isValidFood(request.resource.data);
+
+      allow delete: if isAuthenticated() &&
+        foodId.size() >= 1 && foodId.size() <= 128 &&
+        resource.data.is_custom == true &&
+        resource.data.created_by == request.auth.uid;
     }
 
     // Default deny all other paths
