@@ -73,6 +73,8 @@ rules_version = '2';
 //               - pushups: string (max 32 chars)
 //               - pullups: string (max 32 chars)
 //           - activePlanId: string (max 128 chars) or null
+//           - guidedRestSec: number (0..600)
+//           - level: string ('easy' | 'medium' | 'hard')
 //       - customExercises: list (optional, max 500 entries)
 //       - exerciseNotes: map (optional, max 2000 entries)
 //       - sessions: list (optional, max 200 entries)
@@ -314,7 +316,9 @@ service cloud.firestore {
           'barbellWeightKg',
           'dumbbellHandleKg',
           'fitnessProfile',
-          'activePlanId'
+          'activePlanId',
+          'guidedRestSec',
+          'level'
         ]) &&
         (!('unit' in settings) || settings.unit in ['kg', 'lb']) &&
         (!('theme' in settings) || settings.theme in ['dark', 'light']) &&
@@ -330,7 +334,9 @@ service cloud.firestore {
         (!('fitnessProfile' in settings) || isValidFitnessProfile(settings.fitnessProfile)) &&
         (!('activePlanId' in settings) ||
           settings.activePlanId == null ||
-          (settings.activePlanId is string && settings.activePlanId.size() <= 128));
+          (settings.activePlanId is string && settings.activePlanId.size() <= 128)) &&
+        isValidOptionalNumberRange(settings, 'guidedRestSec', 0, 600) &&
+        (!('level' in settings) || settings.level in ['easy', 'medium', 'hard']);
     }
 
     function isValidPayload(payload) {
