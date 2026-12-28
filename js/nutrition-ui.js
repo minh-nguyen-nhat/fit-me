@@ -63,12 +63,19 @@
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
   }
 
+  function formatDisplayDate(isoDate) {
+    const parts = String(isoDate || "").split("-");
+    if (parts.length !== 3) return String(isoDate || "");
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
   function formatDateLabel(isoDate) {
     const today = Storage.todayIsoDate();
-    if (isoDate === today) return tr("nut.today", { d: isoDate.slice(5) });
-    if (isoDate === shiftDate(today, -1)) return tr("nut.yesterday", { d: isoDate.slice(5) });
-    if (isoDate === shiftDate(today, 1)) return tr("nut.tomorrow", { d: isoDate.slice(5) });
-    return isoDate;
+    const d = formatDisplayDate(isoDate);
+    if (isoDate === today) return tr("nut.today", { d });
+    if (isoDate === shiftDate(today, -1)) return tr("nut.yesterday", { d });
+    if (isoDate === shiftDate(today, 1)) return tr("nut.tomorrow", { d });
+    return d;
   }
 
   function ensureNutritionState(state) {
@@ -249,35 +256,52 @@
     const eco = N.getEcoStatus(log.totals.co2e_kg);
     const pct = Math.min(100, Math.round((log.totals.calories / Math.max(1, effective.daily_calorie_target)) * 100));
     const goalLabel = N.getGoalLabel(nut.target.goal);
-    const alertCount = (nut.latestInbodySummary?.active_alerts || []).filter((a) => a.applied !== false).length;
+    const activeAlerts = (nut.latestInbodySummary?.active_alerts || []).filter((a) => a && a.applied !== false);
+    const alertCount = activeAlerts.length;
+    const alertNames = activeAlerts
+      .map((a) => {
+        const raw = alertField(a, "title") || "";
+        return raw.replace(/\s*\(.*?\)\s*/g, "").trim();
+      })
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(" · ");
+
+    const pPct = Math.min(100, Math.round((log.totals.protein_g / Math.max(1, effective.protein_g)) * 100));
+    const cPct = Math.min(100, Math.round((log.totals.carbs_g / Math.max(1, effective.carbs_g)) * 100));
 
     return `
-      <div class="card nutrition-home-widget">
-        <div class="flex-between" style="margin-bottom:8px">
-          <div>
-            <div class="flex-row" style="gap:6px;align-items:center">
+      <div class="card nutrition-home-widget compact-plan-card">
+        <div class="flex-between" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
+            <div class="flex-row" style="gap:6px;align-items:center;flex-wrap:wrap">
               <strong class="small">${esc(tr("home.nutTitle"))}</strong>
-              <span class="eco-pill eco-${eco.status}">${esc(eco.short)} • ${log.totals.co2e_kg.toFixed(2)} kg</span>
+              <span class="nut-goal-chip">${esc(goalLabel)}</span>
             </div>
-            <div class="small dim">${esc(goalLabel)}${log.workout_sync.extra_kcal !== 0 ? ` • ${esc(log.workout_sync.workout_title)} (${log.workout_sync.extra_kcal > 0 ? "+" : ""}${log.workout_sync.extra_kcal} kcal Carb)` : ""}</div>
+            <div class="nut-home-stats">
+              <span class="nut-stat-k"><strong>${log.totals.calories}</strong>/${effective.daily_calorie_target} kcal</span>
+              <span class="nut-stat-dot">•</span>
+              <span class="nut-stat-p">P <strong>${log.totals.protein_g}</strong>/${effective.protein_g}g</span>
+              <span class="nut-stat-dot">•</span>
+              <span class="nut-stat-c">C <strong>${log.totals.carbs_g}</strong>/${effective.carbs_g}g</span>
+            </div>
+            <div class="nut-mini-bars">
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--accent)"></div></div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pPct}%;background:#38bdf8"></div></div>
+              <div class="progress-track"><div class="progress-fill" style="width:${cPct}%;background:#eab308"></div></div>
+            </div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="home-open-nutrition">${esc(tr("home.nutOpen"))}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="home-open-nutrition" style="flex-shrink:0">${esc(tr("home.nutOpen"))}</button>
         </div>
-        <div class="macro-mini-grid">
-          <div class="macro-mini-bar">
-            <div class="flex-between small"><span>${esc(tr("home.nutCal"))}</span><strong>${log.totals.calories}/${effective.daily_calorie_target}</strong></div>
-            <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--accent)"></div></div>
-          </div>
-          <div class="macro-mini-bar">
-            <div class="flex-between small"><span>Protein</span><strong>${log.totals.protein_g}/${effective.protein_g}g</strong></div>
-            <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.round((log.totals.protein_g / Math.max(1, effective.protein_g)) * 100))}%;background:#38bdf8"></div></div>
-          </div>
-          <div class="macro-mini-bar">
-            <div class="flex-between small"><span>Carbs</span><strong>${log.totals.carbs_g}/${effective.carbs_g}g</strong></div>
-            <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.round((log.totals.carbs_g / Math.max(1, effective.carbs_g)) * 100))}%;background:#eab308"></div></div>
-          </div>
-        </div>
-        ${alertCount > 0 ? `<div class="small" style="margin-top:8px;color:var(--orange)">⚠️ ${esc(tr("home.nutAlerts", { count: alertCount }))}</div>` : ""}
+        ${
+          alertCount > 0
+            ? `<button type="button" class="nut-home-alert-pill" id="home-open-inbody-alerts">
+                 <span>⚠️</span>
+                 <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${esc(isVi() ? `${alertCount} lưu ý InBody:` : `${alertCount} InBody tip${alertCount > 1 ? "s" : ""}:`)}</strong> ${esc(alertNames)}</span>
+                 <span style="opacity:0.7;flex-shrink:0">→</span>
+               </button>`
+            : ""
+        }
       </div>
     `;
   }
@@ -356,6 +380,10 @@
     } else {
       bindDashboardEvents(container, ctx);
     }
+
+    if (typeof ctx.enhanceSelects === "function") {
+      ctx.enhanceSelects(container);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -391,18 +419,30 @@
     };
 
     const syncBanner =
-      log.workout_sync.extra_kcal !== 0
-        ? `<div class="workout-sync-banner ${log.workout_sync.extra_kcal > 0 ? "is-boost" : "is-rest"}">
-            <span>${log.workout_sync.extra_kcal > 0 ? "🔥" : "🛌"}</span>
+      log.workout_sync.intensity === "rest"
+        ? `<div class="workout-sync-banner is-rest">
+            <span>🛌</span>
             <div style="flex:1;min-width:0">
-              <strong class="small">${esc(log.workout_sync.workout_title)}</strong>
-              <span class="small"> → ${log.workout_sync.extra_kcal > 0 ? "+" : ""}${log.workout_sync.extra_kcal} kcal Carbs (${log.workout_sync.extra_carbs_g > 0 ? "+" : ""}${log.workout_sync.extra_carbs_g}g)</span>
+              <strong class="small">${esc(isVi() ? "Ngày nghỉ" : "Rest Day")}</strong>
+              <span class="small">${
+                log.workout_sync.extra_kcal !== 0
+                  ? ` → ${log.workout_sync.extra_kcal} kcal Carbs (${log.workout_sync.extra_carbs_g}g)`
+                  : ` • ${esc(isVi() ? "Gợi ý: có thể bật -100 kcal Carbs ở Mục tiêu" : "Tip: enable -100 kcal Carbs in Goals")}`
+              }</span>
             </div>
           </div>`
-        : `<div class="workout-sync-banner is-neutral">
-            <span>📅</span>
-            <span class="small">${esc(log.workout_sync.workout_title)} • ${esc(tr("nut.targetBase", { goal: goalLabel }))}</span>
-          </div>`;
+        : log.workout_sync.extra_kcal !== 0
+          ? `<div class="workout-sync-banner is-boost">
+              <span>🔥</span>
+              <div style="flex:1;min-width:0">
+                <strong class="small">${esc(log.workout_sync.workout_title)}</strong>
+                <span class="small"> → +${log.workout_sync.extra_kcal} kcal Carbs (+${log.workout_sync.extra_carbs_g}g)</span>
+              </div>
+            </div>`
+          : `<div class="workout-sync-banner is-neutral">
+              <span>📅</span>
+              <span class="small">${esc(log.workout_sync.workout_title)} • ${esc(tr("nut.targetBase", { goal: goalLabel }))}</span>
+            </div>`;
 
     const ecoPct = Math.min(100, Math.round((totals.co2e_kg / 7.5) * 100));
 
@@ -447,12 +487,12 @@
 
       return `
         <div class="card meal-card">
-          <div class="flex-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
-            <div>
-              <strong class="small">${slot.icon} ${esc(slotLabel)}</strong>
-              <span class="small dim" style="margin-left:6px">${slotKcal} kcal${slotCo2 > 0 ? ` • ${slotCo2} kg CO₂e` : ""}</span>
+          <div class="flex-between" style="margin-bottom:8px;gap:8px;align-items:flex-start">
+            <div style="min-width:0;flex:1">
+              <strong class="small" style="display:block">${slot.icon} ${esc(slotLabel)}</strong>
+              <span class="small dim" style="display:block;margin-top:1px">${slotKcal} kcal${slotCo2 > 0 ? ` • ${slotCo2} kg CO₂e` : ""}</span>
             </div>
-            <div class="flex-row" style="gap:6px">
+            <div class="flex-row" style="gap:6px;flex-shrink:0">
               ${canCopy ? `<button type="button" class="btn btn-ghost btn-sm" data-copy-meal="${slot.id}">${esc(tr("nut.copyYesterday"))}</button>` : ""}
               <button type="button" class="btn btn-secondary btn-sm" data-add-meal="${slot.id}">${esc(tr("nut.addFood"))}</button>
             </div>
@@ -486,28 +526,6 @@
         </div>
       </div>
 
-      <div class="card eco-score-card eco-border-${eco.status}">
-        <div class="flex-between" style="gap:8px;flex-wrap:wrap">
-          <div>
-            <div class="small dim bold">${esc(tr("nut.ecoHeader"))}</div>
-            <div class="flex-row" style="gap:8px;align-items:baseline;margin-top:2px">
-              <strong style="font-size:22px">${totals.co2e_kg.toFixed(2)} <span class="small muted">kg CO₂e</span></strong>
-              <span class="eco-pill eco-${eco.status}">${esc(eco.label)}</span>
-            </div>
-          </div>
-          <div class="eco-equiv">
-            <span style="font-size:18px">🛵</span>
-            <span class="small muted">${esc(tr("nut.ecoEquiv", { km: totals.motorbike_km }))}</span>
-          </div>
-        </div>
-        <div class="eco-meter">
-          <div class="eco-meter-fill eco-bg-${eco.status}" style="width:${ecoPct}%"></div>
-          <span class="eco-tick" style="left:40%" title="3.0 kg">3.0</span>
-          <span class="eco-tick" style="left:73%" title="5.5 kg">5.5</span>
-        </div>
-        <div class="small dim" style="margin-top:14px">${esc(tr("nut.ecoLegend"))}</div>
-      </div>
-
       <div class="section-header" style="margin-top:4px">
         <div>
           <h3 class="section-title">${esc(tr("nut.mealLogTitle"))}</h3>
@@ -516,6 +534,78 @@
         <button type="button" class="btn btn-secondary btn-sm" id="nut-new-custom-food">${esc(tr("nut.newCustomFood"))}</button>
       </div>
       ${mealsHtml}
+    `;
+  }
+
+  // =========================================================================
+  // REPORT TAB: Carbon Footprint & Eco-Score Card
+  // =========================================================================
+  function renderEcoReportCardHtml(state) {
+    const nut = ensureNutritionState(state);
+    const today = Storage.todayIsoDate();
+    const logs = nut.dailyLogs || {};
+    const todayLog = logs[today];
+    const todayCo2 = todayLog ? Number((todayLog.totals || N.calculateDailyTotals(todayLog.meals)).co2e_kg) || 0 : 0;
+    const todayKm = Math.round((todayCo2 / (N.ECO_THRESHOLDS?.motorbikeKgPerKm || 0.114)) * 10) / 10;
+
+    // 7-day average across logged days
+    let weekSum = 0;
+    let weekDays = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = shiftDate(today, -i);
+      const dl = logs[d];
+      if (!dl || !dl.meals) continue;
+      const tot = N.calculateDailyTotals(dl.meals);
+      if (tot.calories > 0 || tot.co2e_kg > 0) {
+        weekSum += tot.co2e_kg;
+        weekDays += 1;
+      }
+    }
+    const avgCo2 = weekDays > 0 ? Math.round((weekSum / weekDays) * 100) / 100 : todayCo2;
+    const eco = N.getEcoStatus(todayCo2);
+    const ecoPct = Math.min(100, Math.round((todayCo2 / 7.5) * 100));
+
+    const ecoTip =
+      eco.status === "red"
+        ? isVi()
+          ? "Phát thải hôm nay cao. Đổi 1 bữa thịt đỏ sang ức gà, cá, trứng hoặc đậu giúp giảm tới 80% CO₂e mà vẫn đủ Protein."
+          : "High impact today. Swapping 1 red-meat meal for chicken, fish, eggs, or lentils cuts CO₂e by up to 80% with the same protein."
+        : eco.status === "yellow"
+          ? isVi()
+            ? "Mức trung bình. Chọn nguồn đạm xanh (gà, cá, đậu) cho bữa tiếp theo để về vùng xanh."
+            : "Moderate impact. Pick a lighter protein (chicken, fish, tofu, or eggs) next to stay in green."
+          : todayCo2 > 0
+            ? isVi()
+              ? "Tuyệt vời! Thực đơn hôm nay thân thiện với môi trường."
+              : "Great job! Today's meals keep emissions low."
+            : "";
+
+    return `
+      <div class="card eco-score-card eco-border-${eco.status}">
+        <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+          <div>
+            <div class="small dim bold">${esc(tr("nut.ecoHeader"))}</div>
+            <div class="flex-row" style="gap:8px;align-items:baseline;margin-top:2px">
+              <strong style="font-size:22px">${todayCo2.toFixed(2)} <span class="small muted">kg CO₂e</span></strong>
+              <span class="eco-pill eco-${eco.status}">${esc(eco.label)}</span>
+            </div>
+          </div>
+          <div class="eco-equiv">
+            <span style="font-size:18px">🛵</span>
+            <span class="small muted">${esc(tr("nut.ecoEquiv", { km: todayKm }))}</span>
+          </div>
+        </div>
+        <div class="eco-meter">
+          <div class="eco-meter-fill eco-bg-${eco.status}" style="width:${ecoPct}%"></div>
+          <span class="eco-tick" style="left:40%" title="3.0 kg">3.0</span>
+          <span class="eco-tick" style="left:73%" title="5.5 kg">5.5</span>
+        </div>
+        <div class="flex-between small dim" style="margin-top:14px;gap:8px;flex-wrap:wrap">
+          <span>${esc(tr("nut.ecoLegend"))}</span>
+          ${weekDays > 0 ? `<span>${isVi() ? `TB ${weekDays} ngày` : `${weekDays}d avg`}: <strong>${avgCo2.toFixed(2)} kg</strong></span>` : ""}
+        </div>
+        ${ecoTip ? `<div class="small" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:${eco.status === "red" ? "rgba(244,63,94,0.09)" : eco.status === "yellow" ? "rgba(234,179,8,0.09)" : "rgba(34,197,94,0.09)"};color:${eco.status === "red" ? "#f43f5e" : eco.status === "yellow" ? "#ca8a04" : "#16a34a"}">💡 ${esc(ecoTip)}</div>` : ""}
+      </div>
     `;
   }
 
@@ -666,7 +756,7 @@
           </div>
           <div class="flex-row" style="gap:8px;align-items:center">
             <label class="small bold" for="af-weight-in">${esc(tr("nut.weightLabel"))}</label>
-            <input type="number" id="af-weight-in" class="text-input" style="width:96px;padding:7px 10px" min="1" max="5000" step="5" value="${weightG}"/>
+            <input type="text" inputmode="none" readonly id="af-weight-in" class="text-input numpad-field" style="width:88px;padding:7px 10px;text-align:center" value="${weightG}"/>
             <button type="button" class="btn btn-primary btn-sm" id="af-confirm-add" style="flex:1">${esc(tr("nut.addToSlot", { slot: slotLabel }))}</button>
           </div>
           ${swaps.length ? `<div class="af-swap-box">${buildSwapBoxHtml(swaps)}</div>` : ""}
@@ -685,8 +775,9 @@
       };
 
       const wtIn = previewEl.querySelector("#af-weight-in");
-      wtIn.oninput = () => {
-        weightG = Math.max(1, Number(wtIn.value) || 0);
+      const updateLivePreview = (nextW) => {
+        weightG = Math.max(1, Number(nextW) || 1);
+        wtIn.value = String(weightG);
         const nextCalc = N.calculateFoodItem(selectedFood, weightG);
         const nextEco = N.getEcoStatus(nextCalc.co2e);
         const nextSwaps = N.findSmartSwaps(selectedFood, weightG, foods, 2);
@@ -714,7 +805,25 @@
           bindSwapButtons();
         }
       };
-      wtIn.onchange = () => renderContent(root);
+      if (typeof ctx.openNumpad === "function") {
+        wtIn.onclick = () =>
+          ctx.openNumpad({
+            label: tr("nut.weightLabel").replace(":", ""),
+            value: String(weightG),
+            unitSuffix: "g",
+            allowDecimal: false,
+            step: 10,
+            inputEl: wtIn,
+            onDone: (n) => {
+              const v = Math.max(1, Math.min(5000, Math.round(Number(n) || weightG)));
+              updateLivePreview(v);
+            },
+          });
+      } else {
+        wtIn.removeAttribute("readonly");
+        wtIn.setAttribute("type", "number");
+        wtIn.oninput = () => updateLivePreview(wtIn.value);
+      }
       bindSwapButtons();
 
       previewEl.querySelector("#af-confirm-add").onclick = () => {
@@ -793,6 +902,9 @@
       </div>
       `,
       (root) => {
+        if (typeof ctx.enhanceSelects === "function") {
+          ctx.enhanceSelects(root);
+        }
         root.querySelector("#cf-save").onclick = () => {
           const name = root.querySelector("#cf-name").value.trim();
           if (!name) {
@@ -853,12 +965,11 @@
             <h3 class="section-title">${esc(tr("setup.title"))}</h3>
             <p class="section-sub">${esc(bmrOverride ? tr("setup.subInbody", { bmr: bmrOverride }) : tr("setup.subAuto"))}</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="setup-scan-btn">📸 ${esc(tr("nut.quickScan"))}</button>
         </div>
         <div class="form-grid-2">
-          <div class="form-group"><label class="form-label">${esc(tr("setup.weight"))}</label><input type="number" step="0.1" id="ns-weight" class="text-input" value="${p.weight_kg ?? 74}"/></div>
-          <div class="form-group"><label class="form-label">${esc(tr("setup.height"))}</label><input type="number" id="ns-height" class="text-input" value="${p.height_cm ?? 171}"/></div>
-          <div class="form-group"><label class="form-label">${esc(tr("setup.age"))}</label><input type="number" id="ns-age" class="text-input" value="${p.age ?? 30}"/></div>
+          <div class="form-group"><label class="form-label">${esc(tr("setup.weight"))}</label><input type="text" inputmode="none" readonly id="ns-weight" class="text-input numpad-field" value="${p.weight_kg ?? 74}"/></div>
+          <div class="form-group"><label class="form-label">${esc(tr("setup.height"))}</label><input type="text" inputmode="none" readonly id="ns-height" class="text-input numpad-field" value="${p.height_cm ?? 171}"/></div>
+          <div class="form-group"><label class="form-label">${esc(tr("setup.age"))}</label><input type="text" inputmode="none" readonly id="ns-age" class="text-input numpad-field" value="${p.age ?? 30}"/></div>
           <div class="form-group">
             <label class="form-label">${esc(tr("setup.gender"))}</label>
             <select id="ns-gender" class="select-input">
@@ -866,11 +977,11 @@
               <option value="female" ${p.gender === "female" ? "selected" : ""}>${esc(tr("setup.female"))}</option>
             </select>
           </div>
-          <div class="form-group"><label class="form-label">${esc(tr("setup.pbf"))}</label><input type="number" step="0.1" id="ns-pbf" class="text-input" placeholder="17.2" value="${p.body_fat_pct ?? ""}"/></div>
+          <div class="form-group"><label class="form-label">${esc(tr("setup.pbf"))}</label><input type="text" inputmode="none" readonly id="ns-pbf" class="text-input numpad-field" placeholder="17.2" value="${p.body_fat_pct ?? ""}"/></div>
           <div class="form-group">
             <label class="form-label">${esc(tr("setup.activity"))}</label>
             <select id="ns-activity" class="select-input">
-              ${N.ACTIVITY_LEVELS.map((lv) => `<option value="${lv.value}" ${Number(p.activity_level) === lv.value ? "selected" : ""}>${esc(N.getActivityLabel(lv))} (${lv.short})</option>`).join("")}
+              ${N.ACTIVITY_LEVELS.map((lv) => `<option value="${lv.value}" ${Number(p.activity_level) === lv.value ? "selected" : ""}>${esc(N.getActivityLabel(lv))}</option>`).join("")}
             </select>
           </div>
         </div>
@@ -960,6 +1071,39 @@
       if (el) el.addEventListener("change", updatePreview);
     });
 
+    if (typeof ctx.openNumpad === "function") {
+      const bindNum = (sel, opts) => {
+        const el = container.querySelector(sel);
+        if (!el) return;
+        el.onclick = () =>
+          ctx.openNumpad({
+            label: opts.label,
+            value: el.value || opts.fallback || "",
+            unitSuffix: opts.unit || "",
+            allowDecimal: Boolean(opts.decimal),
+            step: opts.step || 1,
+            inputEl: el,
+            onDone: (n) => {
+              const raw = String(n == null ? "" : n).trim();
+              if (raw === "" && opts.optional) {
+                el.value = "";
+              } else {
+                const v = Number(raw);
+                if (isFinite(v)) {
+                  const clamped = Math.max(opts.min, Math.min(opts.max, v));
+                  el.value = opts.decimal ? String(Math.round(clamped * 10) / 10) : String(Math.round(clamped));
+                }
+              }
+              updatePreview();
+            },
+          });
+      };
+      bindNum("#ns-weight", { label: tr("setup.weight"), unit: "kg", decimal: true, step: 0.5, min: 25, max: 300, fallback: "70" });
+      bindNum("#ns-height", { label: tr("setup.height"), unit: "cm", decimal: false, step: 1, min: 100, max: 250, fallback: "170" });
+      bindNum("#ns-age", { label: tr("setup.age"), unit: "", decimal: false, step: 1, min: 10, max: 110, fallback: "30" });
+      bindNum("#ns-pbf", { label: tr("setup.pbf"), unit: "%", decimal: true, step: 0.5, min: 3, max: 65, optional: true, fallback: "17" });
+    }
+
     container.querySelectorAll("[data-pick-goal]").forEach((btn) => {
       btn.onclick = () => {
         selectedGoal = btn.dataset.pickGoal;
@@ -968,8 +1112,11 @@
       };
     });
 
-    container.querySelector("#setup-scan-btn").onclick = () =>
-      openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
+    const setupScanBtn = container.querySelector("#setup-scan-btn");
+    if (setupScanBtn) {
+      setupScanBtn.onclick = () =>
+        openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
+    }
 
     container.querySelector("#ns-save-btn").onclick = () => {
       const profile = readProfile();
@@ -1000,6 +1147,26 @@
     const prev = scans[1] || null;
     const delta = latest && prev ? I.computeScanDelta(latest, prev) : null;
     const summary = nut.latestInbodySummary;
+    // Re-hydrate bilingual alert fields (title_en/message_en/rule_text_en/note_badge_en)
+    // for scans saved before i18n support was added.
+    if (
+      summary &&
+      Array.isArray(summary.active_alerts) &&
+      summary.active_alerts.some((a) => a && !a.title_en) &&
+      Array.isArray(state.inbodyScans) &&
+      state.inbodyScans.length
+    ) {
+      const srcScan =
+        state.inbodyScans.find((s) => s && s.id === summary.scan_id) || state.inbodyScans[0];
+      if (srcScan && I && typeof I.analyzeInBodyScan === "function") {
+        const appliedMap = new Map(summary.active_alerts.map((a) => [a.id, a.applied !== false]));
+        const fresh = I.analyzeInBodyScan(srcScan, nut.profile?.gender || "male");
+        summary.active_alerts = (fresh.alerts || []).map((a) => ({
+          ...a,
+          applied: appliedMap.has(a.id) ? appliedMap.get(a.id) : true,
+        }));
+      }
+    }
 
     const fmtDelta = (val, unit, lowerBetter = false) => {
       if (val == null) return "";
@@ -1015,20 +1182,25 @@
             .map(
               (a, idx) => `
             <div class="card inbody-alert-card sev-${esc(a.severity || "medium")}">
-              <div class="flex-between" style="gap:8px;flex-wrap:wrap">
-                <div class="flex-row" style="gap:6px;align-items:center">
-                  <strong class="small">${esc(alertField(a, "title"))}</strong>
-                  ${alertField(a, "note_badge") ? `<span class="badge badge-accent" style="font-size:9.5px">${esc(alertField(a, "note_badge"))}</span>` : ""}
+              <div class="flex-between" style="gap:8px;align-items:flex-start">
+                <div style="min-width:0;flex:1">
+                  <strong class="small" style="display:block">${esc(alertField(a, "title"))}</strong>
+                  ${alertField(a, "note_badge") ? `<span class="badge badge-accent" style="font-size:9.5px;margin-top:4px;display:inline-flex">${esc(alertField(a, "note_badge"))}</span>` : ""}
                 </div>
-                <button type="button" class="btn ${a.applied !== false ? "btn-primary" : "btn-secondary"} btn-sm" data-toggle-alert="${idx}">
+                <button type="button" class="btn ${a.applied !== false ? "btn-primary" : "btn-secondary"} btn-sm" data-toggle-alert="${idx}" style="flex-shrink:0">
                   ${esc(a.applied !== false ? tr("ib.applied") : tr("ib.apply"))}
                 </button>
               </div>
               <p class="small muted" style="margin:6px 0 4px">${esc(alertField(a, "message"))}</p>
               <div class="small" style="margin-bottom:6px"><strong>${esc(tr("ib.rule"))}</strong> ${esc(alertField(a, "rule_text"))}</div>
-              <div class="inbody-ex-chips">
-                ${(a.suggested_exercises || []).map((ex) => `<span class="chip-mini">${esc(ex)}</span>`).join("")}
-              </div>
+              ${
+                Array.isArray(a.suggested_exercises) && a.suggested_exercises.length
+                  ? `<div class="small bold muted" style="margin:6px 0 4px">${esc(tr("ib.suggestedEx"))}</div>
+                     <div class="inbody-ex-chips">
+                       ${a.suggested_exercises.map((ex) => `<span class="chip-mini">${esc(ex)}</span>`).join("")}
+                     </div>`
+                  : ""
+              }
             </div>
           `
             )
@@ -1171,139 +1343,183 @@
   // MODAL: InBody Scan
   // =========================================================================
   function openInBodyScanModal(ctx, onDone) {
-    let tab = "photo";
     let compressed = null;
     let statusMsg = "";
 
     const renderBody = (root) => {
-      const apiKey = Gemini ? Gemini.getApiKey() : "";
+      const appKeyReady = Gemini && typeof Gemini.hasAppKey === "function" ? Gemini.hasAppKey() : false;
+      const userKey = Gemini && typeof Gemini.getUserKey === "function" ? Gemini.getUserKey() : "";
+      const hasAnyKey = appKeyReady || Boolean(userKey);
       const hasSync = window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user;
+      const bodyEl = root.querySelector("#ib-scan-body");
 
-      root.querySelector("#ib-scan-body").innerHTML =
-        tab === "photo"
-          ? `
-            <div class="form-group">
-              <label class="form-label">${esc(tr("ib.step1"))}</label>
-              <label class="inbody-dropzone">
-                <input type="file" id="ib-file-in" accept="image/*" capture="environment" style="display:none"/>
-                ${
-                  compressed
-                    ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
-                       <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.compressed", { kb: Math.round(compressed.sizeBytes / 1024), w: compressed.width, h: compressed.height }))}</div>`
-                    : `<span style="font-size:28px">📷</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
-                }
-              </label>
-            </div>
-            <div class="form-group">
-              <label class="form-label">${esc(tr("ib.step2"))}</label>
-              <input type="password" id="ib-api-key" class="text-input" placeholder="${esc(tr("ib.apiPh"))}" value="${esc(apiKey)}"/>
-            </div>
-            <label class="flex-row small" style="gap:8px;cursor:pointer">
-              <input type="checkbox" id="ib-upload-drive" ${hasSync ? "checked" : ""}/>
-              <span>${tr("ib.saveDrive")}</span>
-            </label>
-            ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
-            <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>
-            <button type="button" class="btn btn-ghost btn-sm btn-block" id="ib-demo-btn">${esc(tr("ib.demoLink"))}</button>
-          `
-          : `
-            <div class="card-flat small muted">${tr("ib.jsonIntro")}</div>
-            <button type="button" class="btn btn-secondary btn-sm" id="ib-copy-prompt">${esc(tr("ib.copyPrompt"))}</button>
-            <div class="form-group">
-              <label class="form-label">${esc(tr("ib.pasteLabel"))}</label>
-              <textarea id="ib-json-in" class="text-input" rows="8" placeholder='{"scan_date":"2026-12-26","inbody_score":85,"weight_kg":74.2,...}'></textarea>
-            </div>
-            <button type="button" class="btn btn-primary btn-block" id="ib-parse-json-btn">${esc(tr("ib.parseBtn"))}</button>
-          `;
-
-      if (tab === "photo") {
-        root.querySelector("#ib-file-in").onchange = async (e) => {
-          const file = e.target.files[0];
-          if (!file) return;
-          try {
-            statusMsg = tr("ib.compressing");
-            renderBody(root);
-            compressed = await Drive.compressImage(file);
-            statusMsg = "";
-            renderBody(root);
-          } catch (err) {
-            statusMsg = err.message || "Error";
-            renderBody(root);
-          }
-        };
-        root.querySelector("#ib-analyze-btn").onclick = async () => {
-          if (!compressed) return;
-          const keyVal = root.querySelector("#ib-api-key").value.trim();
-          Gemini.setApiKey(keyVal);
-          const wantDrive = root.querySelector("#ib-upload-drive").checked;
-          const btn = root.querySelector("#ib-analyze-btn");
-          btn.disabled = true;
-          btn.textContent = tr("ib.analyzing");
-
-          let driveFileId = null;
-          try {
-            if (wantDrive && window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user) {
-              try {
-                const token = await window.FitFirebaseSync.requestDriveToken();
-                const up = await Drive.uploadInBodyScan(
-                  compressed.blob,
-                  `inbody-${Storage.todayIsoDate()}.jpg`,
-                  token
-                );
-                driveFileId = up.fileId;
-                ctx.toast("Uploaded to Google Drive!");
-              } catch (dErr) {
-                ctx.toast("Drive skipped: " + (dErr.message || "permission error"));
-              }
+      bodyEl.innerHTML = `
+        <div class="form-group">
+          <label class="form-label">${esc(tr("ib.step1"))}</label>
+          <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
+          <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
+          <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
+            ${
+              compressed
+                ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
+                   <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
+                : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
             }
-            const parsed = await Gemini.extractInBodyFromImage(compressed.base64, compressed.mimeType, keyVal);
-            ctx.closeModal();
-            openInBodyReviewModal(ctx, parsed, driveFileId, onDone);
-          } catch (err) {
-            btn.disabled = false;
-            btn.textContent = tr("ib.analyzeBtn");
-            ctx.toast(err.message || "Gemini Vision error");
-          }
-        };
-        root.querySelector("#ib-demo-btn").onclick = () => {
-          const demo = I.normalizeScanRecord({
-            scan_date: "2026-12-26",
-            inbody_score: 85,
-            weight_kg: 74.2,
-            smm_kg: 35.3,
-            body_fat_mass_kg: 12.8,
-            pbf_pct: 17.2,
-            bmr_kcal: 1696,
-            visceral_fat_level: 4,
-            whr: 0.84,
-            recommended_calorie_intake: 2673,
-            weight_control: { target_weight_kg: 72.2, fat_control_kg: -2.0, muscle_control_kg: 0.0 },
-            segmental_lean: { left_arm: 3.44, right_arm: 3.48, trunk: 27.2, left_leg: 9.61, right_leg: 9.13 },
-            segmental_fat: { left_arm: 0.6, right_arm: 0.6, trunk: 6.6, left_leg: 2.0, right_leg: 1.9 },
-          });
-          ctx.closeModal();
-          openInBodyReviewModal(ctx, demo, null, onDone);
-        };
-      } else {
-        root.querySelector("#ib-copy-prompt").onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(Gemini.getCopyablePrompt());
-            ctx.toast(tr("ib.copiedPrompt"));
-          } catch {
-            ctx.toast("Copy failed");
-          }
-        };
-        root.querySelector("#ib-parse-json-btn").onclick = () => {
-          try {
-            const raw = root.querySelector("#ib-json-in").value;
-            const parsed = Gemini.parseManualJson(raw);
-            ctx.closeModal();
-            openInBodyReviewModal(ctx, parsed, null, onDone);
-          } catch (err) {
-            ctx.toast(err.message);
-          }
+          </div>
+          <div class="ib-photo-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
+          </div>
+        </div>
+        ${
+          hasAnyKey
+            ? ""
+            : `<div class="card-flat small muted">${esc(tr("ib.keyMissingHint"))}</div>`
+        }
+        ${
+          hasSync
+            ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
+                 <input type="checkbox" id="ib-upload-drive" checked/>
+                 <span>${esc(tr("ib.saveDrive"))}</span>
+               </label>`
+            : ""
+        }
+        ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
+        <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>
+        <button type="button" class="btn btn-ghost btn-sm btn-block" id="ib-demo-btn">${esc(tr("ib.demoLink"))}</button>
+
+        <details class="ib-advanced-details"${hasAnyKey ? "" : ""}>
+          <summary class="small muted">${esc(tr("ib.advancedTitle"))}</summary>
+          <div class="ib-advanced-body">
+            ${
+              appKeyReady
+                ? ""
+                : `<div class="form-group">
+                     <label class="form-label">${esc(tr("ib.customKeyLabel"))}</label>
+                     <input type="password" id="ib-api-key" class="text-input" placeholder="${esc(tr("ib.apiPh"))}" value="${esc(userKey)}"/>
+                     <span class="small dim">${esc(tr("ib.customKeyHint"))}</span>
+                   </div>`
+            }
+            <div class="ib-json-box">
+              <div class="small bold">${esc(tr("ib.jsonSectionTitle"))}</div>
+              <div class="small muted">${esc(tr("ib.jsonIntro"))}</div>
+              <button type="button" class="btn btn-secondary btn-sm" id="ib-copy-prompt">${esc(tr("ib.copyPrompt"))}</button>
+              <textarea id="ib-json-in" class="text-input" rows="5" placeholder='{"scan_date":"2026-12-26","weight_kg":74.2,...}'></textarea>
+              <button type="button" class="btn btn-secondary btn-sm btn-block" id="ib-parse-json-btn">${esc(tr("ib.parseBtn"))}</button>
+            </div>
+          </div>
+        </details>
+      `;
+
+      const handleFile = async (file) => {
+        if (!file) return;
+        try {
+          statusMsg = tr("ib.preparing");
+          renderBody(root);
+          compressed = await Drive.compressImage(file);
+          statusMsg = "";
+          renderBody(root);
+        } catch (err) {
+          statusMsg = err.message || "Error";
+          renderBody(root);
+        }
+      };
+
+      const libInput = bodyEl.querySelector("#ib-file-library");
+      const camInput = bodyEl.querySelector("#ib-file-camera");
+      libInput.onchange = (e) => handleFile(e.target.files[0]);
+      camInput.onchange = (e) => handleFile(e.target.files[0]);
+
+      bodyEl.querySelector("#ib-dropzone").onclick = () => libInput.click();
+      bodyEl.querySelector("#ib-pick-library").onclick = () => libInput.click();
+      bodyEl.querySelector("#ib-take-photo").onclick = () => camInput.click();
+
+      const keyInput = bodyEl.querySelector("#ib-api-key");
+      if (keyInput) {
+        keyInput.onchange = () => {
+          Gemini.setApiKey(keyInput.value.trim());
         };
       }
+
+      bodyEl.querySelector("#ib-analyze-btn").onclick = async () => {
+        if (!compressed) return;
+        const overrideKey = keyInput ? keyInput.value.trim() : "";
+        if (keyInput) Gemini.setApiKey(overrideKey);
+        const driveCheckbox = bodyEl.querySelector("#ib-upload-drive");
+        const wantDrive = Boolean(driveCheckbox && driveCheckbox.checked);
+        const btn = bodyEl.querySelector("#ib-analyze-btn");
+        btn.disabled = true;
+        btn.textContent = tr("ib.analyzing");
+
+        let driveFileId = null;
+        try {
+          if (wantDrive && window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user) {
+            try {
+              const token = await window.FitFirebaseSync.requestDriveToken();
+              const up = await Drive.uploadInBodyScan(
+                compressed.blob,
+                `inbody-${Storage.todayIsoDate()}.jpg`,
+                token
+              );
+              driveFileId = up.fileId;
+              ctx.toast(tr("ib.toastDriveSaved"));
+            } catch (dErr) {
+              ctx.toast(tr("ib.toastDriveSkipped"));
+            }
+          }
+          const parsed = await Gemini.extractInBodyFromImage(
+            compressed.base64,
+            compressed.mimeType,
+            overrideKey || null
+          );
+          ctx.closeModal();
+          openInBodyReviewModal(ctx, parsed, driveFileId, onDone);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = tr("ib.analyzeBtn");
+          ctx.toast(err.message || tr("ib.toastScanError"));
+        }
+      };
+
+      bodyEl.querySelector("#ib-demo-btn").onclick = () => {
+        const demo = I.normalizeScanRecord({
+          scan_date: "2026-12-26",
+          inbody_score: 85,
+          weight_kg: 74.2,
+          smm_kg: 35.3,
+          body_fat_mass_kg: 12.8,
+          pbf_pct: 17.2,
+          bmr_kcal: 1696,
+          visceral_fat_level: 4,
+          whr: 0.84,
+          recommended_calorie_intake: 2673,
+          weight_control: { target_weight_kg: 72.2, fat_control_kg: -2.0, muscle_control_kg: 0.0 },
+          segmental_lean: { left_arm: 3.44, right_arm: 3.48, trunk: 27.2, left_leg: 9.61, right_leg: 9.13 },
+          segmental_fat: { left_arm: 0.6, right_arm: 0.6, trunk: 6.6, left_leg: 2.0, right_leg: 1.9 },
+        });
+        ctx.closeModal();
+        openInBodyReviewModal(ctx, demo, null, onDone);
+      };
+
+      bodyEl.querySelector("#ib-copy-prompt").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(Gemini.getCopyablePrompt());
+          ctx.toast(tr("ib.copiedPrompt"));
+        } catch {
+          ctx.toast("Copy failed");
+        }
+      };
+
+      bodyEl.querySelector("#ib-parse-json-btn").onclick = () => {
+        try {
+          const raw = bodyEl.querySelector("#ib-json-in").value;
+          const parsed = Gemini.parseManualJson(raw);
+          ctx.closeModal();
+          openInBodyReviewModal(ctx, parsed, null, onDone);
+        } catch (err) {
+          ctx.toast(err.message);
+        }
+      };
     };
 
     ctx.openModal(
@@ -1313,21 +1529,10 @@
         <button class="icon-btn" data-close-modal>✕</button>
       </div>
       <div class="modal-body" style="gap:12px">
-        <div class="segmented seg-full">
-          <button type="button" data-ib-tab="photo" class="active">${esc(tr("ib.tabPhoto"))}</button>
-          <button type="button" data-ib-tab="json">${esc(tr("ib.tabJson"))}</button>
-        </div>
-        <div id="ib-scan-body" style="display:flex;flex-direction:column;gap:10px"></div>
+        <div id="ib-scan-body" style="display:flex;flex-direction:column;gap:12px"></div>
       </div>
       `,
       (root) => {
-        root.querySelectorAll("[data-ib-tab]").forEach((b) => {
-          b.onclick = () => {
-            tab = b.dataset.ibTab;
-            root.querySelectorAll("[data-ib-tab]").forEach((x) => x.classList.toggle("active", x === b));
-            renderBody(root);
-          };
-        });
         renderBody(root);
       }
     );
@@ -1499,6 +1704,7 @@
   window.FitNutritionUI = {
     renderNutritionView,
     renderHomeWidgetHtml,
+    renderEcoReportCardHtml,
     renderWorkoutAlertsBannerHtml,
     openInBodyScanModal,
     setSubTab: (t) => {

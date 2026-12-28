@@ -822,6 +822,7 @@
       const frac = Math.max(0, Math.min(1, remaining / Math.max(1, step.secs)));
       const doneSecs = steps.slice(0, idx).reduce((a, x) => a + x.secs, 0) + (step.secs - remaining);
       const nextStep = steps[idx + 1];
+      const gx = meta.exercise || null;
       root.innerHTML = `
         <div class="guided-sheet mode-${step.kind}">
           <div class="guided-top">
@@ -842,22 +843,41 @@
                 <div class="rest-time-sub">${step.kind === "work" ? "of " + esc(Storage.formatSecs(step.secs)) : esc(Storage.formatSecs(step.secs)) + (step.kind === "prep" ? " start" : " recovery")}</div>
               </div>
             </div>
-            <div class="guided-drill">
-              <div class="guided-drill-info" style="text-align:center;width:100%">
-                <strong>${esc(meta.title || "Running Interval")}</strong>
-                <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
-              </div>
-            </div>
+            ${
+              gx
+                ? `<button type="button" class="guided-drill" id="giv-open-guide" style="width:100%;text-align:left;cursor:pointer;border:none">
+                    <div class="guided-thumb">${Illu.renderThumb(gx)}</div>
+                    <div class="guided-drill-info">
+                      <strong>${esc(meta.title || gx.name)}</strong>
+                      <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
+                      <div class="small" style="color:var(--accent);margin-top:2px">Tap for full guide (?)</div>
+                    </div>
+                  </button>`
+                : `<div class="guided-drill">
+                    <div class="guided-drill-info" style="text-align:center;width:100%">
+                      <strong>${esc(meta.title || "Running Interval")}</strong>
+                      <div class="small muted">${esc(meta.sub || `${Storage.formatSecs(wS)} work / ${Storage.formatSecs(rS)} rest`)}</div>
+                    </div>
+                  </div>`
+            }
             ${nextStep ? `<div class="guided-next small muted">Next: <strong>${esc(nextStep.label)} (${Storage.formatSecs(nextStep.secs)})</strong></div>` : `<div class="guided-next small muted">Final interval — finish strong!</div>`}
           </div>
           <div class="guided-controls">
             <button type="button" class="btn btn-secondary guided-ctl" id="giv-prev" ${idx === 0 ? "disabled" : ""}>← Prev</button>
             <button type="button" class="btn btn-primary guided-ctl guided-main" id="giv-pause">${paused ? "▶ Resume" : "⏸ Pause"}</button>
-            <button type="button" class="btn btn-secondary guided-ctl" id="giv-next">${idx >= steps.length - 1 ? "Done ✓" : "Skip →"}</button>
+            <button type="button" class="btn btn-secondary guided-ctl" id="giv-next">${idx >= steps.length - 1 ? "Done ✓" : "Next →"}</button>
           </div>
         </div>
       `;
       root.querySelector("#giv-exit").onclick = cleanup;
+      const gBtn = root.querySelector("#giv-open-guide");
+      if (gBtn && gx) {
+        gBtn.onclick = () => {
+          paused = true;
+          draw();
+          openExerciseDetail(gx.id);
+        };
+      }
       root.querySelector("#giv-pause").onclick = () => { paused = !paused; draw(); };
       root.querySelector("#giv-prev").onclick = () => advance(-1);
       root.querySelector("#giv-next").onclick = () => advance(1);
@@ -1954,6 +1974,8 @@
         openModal,
         closeModal,
         toast,
+        enhanceSelects,
+        openNumpad,
       });
     } else if (ui.tab === "report") {
       document.getElementById("header-subtitle").textContent =
@@ -2111,28 +2133,23 @@
             : ""
         }
 
-        <div class="card">
-          <div class="section-header" style="margin-bottom:10px">
-            <div>
-              <h3 class="section-title">Training Plans</h3>
-              <p class="section-sub">Switch, create, or organize your schedule</p>
-            </div>
-            <button class="btn btn-primary btn-sm" id="btn-new-plan">+ New Plan</button>
+        <div class="card compact-plan-card">
+          <div class="flex-between" style="margin-bottom:8px;gap:8px">
+            <h3 class="section-title" style="margin:0">Training Plans</h3>
+            <button class="btn btn-secondary btn-sm" id="btn-new-plan">+ New</button>
           </div>
-          <div class="plan-toolbar">
-            <select class="select-input" id="plan-select">
+          <div class="plan-toolbar-inline">
+            <select class="select-input" id="plan-select" style="flex:1;min-width:0">
               ${state.plans.map((p) => `<option value="${esc(p.id)}" ${p.id === plan.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
             </select>
-            <div class="plan-toolbar-actions">
-              <button class="btn btn-secondary btn-sm" id="btn-edit-plan">Edit</button>
-              ${state.plans.length > 1 ? `<button class="btn btn-danger btn-sm" id="btn-del-plan">Delete</button>` : ""}
-            </div>
+            <button class="btn btn-secondary btn-sm" id="btn-edit-plan" style="flex-shrink:0">Edit</button>
+            ${state.plans.length > 1 ? `<button class="btn btn-danger btn-sm" id="btn-del-plan" style="flex-shrink:0">Delete</button>` : ""}
           </div>
         </div>
 
         <div class="section-header">
           <div>
-            <h3 class="section-title">Weekly Schedule (Sun → Sat)</h3>
+            <h3 class="section-title">Weekly Schedule</h3>
             <p class="section-sub">Tap "+ Add" on any day to assign a training session</p>
           </div>
         </div>
@@ -2144,7 +2161,15 @@
       b.onclick = () => switchTab(b.dataset.goTab);
     });
     const openNutBtn = container.querySelector("#home-open-nutrition");
-    if (openNutBtn) openNutBtn.onclick = () => switchTab("nutrition");
+    if (openNutBtn) openNutBtn.onclick = () => {
+      if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) window.FitNutritionUI.setSubTab("dashboard");
+      switchTab("nutrition");
+    };
+    const openIbBtn = container.querySelector("#home-open-inbody-alerts");
+    if (openIbBtn) openIbBtn.onclick = () => {
+      if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) window.FitNutritionUI.setSubTab("inbody");
+      switchTab("nutrition");
+    };
     container.querySelectorAll("[data-start-session]").forEach((b) => {
       b.onclick = () => startWorkout(b.dataset.startSession);
     });
@@ -4784,6 +4809,13 @@
           }
         </div>
 
+        <!-- 1b. CARBON FOOTPRINT & ECO-SCORE (placed right below Totals for visibility) -->
+        ${
+          window.FitNutritionUI && typeof window.FitNutritionUI.renderEcoReportCardHtml === "function"
+            ? window.FitNutritionUI.renderEcoReportCardHtml(state)
+            : ""
+        }
+
         <!-- 2. THIS WEEK (Sun -> Sat, Today min, Weekly avg min) -->
         <div class="card">
           <div class="section-header" style="margin-bottom:10px">
@@ -6315,20 +6347,35 @@
         <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="gap:12px">
-        <div class="form-group" style="margin:0">
-          <label class="form-label">Rest between drills</label>
-          <input type="number" data-dur min="0" max="120" step="5" id="gd-rest" value="${rest}" class="text-input"/>
+        <div class="flex-between" style="gap:8px;flex-wrap:wrap">
+          <span class="small muted bold">Rest between drills</span>
+          <strong class="small" style="color:var(--accent)" id="gd-total">Total: ${esc(Storage.formatSecs(totalSec()))}</strong>
         </div>
-        <div class="small muted" style="text-align:center">Total planned: <strong style="color:var(--accent)" id="gd-total">${esc(Storage.formatSecs(totalSec()))}</strong></div>
-        <button type="button" class="btn btn-primary btn-block" id="gd-start">▶ Start Hands-Free</button>
-        <button type="button" class="btn btn-secondary btn-block" data-close-modal>Cancel</button>
+        <div class="gd-rest-pills" id="gd-rest-pills">
+          ${[5, 10, 15, 20, 30]
+            .map(
+              (s) =>
+                `<button type="button" class="btn ${rest === s ? "btn-primary" : "btn-secondary"} btn-sm" data-gd-rest="${s}">${s}s</button>`
+            )
+            .join("")}
+        </div>
+        <div class="gd-btn-row">
+          <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button type="button" class="btn btn-primary" id="gd-start">▶ Start Hands-Free</button>
+        </div>
       </div>`,
       (root) => {
-        const restIn = root.querySelector("#gd-rest");
-        restIn.oninput = () => {
-          rest = Math.max(0, Math.min(120, Number(restIn.value) || 0));
-          root.querySelector("#gd-total").textContent = Storage.formatSecs(totalSec());
-        };
+        const pills = root.querySelectorAll("[data-gd-rest]");
+        pills.forEach((p) => {
+          p.onclick = () => {
+            rest = Number(p.dataset.gdRest) || 0;
+            pills.forEach((x) => {
+              x.classList.toggle("btn-primary", x === p);
+              x.classList.toggle("btn-secondary", x !== p);
+            });
+            root.querySelector("#gd-total").textContent = `Total: ${Storage.formatSecs(totalSec())}`;
+          };
+        });
         root.querySelector("#gd-start").onclick = () => {
           state.settings.guidedRestSec = rest;
           save();
@@ -6524,7 +6571,7 @@
         <div class="guided-controls">
           <button type="button" class="btn btn-secondary guided-ctl" id="gd-prev" ${g.i === 0 ? "disabled" : ""} aria-label="Previous">← Prev</button>
           <button type="button" class="btn btn-primary guided-ctl guided-main" id="gd-pause">${g.paused ? "▶ Resume" : "⏸ Pause"}</button>
-          <button type="button" class="btn btn-secondary guided-ctl" id="gd-skip" aria-label="Skip">${g.i >= g.steps.length - 1 ? "Done ✓" : "Skip →"}</button>
+          <button type="button" class="btn btn-secondary guided-ctl" id="gd-skip" aria-label="Next drill">${g.i >= g.steps.length - 1 ? "Done ✓" : "Next →"}</button>
         </div>
       </div>`;
     root.querySelector("#gd-exit").onclick = () => closeGuided(true);
@@ -6584,23 +6631,27 @@
 
     return `
       <div class="rest-overlay" role="alertdialog" aria-label="Rest timer">
-        <div class="rest-overlay-kicker">${t.upNext && t.upNext.isBetweenEx ? "REST BETWEEN EXERCISES" : "REST TIME — RECOVER"}</div>
-        <div class="rest-ring-wrap">
-          <svg viewBox="0 0 224 224" class="rest-ring-svg">
-            <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
-            <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="rest-ring-fg"
-              style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${offset.toFixed(1)}"/>
-          </svg>
-          <div class="rest-ring-center">
-            <div class="rest-time-big" id="rest-time-big">${Storage.formatClock(t.remaining)}</div>
-            <div class="rest-time-sub">of ${Storage.formatClock(t.total)}</div>
-          </div>
+        <div class="rest-overlay-top">
+          <div class="rest-overlay-kicker">${t.upNext && t.upNext.isBetweenEx ? "REST BETWEEN EXERCISES" : "REST TIME — RECOVER"}</div>
         </div>
-        ${upNextHtml}
-        <div class="rest-controls">
-          <button class="btn btn-secondary" id="rest-minus">-15s</button>
-          <button class="btn btn-secondary" id="rest-plus">+15s</button>
-          <button class="btn btn-primary" id="rest-skip">Skip Rest →</button>
+        <div class="rest-overlay-center">
+          <div class="rest-ring-wrap">
+            <svg viewBox="0 0 224 224" class="rest-ring-svg">
+              <circle cx="112" cy="112" r="98" class="rest-ring-bg"/>
+              <circle cx="112" cy="112" r="98" class="rest-ring-fg" id="rest-ring-fg"
+                style="stroke-dasharray:${circ.toFixed(1)};stroke-dashoffset:${offset.toFixed(1)}"/>
+            </svg>
+            <div class="rest-ring-center">
+              <div class="rest-time-big" id="rest-time-big">${Storage.formatClock(t.remaining)}</div>
+              <div class="rest-time-sub">of ${Storage.formatClock(t.total)}</div>
+            </div>
+          </div>
+          ${upNextHtml}
+        </div>
+        <div class="guided-controls rest-controls">
+          <button type="button" class="btn btn-secondary guided-ctl" id="rest-minus">−15s</button>
+          <button type="button" class="btn btn-secondary guided-ctl" id="rest-plus">+15s</button>
+          <button type="button" class="btn btn-primary guided-ctl guided-main" id="rest-skip">Skip Rest →</button>
         </div>
       </div>
     `;
@@ -6784,12 +6835,17 @@
                   ${isRun ? ` • ${entry.sets[0]?.speedKph ?? rDef.speedKph} kph${isTread ? ` • ${entry.sets[0]?.inclinePct ?? rDef.inclinePct}%` : ""} • ~${distHint}` : ex ? ` • ${esc(ex.equipment)}` : ""}
                 </div>
               </div>
-              ${
-                isRun && !isExpanded && !allSetsDone
-                  ? `<button type="button" class="btn btn-primary btn-sm" data-wo-quick-run="${exIdx}" title="Expand & start timer immediately" style="flex-shrink:0">▶ Start</button>`
-                  : ""
-              }
-              <span class="wo-chevron" aria-hidden="true">${isExpanded ? "▴" : "▾"}</span>
+              <div class="wo-head-actions">
+                ${
+                  (isRun || (ex && (ex.trackingMode === "time" || (entry.sets || []).some((s) => Number(s.durationSec) > 0)))) && !allSetsDone
+                    ? `<button type="button" class="btn btn-primary btn-sm" ${isRun ? `data-wo-quick-run="${exIdx}"` : `data-wo-quick-timed="${exIdx}"`} title="Start hands-free for all remaining sets" style="flex-shrink:0">▶ Start</button>`
+                    : ""
+                }
+                <button type="button" class="icon-btn wo-replace-head-btn" data-wo-replace="${exIdx}" title="Replace exercise" aria-label="Replace exercise">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                </button>
+                <span class="wo-chevron" aria-hidden="true">${isExpanded ? "▴" : "▾"}</span>
+              </div>
             </div>
             ${
               isExpanded
@@ -6799,9 +6855,8 @@
                         ${plateHint ? `<button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button>` : ""}
                         ${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button><button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button>` : ""}
                         ${!inSsBlock ? `<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">Rest: ${Storage.formatSecs(entry.restSec)} ✎</button>` : ""}
-                        <button type="button" class="inline-rest-link ${entry.note || lastNote ? "has-note" : ""}" data-wo-note-toggle="${exIdx}">✎ Note</button>
+                        <button type="button" class="inline-rest-link ${entry.note || lastNote ? "has-note" : ""}" data-wo-note-toggle="${exIdx}" style="display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Note</button>
                       </div>
-                      <button class="btn btn-secondary btn-sm wo-replace-pin" data-wo-replace="${exIdx}" title="Replace exercise"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Replace</button>
                     </div>
                     ${progHint ? `<div class="prog-hint-pill">↗ ${esc(progHint)}</div>` : ""}
                     ${
@@ -6910,13 +6965,9 @@
       <div class="wo-body">
         <div class="wo-toolbar">
           <div class="flex-row" style="gap:6px">
-            <span class="small muted bold">Rest between ex:</span>
-            <label class="inline-rest-chip" title="Rest time between exercises">
-              <input type="text" inputmode="none" readonly id="wo-between-rest-in" value="${Storage.formatSecs(wo.restBetweenExSec ?? 90)}" aria-label="Rest between exercises"/>
-            </label>
+            ${wo.entries.length >= 2 ? `<button type="button" class="btn ${ui.woCompactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="wo-compact-toggle">${ui.woCompactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
-            ${wo.entries.length >= 2 ? `<button type="button" class="btn ${ui.woCompactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="wo-compact-toggle">${ui.woCompactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
             ${wo.entries.length >= 2 && !ui.woCompactReorder ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
             <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
           </div>
@@ -7257,6 +7308,39 @@
         }, {
           title: ex ? ex.name : "Running Interval",
           sub,
+          exercise: ex,
+          onRoundDone: (roundPos) => {
+            const sIdx = targetIdx[roundPos];
+            if (entry.sets[sIdx]) {
+              entry.sets[sIdx].completed = true;
+              persistActiveWorkout();
+            }
+          },
+        });
+      };
+    });
+    ov.querySelectorAll("[data-wo-quick-timed]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const eI = Number(btn.dataset.woQuickTimed);
+        const entry = wo.entries[eI];
+        if (!entry) return;
+        const ex = getExerciseById(entry.exerciseId);
+        const pendingIdx = entry.sets
+          .map((s, idx) => (!s.completed ? idx : -1))
+          .filter((idx) => idx >= 0);
+        const targetIdx = pendingIdx.length ? pendingIdx : entry.sets.map((_, idx) => idx);
+        const firstSet = entry.sets[targetIdx[0]] || entry.sets[0] || {};
+        const wS = Math.max(5, Number(firstSet.durationSec) || 45);
+        const rS = Math.max(0, Number(entry.restSec ?? 60));
+        const rN = targetIdx.length;
+        launchGuidedInterval(wS, rS, rN, () => {
+          persistActiveWorkout();
+          renderWorkoutOverlay({ focusExIdx: eI });
+        }, {
+          title: ex ? ex.name : "Timed Exercise",
+          sub: `${rN} set${rN > 1 ? "s" : ""} • ${Storage.formatSecs(wS)} hold`,
+          exercise: ex,
           onRoundDone: (roundPos) => {
             const sIdx = targetIdx[roundPos];
             if (entry.sets[sIdx]) {
@@ -7269,7 +7353,7 @@
     });
     ov.querySelectorAll("[data-wo-toggle]").forEach((head) => {
       head.onclick = (e) => {
-        if (e.target.closest("[data-wo-info], [data-wo-quick-run]")) return;
+        if (e.target.closest("[data-wo-info], [data-wo-quick-run], [data-wo-quick-timed], [data-wo-replace]")) return;
         const idx = Number(head.dataset.woToggle);
         if (!ui.woExpandedEx) ui.woExpandedEx = {};
         ui.woExpandedEx[idx] = !ui.woExpandedEx[idx];
@@ -7354,7 +7438,7 @@
         else openPlateCalculatorModal(eI, sI);
       };
     });
-    ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = () => openReplaceExerciseModal(Number(b.dataset.woReplace))));
+    ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openReplaceExerciseModal(Number(b.dataset.woReplace)); }));
     ov.querySelectorAll("[data-wo-tag]").forEach((b) => {
       b.onclick = () => {
         const [eI, sI] = b.dataset.woTag.split(":").map(Number);
@@ -8079,27 +8163,12 @@
       </div>
       <div class="modal-body">
         ${renderSyncCardHtml()}
-        <div class="install-card">
-          <div>
-            <strong>Install Fit Me on Mobile</strong>
-            <div class="small muted">${
-              ui.deferredInstallPrompt
-                ? "Add to your home screen for offline workouts &amp; saved history."
-                : "iPhone Safari: tap Share → Add to Home Screen. Android Chrome: menu → Install App."
-            }</div>
-          </div>
-          ${
-            ui.deferredInstallPrompt
-              ? `<button class="btn btn-primary btn-sm" id="btn-pwa-install">Install</button>`
-              : `<span class="badge badge-accent">PWA Ready</span>`
-          }
-        </div>
-        <div class="flex-between card-flat" style="flex-wrap:wrap;gap:8px">
-          <div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
             <strong>${esc(tr("settings.language"))}</strong>
             <div class="small muted">${esc(tr("settings.languageDesc", { lang: resolvedLangName }))}</div>
           </div>
-          <div class="segmented">
+          <div class="segmented settings-seg">
             ${["auto", "en", "vi"]
               .map(
                 (m) =>
@@ -8107,29 +8176,29 @@
                     m === "auto"
                       ? tr("settings.langAuto")
                       : m === "en"
-                        ? "English"
-                        : "Tiếng Việt"
+                        ? "EN"
+                        : "VI"
                   )}</button>`
               )
               .join("")}
           </div>
         </div>
-        <div class="flex-between card-flat">
-          <div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
             <strong>${esc(tr("settings.unit"))}</strong>
             <div class="small muted">${esc(tr("settings.unitDesc"))}</div>
           </div>
-          <div class="segmented">
+          <div class="segmented settings-seg">
             <button data-set-unit="kg" class="${state.settings.unit === "kg" ? "active" : ""}">kg</button>
             <button data-set-unit="lb" class="${state.settings.unit === "lb" ? "active" : ""}">lb</button>
           </div>
         </div>
-        <div class="flex-between card-flat" style="flex-wrap:wrap;gap:8px">
-          <div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
             <strong>${esc(tr("settings.appearance"))}</strong>
             <div class="small muted">${esc(tr("settings.appearanceDesc"))}</div>
           </div>
-          <div class="segmented">
+          <div class="segmented settings-seg">
             ${["auto", "light", "dark"]
               .map(
                 (m) =>
@@ -8356,9 +8425,55 @@
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
+    const syncHeaderInstallBtn = () => {
+      const btn = document.getElementById("btn-pwa-header-install");
+      if (!btn) return;
+      const isStandalone =
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true;
+      btn.classList.toggle("hidden", isStandalone);
+    };
+    syncHeaderInstallBtn();
+    const headerInstallBtn = document.getElementById("btn-pwa-header-install");
+    if (headerInstallBtn) {
+      headerInstallBtn.onclick = async () => {
+        if (ui.deferredInstallPrompt) {
+          try {
+            ui.deferredInstallPrompt.prompt();
+            await ui.deferredInstallPrompt.userChoice;
+          } catch {}
+          ui.deferredInstallPrompt = null;
+          syncHeaderInstallBtn();
+        } else {
+          openModal(
+            `
+            <div class="modal-header">
+              <h3 class="modal-title">Install Fit Me</h3>
+              <button class="icon-btn" data-close-modal>✕</button>
+            </div>
+            <div class="modal-body" style="gap:10px">
+              <div class="card-flat small">
+                <strong>iPhone (Safari):</strong> Tap the <strong>Share</strong> icon, then choose <strong>Add to Home Screen</strong>.
+              </div>
+              <div class="card-flat small">
+                <strong>Android (Chrome):</strong> Tap the <strong>⋮ Menu</strong> button, then choose <strong>Install App</strong> or <strong>Add to Home screen</strong>.
+              </div>
+              <button type="button" class="btn btn-primary btn-block" data-close-modal>Got it</button>
+            </div>
+            `
+          );
+        }
+      };
+    }
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       ui.deferredInstallPrompt = e;
+      syncHeaderInstallBtn();
+    });
+    window.addEventListener("appinstalled", () => {
+      ui.deferredInstallPrompt = null;
+      syncHeaderInstallBtn();
+      toast("Fit Me installed!");
     });
 
     // Resume an in-progress workout after browser reload / mobile app switch

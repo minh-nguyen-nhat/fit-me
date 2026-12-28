@@ -30,12 +30,28 @@ Schema bắt buộc:
   "segmental_fat":  { "left_arm": null, "right_arm": null, "trunk": null, "left_leg": null, "right_leg": null }
 }`;
 
-  function getApiKey() {
+  function getAppKey() {
     try {
-      return localStorage.getItem(API_KEY_STORAGE) || (window.FIT_ME_GEMINI_API_KEY || "");
+      return String(window.FIT_ME_GEMINI_API_KEY || "").trim();
     } catch {
       return "";
     }
+  }
+
+  function getUserKey() {
+    try {
+      return String(localStorage.getItem(API_KEY_STORAGE) || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  function getApiKey() {
+    return getAppKey() || getUserKey();
+  }
+
+  function hasAppKey() {
+    return Boolean(getAppKey());
   }
 
   function setApiKey(key) {
@@ -85,7 +101,7 @@ Schema bắt buộc:
   async function extractInBodyFromImage(base64Jpeg, mimeType = "image/jpeg", apiKeyOverride = null) {
     const apiKey = String(apiKeyOverride || getApiKey() || "").trim();
     if (!apiKey) {
-      throw new Error("Chưa cấu hình Gemini API Key. Nhập key miễn phí từ Google AI Studio hoặc dùng tab 'Dán JSON từ Gemini'.");
+      throw new Error("AI scanning is not set up yet. Open Advanced options below to add a key or import data.");
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -132,7 +148,7 @@ Schema bắt buộc:
       data.candidates[0].content.parts[0].text;
 
     if (!rawText) {
-      throw new Error("Gemini không trả về dữ liệu. Hãy thử chụp rõ hơn hoặc dán JSON thủ công.");
+      throw new Error("Could not read the photo clearly. Please retake in better lighting or enter values manually.");
     }
 
     return parseManualJson(rawText);
@@ -145,6 +161,8 @@ Schema bắt buộc:
   window.FitGeminiVision = {
     DEFAULT_MODEL,
     getApiKey,
+    getUserKey,
+    hasAppKey,
     setApiKey,
     parseManualJson,
     extractInBodyFromImage,

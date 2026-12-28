@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <title>Fit Me — Gym &amp; Calisthenics Tracker</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=92" />
+  <link rel="stylesheet" href="styles.css?v=103" />
 </head>
 <body>
   <div class="app-shell">
@@ -32,6 +32,13 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="icon-btn hidden" id="btn-pwa-header-install" title="Install Fit Me" aria-label="Install app">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </button>
         <button class="icon-btn sync-header-btn" id="btn-sync-status" title="Google Cloud Sync" aria-label="Cloud Sync">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
@@ -141,21 +148,22 @@
 
   <!-- Scripts (zero external dependencies) -->
   <script src="js/exercises-data.js?v=84"></script>
-  <script src="js/exercise-illustrations.js?v=91"></script>
-  <script src="js/body-map.js?v=7"></script>
+  <script src="js/exercise-illustrations.js?v=115"></script>
+  <script src="js/body-map.js?v=98"></script>
   <script src="js/default-data.js?v=19"></script>
   <script src="js/storage.js?v=19"></script>
   <script src="js/guides-i18n-vi.js?v=92"></script>
-  <script src="js/i18n.js?v=92"></script>
+  <script src="js/i18n.js?v=105"></script>
   <script src="js/firebase-config.js"></script>
   <script src="js/firebase-sync.js?v=94"></script>
   <script src="js/foods-seed.js?v=92"></script>
   <script src="js/nutrition-engine.js?v=92"></script>
   <script src="js/inbody-engine.js?v=92"></script>
   <script src="js/drive-upload.js?v=92"></script>
-  <script src="js/gemini-vision.js?v=92"></script>
-  <script src="js/nutrition-ui.js?v=92"></script>
+  <script src="js/gemini-config.js"></script>
+  <script src="js/gemini-vision.js?v=95"></script>
+  <script src="js/nutrition-ui.js?v=105"></script>
   <script src="js/audio.js"></script>
-  <script src="js/app.js?v=94"></script>
+  <script src="js/app.js?v=103"></script>
 </body>
 </html>
