@@ -18,9 +18,52 @@
   const FOODS_CACHE_KEY = "fit_me_foods_cache_v1";
   const FOODS_CACHE_TS_KEY = "fit_me_foods_cache_ts_v1";
   const FOODS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h local cache -> near-0 Firestore reads
+  const STATE_SCHEMA_VERSION = 2; // v2: dailyLogs, inbodyScans & full workoutHistory live in subcollections
+  const STATE_RECENT_WORKOUTS_CAP = 20; // keep recent window in fitme/state for rollback safety
 
   let driveAccessToken = null;
   let driveTokenExpiresAt = 0;
+
+  // Pure helper: extract YYYY-MM key from ISO date/timestamp string (falls back to current month)
+  function workoutMonthKey(dateVal) {
+    const s = String(dateVal || "");
+    const m = s.match(/^(\d{4})-(0[1-9]|1[0-2])/);
+    if (m) return `${m[1]}-${m[2]}`;
+    const dt = dateVal ? new Date(dateVal) : new Date();
+    const safe = isNaN(dt.getTime()) ? new Date() : dt;
+    return `${safe.getFullYear()}-${String(safe.getMonth() + 1).padStart(2, "0")}`;
+  }
+
+  // Pure helper: group workoutHistory array into { [YYYY-MM]: Workout[] } sorted newest-first
+  function groupWorkoutsByMonth(history = []) {
+    const map = {};
+    (Array.isArray(history) ? history : []).forEach((wo) => {
+      if (!wo || !wo.id) return;
+      const key = workoutMonthKey(wo.date);
+      if (!map[key]) map[key] = [];
+      map[key].push(wo);
+    });
+    Object.keys(map).forEach((k) => {
+      map[k].sort((a, b) => new Date(b.date) - new Date(a.date));
+    });
+    return map;
+  }
+
+  // Pure helper: build compact fitme/state payload (never embeds dailyLogs or inbodyScans; caps workoutHistory)
+  function buildCompactStatePayload(appState = {}) {
+    const clean = sanitizeForFirestore(appState);
+    if (clean.nutrition && typeof clean.nutrition === "object") {
+      delete clean.nutrition.dailyLogs;
+    }
+    delete clean.inbodyScans;
+    if (Array.isArray(clean.workoutHistory) && clean.workoutHistory.length > STATE_RECENT_WORKOUTS_CAP) {
+      clean.workoutHistory = clean.workoutHistory
+        .slice()
+        .sort((a, b) => new Date(b.date) - new Date(a.date))
+        .slice(0, STATE_RECENT_WORKOUTS_CAP);
+    }
+    return clean;
+  }
 
   function getDeviceId() {
     let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -105,6 +148,15 @@
     (localState.sessions || []).forEach((s) => sessionMap.set(s.id, s));
     (remoteState.sessions || []).forEach((s) => sessionMap.set(s.id, s));
 
+    // Preserve sharded local/remote nutrition dailyLogs, customFoods, and inbodyScans
+    const localNut = localState.nutrition || {};
+    const remoteNut = remoteState.nutrition || {};
+    const mergedDailyLogs = { ...(remoteNut.dailyLogs || {}), ...(localNut.dailyLogs || {}) };
+    const mergedCustomFoods = mergeById(localNut.customFoods || [], remoteNut.customFoods || []);
+    const mergedScans = mergeById(localState.inbodyScans || [], remoteState.inbodyScans || []).sort((a, b) =>
+      String(b.scan_date).localeCompare(String(a.scan_date))
+    );
+
     return {
       ...localState,
       ...remoteState,
@@ -116,6 +168,15 @@
       workoutHistory: mergedHistory,
       weightLog: mergedWeights,
       activeWorkout: localState.activeWorkout || remoteState.activeWorkout || null,
+      nutrition: {
+        ...localNut,
+        ...remoteNut,
+        profile: { ...(localNut.profile || {}), ...(remoteNut.profile || {}) },
+        customFoods: mergedCustomFoods,
+        dailyLogs: mergedDailyLogs,
+        latestInbodySummary: remoteNut.latestInbodySummary || localNut.latestInbodySummary || null,
+      },
+      inbodyScans: mergedScans,
     };
   }
 
@@ -224,17 +285,108 @@
     return initPromise;
   }
 
+  async function loadShardedCollections(uid) {
+    if (!sdk || !uid) return { workoutHistory: [], inbodyScans: [], dailyLogs: {}, userDoc: null };
+    const result = { workoutHistory: [], inbodyScans: [], dailyLogs: {}, userDoc: null };
+    try {
+      const [userSnap, wmSnap, ibSnap, dlSnap] = await Promise.all([
+        sdk.fsMod.getDoc(sdk.fsMod.doc(sdk.db, "users", uid)).catch(() => null),
+        sdk.fsMod.getDocs(sdk.fsMod.collection(sdk.db, "users", uid, "workout_months")).catch(() => null),
+        sdk.fsMod.getDocs(sdk.fsMod.collection(sdk.db, "users", uid, "inbody_scans")).catch(() => null),
+        sdk.fsMod.getDocs(sdk.fsMod.collection(sdk.db, "users", uid, "daily_logs")).catch(() => null),
+      ]);
+      if (userSnap && userSnap.exists()) {
+        result.userDoc = userSnap.data();
+      }
+      if (wmSnap) {
+        wmSnap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data && Array.isArray(data.workouts)) {
+            result.workoutHistory.push(...data.workouts);
+          }
+        });
+      }
+      if (ibSnap) {
+        ibSnap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data) result.inbodyScans.push({ id: docSnap.id, ...data });
+        });
+      }
+      if (dlSnap) {
+        dlSnap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data && /^\d{4}-\d{2}-\d{2}$/.test(docSnap.id)) {
+            result.dailyLogs[docSnap.id] = data;
+          }
+        });
+      }
+    } catch (err) {
+      console.warn("FitSync loadShardedCollections error:", err);
+    }
+    return result;
+  }
+
+  async function migrateWorkoutMonths(uid, history = []) {
+    if (!sdk || !uid || !Array.isArray(history) || !history.length || !navigator.onLine) return false;
+    try {
+      const grouped = groupWorkoutsByMonth(history);
+      const keys = Object.keys(grouped);
+      // Firestore writeBatch limit is 500 ops; chunk safely at 400
+      for (let i = 0; i < keys.length; i += 400) {
+        const batch = sdk.fsMod.writeBatch(sdk.db);
+        keys.slice(i, i + 400).forEach((monthId) => {
+          const ref = sdk.fsMod.doc(sdk.db, "users", uid, "workout_months", monthId);
+          batch.set(ref, {
+            month: monthId,
+            ownerUid: uid,
+            workouts: sanitizeForFirestore(grouped[monthId].slice(0, 300)),
+            updatedAt: sdk.fsMod.serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+      return true;
+    } catch (err) {
+      console.warn("FitSync migrateWorkoutMonths error:", err);
+      return false;
+    }
+  }
+
+  async function saveWorkoutMonthForDate(dateVal, allHistory = []) {
+    if (!sdk || !status.user || !navigator.onLine) return false;
+    try {
+      const uid = status.user.uid;
+      const monthId = workoutMonthKey(dateVal);
+      const monthWorkouts = (Array.isArray(allHistory) ? allHistory : [])
+        .filter((w) => w && workoutMonthKey(w.date) === monthId)
+        .sort((a, b) => new Date(b.date) - new Date(a.date))
+        .slice(0, 300);
+      const ref = sdk.fsMod.doc(sdk.db, "users", uid, "workout_months", monthId);
+      await sdk.fsMod.setDoc(ref, {
+        month: monthId,
+        ownerUid: uid,
+        workouts: sanitizeForFirestore(monthWorkouts),
+        updatedAt: sdk.fsMod.serverTimestamp(),
+      });
+      return true;
+    } catch (err) {
+      console.warn("FitSync saveWorkoutMonthForDate error:", err);
+      return false;
+    }
+  }
+
   async function syncOnSignIn(uid) {
     if (!sdk || !window.FitSyncCallbacks) return;
     const { getLocalState, applyRemoteState, toast } = window.FitSyncCallbacks;
     try {
       const ref = getStateRef(uid);
-      const snap = await sdk.fsMod.getDoc(ref);
+      const [snap, shards] = await Promise.all([sdk.fsMod.getDoc(ref), loadShardedCollections(uid)]);
       const localState = getLocalState();
 
       if (!snap.exists()) {
-        // First time syncing this account -> push local state to cloud
+        // First time syncing this account -> push compact state + sharded collections
         await writeRemote(uid, localState);
+        await migrateWorkoutMonths(uid, localState.workoutHistory || []);
         if (toast) toast("Synced local data to your Google account");
         return;
       }
@@ -243,24 +395,46 @@
       const remotePayload = data && data.payload;
       if (!remotePayload) {
         await writeRemote(uid, localState);
+        await migrateWorkoutMonths(uid, localState.workoutHistory || []);
         return;
       }
 
+      // Reassemble full remote view from compact fitme/state + subcollections
+      const hydratedRemote = {
+        ...remotePayload,
+        workoutHistory: mergeById(shards.workoutHistory, remotePayload.workoutHistory || []),
+        inbodyScans: mergeById(shards.inbodyScans, remotePayload.inbodyScans || []),
+        nutrition: {
+          ...(remotePayload.nutrition || {}),
+          ...(shards.userDoc && shards.userDoc.profile ? { profile: shards.userDoc.profile } : {}),
+          ...(shards.userDoc && shards.userDoc.nutrition_target ? { target: shards.userDoc.nutrition_target } : {}),
+          ...(shards.userDoc && shards.userDoc.latest_inbody_summary
+            ? { latestInbodySummary: shards.userDoc.latest_inbody_summary }
+            : {}),
+          dailyLogs: {
+            ...((remotePayload.nutrition && remotePayload.nutrition.dailyLogs) || {}),
+            ...(shards.dailyLogs || {}),
+          },
+        },
+      };
+
       const localHasData = hasMeaningfulLocalData(localState);
       if (!localHasData) {
-        // Fresh device -> adopt cloud data immediately
         applyingRemote = true;
-        applyRemoteState(remotePayload);
+        applyRemoteState(hydratedRemote);
         applyingRemote = false;
         markSynced();
         if (toast) toast("Loaded your saved data from Google Cloud");
       } else {
-        // Both have data -> smart merge and write back
-        const merged = mergeStates(localState, remotePayload);
+        const merged = mergeStates(localState, hydratedRemote);
         applyingRemote = true;
         applyRemoteState(merged);
         applyingRemote = false;
         await writeRemote(uid, merged);
+        // Backfill monthly shards if remote was legacy v1 or had fewer workouts
+        if ((data.version || 1) < STATE_SCHEMA_VERSION || shards.workoutHistory.length < merged.workoutHistory.length) {
+          await migrateWorkoutMonths(uid, merged.workoutHistory);
+        }
         if (toast) toast("Merged local & cloud data");
       }
     } catch (err) {
@@ -281,8 +455,30 @@
         // Skip our own writes to prevent echo loops
         if (data.updatedBy === myDevice) return;
         if (window.FitSyncCallbacks && window.FitSyncCallbacks.applyRemoteState) {
+          const localState = window.FitSyncCallbacks.getLocalState
+            ? window.FitSyncCallbacks.getLocalState()
+            : {};
+          // Preserve sharded full workoutHistory, dailyLogs & inbodyScans when applying compact snapshot
+          const mergedRemote = {
+            ...data.payload,
+            workoutHistory: mergeById(localState.workoutHistory || [], data.payload.workoutHistory || []).sort(
+              (a, b) => new Date(b.date) - new Date(a.date)
+            ),
+            inbodyScans:
+              Array.isArray(localState.inbodyScans) && localState.inbodyScans.length
+                ? localState.inbodyScans
+                : data.payload.inbodyScans || [],
+            nutrition: {
+              ...(localState.nutrition || {}),
+              ...(data.payload.nutrition || {}),
+              dailyLogs:
+                localState.nutrition && localState.nutrition.dailyLogs
+                  ? localState.nutrition.dailyLogs
+                  : (data.payload.nutrition && data.payload.nutrition.dailyLogs) || {},
+            },
+          };
           applyingRemote = true;
-          window.FitSyncCallbacks.applyRemoteState(data.payload);
+          window.FitSyncCallbacks.applyRemoteState(mergedRemote);
           applyingRemote = false;
           markSynced();
         }
@@ -293,14 +489,30 @@
 
   async function writeRemote(uid, appState) {
     const ref = getStateRef(uid);
-    const cleanPayload = sanitizeForFirestore(appState);
+    const compactPayload = buildCompactStatePayload(appState);
     await sdk.fsMod.setDoc(ref, {
       ownerUid: uid,
-      version: 1,
+      version: STATE_SCHEMA_VERSION,
       updatedBy: getDeviceId(),
       updatedAt: sdk.fsMod.serverTimestamp(),
-      payload: cleanPayload,
+      payload: compactPayload,
     });
+    // Also keep latest workout's monthly shard updated in background
+    if (appState && Array.isArray(appState.workoutHistory) && appState.workoutHistory.length) {
+      let latestDate = null;
+      let latestMs = -Infinity;
+      appState.workoutHistory.forEach((w) => {
+        if (!w || !w.date) return;
+        const ms = new Date(w.date).getTime();
+        if (isFinite(ms) && ms > latestMs) {
+          latestMs = ms;
+          latestDate = w.date;
+        }
+      });
+      if (latestDate) {
+        saveWorkoutMonthForDate(latestDate, appState.workoutHistory);
+      }
+    }
     markSynced();
   }
 
@@ -359,14 +571,40 @@
     if (!sdk || !status.user || !window.FitSyncCallbacks) return;
     try {
       setStatus({ state: "syncing" });
-      const snap = await sdk.fsMod.getDoc(getStateRef(status.user.uid));
+      const uid = status.user.uid;
+      const [snap, shards] = await Promise.all([
+        sdk.fsMod.getDoc(getStateRef(uid)),
+        loadShardedCollections(uid),
+      ]);
       if (!snap.exists() || !snap.data().payload) {
         markSynced();
         if (window.FitSyncCallbacks.toast) window.FitSyncCallbacks.toast("No cloud backup found yet");
         return;
       }
+      const remotePayload = snap.data().payload;
+      const hydrated = {
+        ...remotePayload,
+        workoutHistory: mergeById(shards.workoutHistory, remotePayload.workoutHistory || []).sort(
+          (a, b) => new Date(b.date) - new Date(a.date)
+        ),
+        inbodyScans: mergeById(shards.inbodyScans, remotePayload.inbodyScans || []).sort((a, b) =>
+          String(b.scan_date).localeCompare(String(a.scan_date))
+        ),
+        nutrition: {
+          ...(remotePayload.nutrition || {}),
+          ...(shards.userDoc && shards.userDoc.profile ? { profile: shards.userDoc.profile } : {}),
+          ...(shards.userDoc && shards.userDoc.nutrition_target ? { target: shards.userDoc.nutrition_target } : {}),
+          ...(shards.userDoc && shards.userDoc.latest_inbody_summary
+            ? { latestInbodySummary: shards.userDoc.latest_inbody_summary }
+            : {}),
+          dailyLogs: {
+            ...((remotePayload.nutrition && remotePayload.nutrition.dailyLogs) || {}),
+            ...(shards.dailyLogs || {}),
+          },
+        },
+      };
       applyingRemote = true;
-      window.FitSyncCallbacks.applyRemoteState(snap.data().payload);
+      window.FitSyncCallbacks.applyRemoteState(hydrated);
       applyingRemote = false;
       markSynced();
       if (window.FitSyncCallbacks.toast) window.FitSyncCallbacks.toast("Pulled latest data from cloud");
@@ -452,7 +690,12 @@
       const ref = sdk.fsMod.doc(sdk.db, "users", status.user.uid, "daily_logs", dateStr);
       await sdk.fsMod.setDoc(
         ref,
-        sanitizeForFirestore({ ...logDoc, date: dateStr, ownerUid: status.user.uid, updatedAt: new Date().toISOString() }),
+        {
+          ...sanitizeForFirestore(logDoc),
+          date: dateStr,
+          ownerUid: status.user.uid,
+          updatedAt: sdk.fsMod.serverTimestamp(),
+        },
         { merge: true }
       );
       return true;
@@ -471,7 +714,11 @@
       const ref = sdk.fsMod.doc(sdk.db, "users", status.user.uid);
       await sdk.fsMod.setDoc(
         ref,
-        sanitizeForFirestore({ ...patch, ownerUid: status.user.uid, updatedAt: new Date().toISOString() }),
+        {
+          ...sanitizeForFirestore(patch),
+          ownerUid: status.user.uid,
+          updatedAt: sdk.fsMod.serverTimestamp(),
+        },
         { merge: true }
       );
       return true;
@@ -494,20 +741,20 @@
       const scanRef = sdk.fsMod.doc(sdk.db, "users", uid, "inbody_scans", scanId);
       const userRef = sdk.fsMod.doc(sdk.db, "users", uid);
 
-      batch.set(scanRef, sanitizeForFirestore({
-        ...scanDoc,
+      batch.set(scanRef, {
+        ...sanitizeForFirestore(scanDoc),
         ownerUid: uid,
-        updatedAt: new Date().toISOString(),
-      }));
+        updatedAt: sdk.fsMod.serverTimestamp(),
+      });
       batch.set(
         userRef,
-        sanitizeForFirestore({
+        {
           ownerUid: uid,
-          profile,
-          nutrition_target: nutritionTarget,
-          latest_inbody_summary: latestSummary,
-          updatedAt: new Date().toISOString(),
-        }),
+          profile: sanitizeForFirestore(profile),
+          nutrition_target: sanitizeForFirestore(nutritionTarget),
+          latest_inbody_summary: sanitizeForFirestore(latestSummary),
+          updatedAt: sdk.fsMod.serverTimestamp(),
+        },
         { merge: true }
       );
       await batch.commit();
@@ -584,11 +831,17 @@
     if (!sdk || !status.user || !navigator.onLine) return false;
     try {
       const ref = sdk.fsMod.doc(sdk.db, "foods", food.id);
-      await sdk.fsMod.setDoc(ref, sanitizeForFirestore({
-        ...food,
+      const existing = await sdk.fsMod.getDoc(ref);
+      const payload = {
+        ...sanitizeForFirestore(food),
         is_custom: true,
         created_by: status.user.uid,
-      }));
+        updatedAt: sdk.fsMod.serverTimestamp(),
+      };
+      if (!existing.exists()) {
+        payload.createdAt = sdk.fsMod.serverTimestamp();
+      }
+      await sdk.fsMod.setDoc(ref, payload, { merge: true });
       return true;
     } catch (err) {
       console.warn("FitSync saveCustomFood error:", err);
@@ -624,9 +877,16 @@
     saveDailyLog,
     saveUserNutritionDoc,
     saveInBodyBatch,
+    saveWorkoutMonthForDate,
+    migrateWorkoutMonths,
+    loadShardedCollections,
+    buildCompactStatePayload,
+    groupWorkoutsByMonth,
+    workoutMonthKey,
     loadFoodsCache,
     seedFoodsToFirestore,
     saveCustomFood,
     DRIVE_SCOPE,
+    STATE_SCHEMA_VERSION,
   };
 })();

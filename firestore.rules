@@ -48,7 +48,7 @@ rules_version = '2';
 //       - trunk_fat_ratio: number (0..2) or null
 //       - suggested_goal: string ('cutting' | 'recomp' | 'maintenance' | 'lean_bulk')
 //       - active_alerts: list (max 20 items)
-//   - updatedAt: timestamp or ISO 8601 string (optional)
+//   - updatedAt: timestamp (optional, <= request.time + 5m)
 //
 // Collection: users/{userId}/fitme
 // Document ID: 'state' (single synced state document per user)
@@ -83,10 +83,18 @@ rules_version = '2';
 //       - nutrition: map (optional, max 20 keys)
 //       - inbodyScans: list (optional, max 500 entries)
 //
-// Collection: users/{userId}/daily_logs
-// Document ID: {dateId} matching ^\d{4}-\d{2}-\d{2}$
+// Collection: users/{userId}/workout_months
+// Document ID: {monthId} matching ^\d{4}-(0[1-9]|1[0-2])$
 // Fields:
-//   - date: string (required, ^\d{4}-\d{2}-\d{2}$, must equal dateId)
+//   - month: string (required, ^\d{4}-(0[1-9]|1[0-2])$, must equal monthId)
+//   - workouts: list (required, max 300 entries)
+//   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
+//   - updatedAt: timestamp (optional, <= request.time + 5m)
+//
+// Collection: users/{userId}/daily_logs
+// Document ID: {dateId} matching ^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$
+// Fields:
+//   - date: string (required, ^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$, must equal dateId)
 //   - workout_sync: map (optional) or null with allowed keys:
 //       - workout_title: string (0..200 chars)
 //       - intensity: string ('rest' | 'light' | 'moderate' | 'heavy')
@@ -107,7 +115,7 @@ rules_version = '2';
 //       - dinner: list (max 100 items)
 //       - snack: list (max 100 items)
 //   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
-//   - updatedAt: timestamp or ISO 8601 string (optional)
+//   - updatedAt: timestamp (optional, <= request.time + 5m)
 //
 // Collection: users/{userId}/inbody_scans
 // Document ID: {scanId} (1..128 chars)
@@ -127,7 +135,7 @@ rules_version = '2';
 //       - left_arm, right_arm, trunk, left_leg, right_leg
 //   - ai_insights: list (optional, max 20 items)
 //   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
-//   - updatedAt: timestamp or ISO 8601 string (optional)
+//   - updatedAt: timestamp (optional, <= request.time + 5m)
 //
 // Collection: foods (global food database; no PII)
 // Document ID: {foodId} (1..128 chars)
@@ -139,15 +147,16 @@ rules_version = '2';
 //   - per_100g: map (required) with required kcal/p/c/f/co2e and optional fiber
 //   - is_custom: bool (required; clients can only write is_custom == true)
 //   - created_by: string (required, immutable; clients can only write request.auth.uid)
-//   - createdAt: timestamp or ISO 8601 string (optional, immutable once set)
-//   - updatedAt: timestamp or ISO 8601 string (optional)
+//   - createdAt: timestamp (optional, immutable once set, <= request.time + 5m)
+//   - updatedAt: timestamp (optional, <= request.time + 5m)
 //
 // Notes / Known Boundaries:
 //   - Firestore Security Rules (CEL) cannot iterate dynamically sized lists/maps,
 //     so nested entries inside customExercises, sessions, plans, workoutHistory,
-//     weightLog, exerciseNotes, activeWorkout, nutrition, inbodyScans, meals.*,
-//     active_alerts, ai_insights, and aliases are bounded by container size limits
-//     plus Firestore's 1 MiB document size limit rather than per-element schemas.
+//     workout_months.workouts, weightLog, exerciseNotes, activeWorkout, nutrition,
+//     inbodyScans, meals.*, active_alerts, ai_insights, and aliases are bounded by
+//     container size limits plus Firestore's 1 MiB document size limit rather than
+//     per-element schemas.
 //   - System seed foods (is_custom: false, created_by: 'system') are intentionally
 //     NOT writable by clients to prevent catalog poisoning/overwrites. Seed system
 //     foods via Firebase Console / Admin SDK or rely on the local js/foods-seed.js
@@ -252,11 +261,18 @@ service cloud.firestore {
       return list is list && list.size() <= maxSize;
     }
 
-    // Validate YYYY-MM-DD date string format (format check only, not calendar logic)
+    // Validate YYYY-MM-DD date string format (validates month 01-12 & day 01-31, not exact month lengths/leap years)
     function isValidIsoDateOnly(dateStr) {
       return dateStr is string &&
         dateStr.size() == 10 &&
-        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+        dateStr.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$");
+    }
+
+    // Validate YYYY-MM month string format (validates month 01-12)
+    function isValidYearMonth(monthStr) {
+      return monthStr is string &&
+        monthStr.size() == 7 &&
+        monthStr.matches("^\\d{4}-(0[1-9]|1[0-2])$");
     }
 
     // Validate ISO 8601 date-time string format (format check only, not calendar logic)
@@ -266,10 +282,15 @@ service cloud.firestore {
         dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
     }
 
-    // Validate updatedAt as server/client timestamp (not far in future) or ISO 8601 string
+    // Validate strict Firestore timestamp (not more than 5 minutes in the future)
+    function isValidStrictTimestamp(val) {
+      return val is timestamp && val <= request.time + duration.value(5, 'm');
+    }
+
+    // Validate updatedAt as server/client timestamp (not far in future) or legacy ISO 8601 string
+    // (retained ONLY for /users/{userId}/fitme/state backward compatibility)
     function isValidUpdatedAt(val) {
-      return (val is timestamp && val <= request.time + duration.value(5, 'm')) ||
-        isValidDateString(val);
+      return isValidStrictTimestamp(val) || isValidDateString(val);
     }
 
     // ===============================================================
@@ -462,7 +483,17 @@ service cloud.firestore {
         (!('profile' in data) || isValidUserProfile(data.profile)) &&
         (!('nutrition_target' in data) || isValidNutritionTarget(data.nutrition_target)) &&
         (!('latest_inbody_summary' in data) || isValidLatestInbodySummary(data.latest_inbody_summary)) &&
-        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+        (!('updatedAt' in data) || isValidStrictTimestamp(data.updatedAt));
+    }
+
+    function isValidWorkoutMonth(data, monthId) {
+      return hasRequiredFields(data, ['month', 'workouts']) &&
+        hasOnlyAllowedFields(data, ['month', 'workouts', 'ownerUid', 'updatedAt']) &&
+        isValidYearMonth(data.month) &&
+        data.month == monthId &&
+        isValidList(data.workouts, 300) &&
+        uidUnchanged() &&
+        (!('updatedAt' in data) || isValidStrictTimestamp(data.updatedAt));
     }
 
     function isValidDailyTotals(totals) {
@@ -502,7 +533,7 @@ service cloud.firestore {
         (!('workout_sync' in data) || isValidWorkoutSync(data.workout_sync)) &&
         (!('totals' in data) || isValidDailyTotals(data.totals)) &&
         (!('meals' in data) || isValidDailyMeals(data.meals)) &&
-        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+        (!('updatedAt' in data) || isValidStrictTimestamp(data.updatedAt));
     }
 
     function isValidInBodyMetrics(metrics) {
@@ -567,7 +598,7 @@ service cloud.firestore {
         (!('segmental_lean' in data) || isValidSegmentalMap(data.segmental_lean, 150)) &&
         (!('segmental_fat' in data) || isValidSegmentalMap(data.segmental_fat, 200)) &&
         (!('ai_insights' in data) || isValidList(data.ai_insights, 20)) &&
-        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+        (!('updatedAt' in data) || isValidStrictTimestamp(data.updatedAt));
     }
 
     function isValidFoodPer100g(p) {
@@ -611,8 +642,8 @@ service cloud.firestore {
         isValidFoodPer100g(data.per_100g) &&
         data.is_custom is bool &&
         data.created_by is string && data.created_by.size() >= 1 && data.created_by.size() <= 128 &&
-        (!('createdAt' in data) || isValidUpdatedAt(data.createdAt)) &&
-        (!('updatedAt' in data) || isValidUpdatedAt(data.updatedAt));
+        (!('createdAt' in data) || isValidStrictTimestamp(data.createdAt)) &&
+        (!('updatedAt' in data) || isValidStrictTimestamp(data.updatedAt));
     }
 
     // ===============================================================
@@ -654,9 +685,30 @@ service cloud.firestore {
         (!('ownerUid' in resource.data) || isDocOwner());
     }
 
+    // Per-user monthly sharded workout history (docId == YYYY-MM)
+    match /users/{userId}/workout_months/{monthId} {
+      allow get: if isOwner(userId) && isValidYearMonth(monthId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidYearMonth(monthId) &&
+        isValidWorkoutMonth(request.resource.data, monthId);
+
+      allow update: if isOwner(userId) &&
+        isValidYearMonth(monthId) &&
+        (!('ownerUid' in resource.data) || isDocOwner()) &&
+        uidNotModified() &&
+        isValidWorkoutMonth(request.resource.data, monthId);
+
+      allow delete: if isOwner(userId) &&
+        isValidYearMonth(monthId) &&
+        (!('ownerUid' in resource.data) || isDocOwner());
+    }
+
     // Per-user daily nutrition & carbon footprint logs (docId == YYYY-MM-DD)
     match /users/{userId}/daily_logs/{dateId} {
-      allow read: if isOwner(userId) && isValidIsoDateOnly(dateId);
+      allow get: if isOwner(userId) && isValidIsoDateOnly(dateId);
+      allow list: if isOwner(userId);
 
       allow create: if isOwner(userId) &&
         isValidIsoDateOnly(dateId) &&
@@ -675,7 +727,8 @@ service cloud.firestore {
 
     // Per-user InBody AI scan history
     match /users/{userId}/inbody_scans/{scanId} {
-      allow read: if isOwner(userId) && scanId.size() >= 1 && scanId.size() <= 128;
+      allow get: if isOwner(userId) && scanId.size() >= 1 && scanId.size() <= 128;
+      allow list: if isOwner(userId);
 
       allow create: if isOwner(userId) &&
         scanId.size() >= 1 && scanId.size() <= 128 &&
