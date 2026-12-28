@@ -2116,6 +2116,7 @@
     "pike-push-up": "assets/poses/pike_push_up.jpg?v=35",
     "barbell-back-squat": "assets/poses/back_squat.jpg?v=35",
     "barbell-romanian-deadlift": "assets/poses/barbell_rdl.jpg?v=91",
+    "conventional-barbell-deadlift": "assets/poses/conventional_barbell_deadlift.jpg?v=104",
     "barbell-hip-thrust": "assets/poses/barbell_hip_thrust.jpg?v=91",
     "standing-calf-raise-machine": "assets/poses/standing_calf_raise.jpg?v=91",
     "single-arm-dumbbell-row": "assets/poses/single_arm_db_row.jpg?v=91",

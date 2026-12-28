@@ -1,5 +1,5 @@
 // Realistic Anatomical Front & Back SVG Body Map for Training Frequency Heatmap
-// Organic athletic silhouette with sculpted muscle groups, subtle fiber contours, and glow states.
+// Proportioned 7.4-head athletic silhouette with balanced head, neck, torso, hands & ankles.
 
 (function () {
   function getHeatColor(ratio, hasHistory) {
@@ -28,7 +28,7 @@
     function strokeFor(area) {
       if (selectedMuscle === area) return "#a3e635";
       const val = (muscleCounts && muscleCounts[area]) || 0;
-      return hasHistory && val > 0 ? "rgba(255,255,255,0.22)" : "rgba(148,163,184,0.16)";
+      return hasHistory && val > 0 ? "rgba(255,255,255,0.24)" : "rgba(148,163,184,0.22)";
     }
 
     function filterFor(area) {
@@ -39,208 +39,195 @@
 
     function attr(area) {
       const val = (muscleCounts && muscleCounts[area]) || 0;
-      const sw = selectedMuscle === area ? "2.1" : "0.85";
+      const sw = selectedMuscle === area ? "2.0" : "0.8";
       return `class="bm-region ${val > 0 ? "active" : ""} ${selectedMuscle === area ? "selected" : ""}" ${onClickAttr}="${area}" fill="${fillFor(area)}" stroke="${strokeFor(area)}" stroke-width="${sw}" ${filterFor(area)}`;
     }
 
     const defs = `
       <defs>
         <filter id="bmGlow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="0" stdDeviation="2.4" flood-color="#f97316" flood-opacity="0.28"/>
+          <feDropShadow dx="0" dy="0" stdDeviation="2.4" flood-color="#f97316" flood-opacity="0.3"/>
         </filter>
         <filter id="bmGlowSel" x="-25%" y="-25%" width="150%" height="150%">
           <feDropShadow dx="0" dy="0" stdDeviation="3.4" flood-color="#a3e635" flood-opacity="0.65"/>
         </filter>
         <linearGradient id="bmSkin" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#192233"/>
-          <stop offset="100%" stop-color="#131b29"/>
+          <stop offset="0%" stop-color="#1b2638"/>
+          <stop offset="55%" stop-color="#162030"/>
+          <stop offset="100%" stop-color="#121a28"/>
         </linearGradient>
       </defs>
     `;
 
-    // FRONT: athletic standing pose with realistic human silhouette base + layered sculpted muscle groups
+    // Symmetrical 7.4-head athletic silhouette centered at x=110 (viewBox 10 0 200 434)
+    // Head: w=42 (89..131), h=54 (22..76)
+    // Neck: w=26 (97..123), strong & athletic
+    // Shoulders: 44..176 (outer delts)
+    // Waist: 76..144 (athletic taper, natural)
+    // Thighs: 74..106 & 114..146 (w=32 each)
+    // Knees: 80..102 & 118..140 (w=22 each)
+    // Calves: 78..104 & 116..142 (w=26 each)
+    // Ankles: 84..100 & 120..136 (w=16 each — solid, realistic!)
+    const bodyOutline = `
+      M110 22
+      C123 22, 131 32, 131 46
+      C133 47, 134 50, 133 55
+      C132 58, 130 59, 129 59
+      C127 67, 122 73, 118 75
+      L123 76 L124 85
+      C132 90, 145 94, 158 98
+      C170 102, 177 110, 179 124
+      C182 140, 184 156, 187 172
+      C191 188, 195 204, 198 218
+      C200 225, 203 230, 203 236
+      C203 242, 200 247, 196 247
+      C192 247, 189 242, 187 235
+      C186 232, 185 228, 184 224
+      C181 214, 176 198, 170 182
+      C165 168, 160 153, 156 138
+      C154 134, 152 132, 150 132
+      C149 146, 147 162, 145 178
+      C144 189, 145 200, 147 212
+      C149 230, 149 252, 145 278
+      C142 293, 140 304, 140 314
+      C141 325, 142 336, 141 349
+      C140 364, 138 380, 136 394
+      C136 401, 139 406, 144 410
+      C148 413, 149 418, 145 421
+      C140 423, 130 423, 122 421
+      C118 419, 117 415, 118 409
+      C119 401, 120 393, 120 382
+      C118 366, 117 348, 117 334
+      C117 318, 116 298, 115 278
+      C114 264, 112 248, 110 236
+      C108 248, 106 264, 105 278
+      C104 298, 103 318, 103 334
+      C103 348, 102 366, 100 382
+      C100 393, 101 401, 102 409
+      C103 415, 102 419, 98 421
+      C90 423, 80 423, 75 421
+      C71 418, 72 413, 76 410
+      C81 406, 84 401, 84 394
+      C82 380, 80 364, 79 349
+      C78 336, 79 325, 80 314
+      C80 304, 78 293, 75 278
+      C71 252, 71 230, 73 212
+      C75 200, 76 189, 75 178
+      C73 162, 71 146, 70 132
+      C68 132, 66 134, 64 138
+      C60 153, 55 168, 50 182
+      C44 198, 39 214, 36 224
+      C35 228, 34 232, 33 235
+      C31 242, 28 247, 24 247
+      C20 247, 17 242, 17 236
+      C17 230, 20 225, 22 218
+      C25 204, 29 188, 33 172
+      C36 156, 38 140, 41 124
+      C43 110, 50 102, 62 98
+      C75 94, 88 90, 96 85
+      L97 76 L102 75
+      C98 73, 93 67, 91 59
+      C90 59, 88 58, 87 55
+      C86 50, 87 47, 89 46
+      C89 32, 97 22, 110 22 Z
+    `;
+
+    // FRONT anatomical view
     const frontSvg = `
-      <svg viewBox="0 0 220 420" class="body-map-svg" aria-label="Front anatomical body map">
+      <svg viewBox="10 0 200 434" class="body-map-svg" aria-label="Front anatomical body map">
         ${defs}
-        <text x="110" y="20" text-anchor="middle" fill="#64748b" font-size="11" font-weight="800" letter-spacing="1.6" font-family="system-ui">FRONT</text>
+        <text x="110" y="15" text-anchor="middle" fill="#64748b" font-size="11" font-weight="800" letter-spacing="1.6" font-family="system-ui">FRONT</text>
 
-        <!-- Continuous organic human silhouette base -->
-        <path fill="url(#bmSkin)" stroke="rgba(148,163,184,0.22)" stroke-width="1.2" stroke-linejoin="round" d="
-          M110 30
-          C122 30, 129 40, 128 53 C127 64, 121 71, 118 75
-          L120 84 C131 89, 146 93, 155 98
-          C165 103, 169 114, 170 128
-          C172 146, 177 162, 181 178
-          C184 190, 189 205, 193 216
-          C197 224, 199 232, 195 239
-          C193 243, 188 242, 186 237
-          C183 231, 181 224, 177 219
-          C172 206, 166 190, 160 174
-          C156 164, 152 150, 149 138
-          C147 148, 144 166, 141 182
-          C139 194, 143 206, 145 218
-          C148 238, 147 264, 142 290
-          C139 304, 138 314, 139 326
-          C141 344, 138 366, 132 384
-          C131 391, 139 396, 145 400
-          C147 404, 142 409, 133 409
-          C123 409, 117 405, 117 398
-          C117 390, 120 381, 120 368
-          C117 348, 116 326, 116 310
-          C115 288, 113 252, 110 232
-          C107 252, 105 288, 104 310
-          C104 326, 103 348, 100 368
-          C100 381, 103 390, 103 398
-          C103 405, 97 409, 87 409
-          C78 409, 73 404, 75 400
-          C81 396, 89 391, 88 384
-          C82 366, 79 344, 81 326
-          C82 314, 81 304, 78 290
-          C73 264, 72 238, 75 218
-          C77 206, 81 194, 79 182
-          C76 166, 73 148, 71 138
-          C68 150, 64 164, 60 174
-          C54 190, 48 206, 43 219
-          C39 224, 37 231, 34 237
-          C32 242, 27 243, 25 239
-          C21 232, 23 224, 27 216
-          C31 205, 36 190, 39 178
-          C43 162, 48 146, 50 128
-          C51 114, 55 103, 65 98
-          C74 93, 89 89, 100 84
-          L102 75 C99 71, 93 64, 92 53 C91 40, 98 30, 110 30 Z
-        "/>
+        <!-- Balanced 7.4-head human silhouette -->
+        <path fill="url(#bmSkin)" stroke="rgba(148,163,184,0.3)" stroke-width="1.25" stroke-linejoin="round" d="${bodyOutline}"/>
 
-        <!-- Clavicle & jaw subtle contour -->
-        <path d="M98 71 Q110 78 122 71" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="0.9"/>
-        <path d="M84 95 Q100 99 109 98 M136 95 Q120 99 111 98" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="0.9"/>
+        <!-- Jawline, neck muscles & clavicles -->
+        <path d="M97 45 Q110 43 123 45" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="0.9" stroke-linecap="round"/>
+        <path d="M100 68 Q110 74 120 68" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="0.9" stroke-linecap="round"/>
+        <path d="M100 77 L107 96 M120 77 L113 96" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="0.95" stroke-linecap="round"/>
+        <path d="M74 99 Q93 104 108 100 M146 99 Q127 104 112 100" fill="none" stroke="rgba(148,163,184,0.32)" stroke-width="1.1" stroke-linecap="round"/>
 
-        <!-- Upper Traps (connect to Back subtly) -->
-        <path d="M99 84 C93 90, 84 94, 75 97 C82 95, 92 94, 101 94 Z" fill="#1e293b" stroke="rgba(148,163,184,0.16)" stroke-width="0.7"/>
-        <path d="M121 84 C127 90, 136 94, 145 97 C138 95, 128 94, 119 94 Z" fill="#1e293b" stroke="rgba(148,163,184,0.16)" stroke-width="0.7"/>
+        <!-- Upper Traps -->
+        <path d="M96 86 C88 92, 76 96, 65 98 C77 98, 90 98, 102 97 Z" fill="#1e293b" stroke="rgba(148,163,184,0.22)" stroke-width="0.7"/>
+        <path d="M124 86 C132 92, 144 96, 155 98 C143 98, 130 98, 118 97 Z" fill="#1e293b" stroke="rgba(148,163,184,0.22)" stroke-width="0.7"/>
 
-        <!-- Shoulders (rounded anterior/lateral deltoids) -->
-        <path ${attr("Shoulders")} d="M72 98 C59 100, 52 110, 52 126 C55 130, 62 132, 68 127 C70 118, 72 108, 76 101 Z"/>
-        <path ${attr("Shoulders")} d="M148 98 C161 100, 168 110, 168 126 C165 130, 158 132, 152 127 C150 118, 148 108, 144 101 Z"/>
+        <!-- Shoulders (balanced deltoid caps) -->
+        <path ${attr("Shoulders")} d="M68 99 C54 102, 46 113, 46 128 C51 135, 60 136, 67 130 C70 120, 72 110, 75 102 Z"/>
+        <path ${attr("Shoulders")} d="M152 99 C166 102, 174 113, 174 128 C169 135, 160 136, 153 130 C150 120, 148 110, 145 102 Z"/>
 
-        <!-- Chest (sculpted pectoralis major) -->
-        <path ${attr("Chest")} d="M108 101 C98 99, 85 100, 77 104 C73 113, 72 126, 76 135 C83 141, 97 141, 108 136 Z"/>
-        <path ${attr("Chest")} d="M112 101 C122 99, 135 100, 143 104 C147 113, 148 126, 144 135 C137 141, 123 141, 112 136 Z"/>
+        <!-- Chest (full sculpted pectorals) -->
+        <path ${attr("Chest")} d="M108 103 C95 101, 82 102, 74 107 C70 117, 69 131, 75 140 C85 147, 99 146, 108 140 Z"/>
+        <path ${attr("Chest")} d="M112 103 C125 101, 138 102, 146 107 C150 117, 151 131, 145 140 C135 147, 121 146, 112 140 Z"/>
 
-        <!-- Biceps (curved organic upper arms) -->
-        <path ${attr("Biceps")} d="M68 130 C63 134, 56 132, 51 129 C48 142, 46 156, 47 169 C51 172, 57 172, 61 168 C64 156, 67 143, 68 130 Z"/>
-        <path ${attr("Biceps")} d="M152 130 C157 134, 164 132, 169 129 C172 142, 174 156, 173 169 C169 172, 163 172, 159 168 C156 156, 153 143, 152 130 Z"/>
+        <!-- Biceps -->
+        <path ${attr("Biceps")} d="M66 132 C60 137, 52 136, 46 130 C42 145, 39 160, 39 173 C44 177, 51 177, 56 172 C60 159, 63 145, 66 132 Z"/>
+        <path ${attr("Biceps")} d="M154 132 C160 137, 168 136, 174 130 C178 145, 181 160, 181 173 C176 177, 169 177, 164 172 C160 159, 157 145, 154 132 Z"/>
 
-        <!-- Forearms (tapered organic brachioradialis) -->
-        <path ${attr("Forearms")} d="M46 172 C51 176, 56 176, 60 172 C56 188, 49 205, 42 218 C39 217, 36 215, 34 212 C38 197, 43 184, 46 172 Z"/>
-        <path ${attr("Forearms")} d="M174 172 C169 176, 164 176, 160 172 C164 188, 171 205, 178 218 C181 217, 184 215, 186 212 C182 197, 177 184, 174 172 Z"/>
+        <!-- Forearms (smooth taper to wrist) -->
+        <path ${attr("Forearms")} d="M38 176 C44 179, 50 179, 55 174 C50 191, 44 206, 37 220 C33 219, 29 217, 27 214 C31 200, 35 188, 38 176 Z"/>
+        <path ${attr("Forearms")} d="M182 176 C176 179, 170 179, 165 174 C170 191, 176 206, 183 220 C187 219, 191 217, 193 214 C189 200, 185 188, 182 176 Z"/>
 
-        <!-- Core / Abs (sculpted 6-pack + subtle taper) -->
-        <path ${attr("Core")} d="M84 143 C96 146, 124 146, 136 143 C138 159, 136 178, 132 196 C125 208, 118 216, 110 218 C102 216, 95 208, 88 196 C84 178, 82 159, 84 143 Z"/>
-        <!-- Subtle ab separation lines -->
-        <path d="M110 146 L110 214 M88 161 Q110 164 132 161 M89 177 Q110 180 131 177 M92 194 Q110 197 128 194" fill="none" stroke="rgba(11,15,23,0.42)" stroke-width="1.2" stroke-linecap="round"/>
+        <!-- Core / Abs (contained neatly inside torso) -->
+        <path ${attr("Core")} d="M84 147 C96 150, 124 150, 136 147 C138 164, 136 183, 131 202 C125 215, 117 223, 110 226 C103 223, 95 215, 89 202 C84 183, 82 164, 84 147 Z"/>
+        <path d="M110 150 L110 222 M87 165 Q110 168 133 165 M88 182 Q110 185 132 182 M92 199 Q110 202 128 199" fill="none" stroke="rgba(11,15,23,0.46)" stroke-width="1.2" stroke-linecap="round"/>
 
-        <!-- Subtle side obliques -->
-        <path d="M77 140 C80 141, 82 143, 83 146 C81 161, 83 179, 87 195 C84 196, 80 194, 79 188 C78 171, 75 153, 77 140 Z" fill="rgba(148,163,184,0.06)"/>
-        <path d="M143 140 C140 141, 138 143, 137 146 C139 161, 137 179, 133 195 C136 196, 140 194, 141 188 C142 171, 145 153, 143 140 Z" fill="rgba(148,163,184,0.06)"/>
+        <!-- Quads (strong balanced thighs) -->
+        <path ${attr("Quads")} d="M77 213 C88 224, 99 236, 107 242 C106 266, 105 289, 102 307 C95 313, 86 311, 81 301 C74 276, 73 242, 77 213 Z"/>
+        <path ${attr("Quads")} d="M143 213 C132 224, 121 236, 113 242 C114 266, 115 289, 118 307 C125 313, 134 311, 139 301 C146 276, 147 242, 143 213 Z"/>
+        <path d="M89 235 C86 259, 87 281, 89 303 M131 235 C134 259, 133 281, 131 303" fill="none" stroke="rgba(11,15,23,0.34)" stroke-width="1"/>
 
-        <!-- Quads (sweeping teardrop quadriceps) -->
-        <path ${attr("Quads")} d="M81 206 C89 216, 100 226, 108 232 C106 254, 104 278, 102 296 C95 304, 85 302, 81 292 C76 266, 75 232, 81 206 Z"/>
-        <path ${attr("Quads")} d="M139 206 C131 216, 120 226, 112 232 C114 254, 116 278, 118 296 C125 304, 135 302, 139 292 C144 266, 145 232, 139 206 Z"/>
-        <!-- Subtle quad fiber separation -->
-        <path d="M90 224 C88 248, 88 272, 90 293 M130 224 C132 248, 132 272, 130 293" fill="none" stroke="rgba(11,15,23,0.3)" stroke-width="1"/>
+        <!-- Knees -->
+        <path d="M83 316 Q91 311 99 316 Q91 324 83 316 Z M121 316 Q129 311 137 316 Q129 324 121 316 Z" fill="rgba(148,163,184,0.14)"/>
 
-        <!-- Knees / patella contour -->
-        <path d="M86 306 Q93 302 99 306 Q93 313 86 306 Z M121 306 Q127 302 134 306 Q127 313 121 306 Z" fill="rgba(148,163,184,0.1)"/>
+        <!-- Calves (proportional, flowing smoothly into solid ankles) -->
+        <path ${attr("Calves")} d="M82 328 C89 325, 97 327, 101 333 C102 353, 100 374, 98 390 C93 392, 88 391, 85 385 C81 368, 80 347, 82 328 Z"/>
+        <path ${attr("Calves")} d="M138 328 C131 325, 123 327, 119 333 C118 353, 120 374, 122 390 C127 392, 132 391, 135 385 C139 368, 140 347, 138 328 Z"/>
 
-        <!-- Calves / anterior tibialis -->
-        <path ${attr("Calves")} d="M83 318 C90 315, 98 317, 102 322 C102 341, 100 361, 97 376 C92 378, 87 376, 84 371 C81 354, 80 334, 83 318 Z"/>
-        <path ${attr("Calves")} d="M137 318 C130 315, 122 317, 118 322 C118 341, 120 361, 123 376 C128 378, 133 376, 136 371 C139 354, 140 334, 137 318 Z"/>
+        <ellipse cx="110" cy="196" rx="1.6" ry="2.2" fill="rgba(11,15,23,0.48)"/>
       </svg>`;
 
-    // BACK: organic athletic posterior view
+    // BACK anatomical view
     const backSvg = `
-      <svg viewBox="0 0 220 420" class="body-map-svg" aria-label="Back anatomical body map">
+      <svg viewBox="10 0 200 434" class="body-map-svg" aria-label="Back anatomical body map">
         ${defs}
-        <text x="110" y="20" text-anchor="middle" fill="#64748b" font-size="11" font-weight="800" letter-spacing="1.6" font-family="system-ui">BACK</text>
+        <text x="110" y="15" text-anchor="middle" fill="#64748b" font-size="11" font-weight="800" letter-spacing="1.6" font-family="system-ui">BACK</text>
 
-        <!-- Continuous organic human silhouette base -->
-        <path fill="url(#bmSkin)" stroke="rgba(148,163,184,0.22)" stroke-width="1.2" stroke-linejoin="round" d="
-          M110 30
-          C122 30, 129 40, 128 53 C127 64, 121 71, 118 75
-          L120 84 C131 89, 146 93, 155 98
-          C165 103, 169 114, 170 128
-          C172 146, 177 162, 181 178
-          C184 190, 189 205, 193 216
-          C197 224, 199 232, 195 239
-          C193 243, 188 242, 186 237
-          C183 231, 181 224, 177 219
-          C172 206, 166 190, 160 174
-          C156 164, 152 150, 149 138
-          C147 148, 144 166, 141 182
-          C139 194, 143 206, 145 218
-          C148 238, 147 264, 142 290
-          C139 304, 138 314, 139 326
-          C141 344, 138 366, 132 384
-          C131 391, 139 396, 145 400
-          C147 404, 142 409, 133 409
-          C123 409, 117 405, 117 398
-          C117 390, 120 381, 120 368
-          C117 348, 116 326, 116 310
-          C115 288, 113 252, 110 232
-          C107 252, 105 288, 104 310
-          C104 326, 103 348, 100 368
-          C100 381, 103 390, 103 398
-          C103 405, 97 409, 87 409
-          C78 409, 73 404, 75 400
-          C81 396, 89 391, 88 384
-          C82 366, 79 344, 81 326
-          C82 314, 81 304, 78 290
-          C73 264, 72 238, 75 218
-          C77 206, 81 194, 79 182
-          C76 166, 73 148, 71 138
-          C68 150, 64 164, 60 174
-          C54 190, 48 206, 43 219
-          C39 224, 37 231, 34 237
-          C32 242, 27 243, 25 239
-          C21 232, 23 224, 27 216
-          C31 205, 36 190, 39 178
-          C43 162, 48 146, 50 128
-          C51 114, 55 103, 65 98
-          C74 93, 89 89, 100 84
-          L102 75 C99 71, 93 64, 92 53 C91 40, 98 30, 110 30 Z
-        "/>
+        <!-- Balanced 7.4-head human silhouette -->
+        <path fill="url(#bmSkin)" stroke="rgba(148,163,184,0.3)" stroke-width="1.25" stroke-linejoin="round" d="${bodyOutline}"/>
 
-        <!-- Rear Shoulders (posterior deltoids) -->
-        <path ${attr("Shoulders")} d="M72 98 C59 100, 52 110, 52 126 C55 130, 62 132, 68 127 C70 118, 72 108, 76 101 Z"/>
-        <path ${attr("Shoulders")} d="M148 98 C161 100, 168 110, 168 126 C165 130, 158 132, 152 127 C150 118, 148 108, 144 101 Z"/>
+        <path d="M99 66 Q110 72 121 66" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="0.9"/>
 
-        <!-- Back (Traps + Rhomboids + Lats + Spinal Erectors) -->
-        <path ${attr("Back")} d="M100 84 L120 84 C129 91, 139 97, 144 104 C147 118, 146 135, 141 152 C136 168, 134 182, 132 191 C122 187, 98 187, 88 191 C86 182, 84 168, 79 152 C74 135, 73 118, 76 104 C81 97, 91 91, 100 84 Z"/>
-        <!-- Subtle spine & scapulae lines -->
-        <path d="M110 86 L110 189 M92 116 C98 124, 100 136, 95 148 M128 116 C122 124, 120 136, 125 148" fill="none" stroke="rgba(11,15,23,0.4)" stroke-width="1.2" stroke-linecap="round"/>
+        <!-- Rear Shoulders -->
+        <path ${attr("Shoulders")} d="M68 99 C54 102, 46 113, 46 128 C51 135, 60 136, 67 130 C70 120, 72 110, 75 102 Z"/>
+        <path ${attr("Shoulders")} d="M152 99 C166 102, 174 113, 174 128 C169 135, 160 136, 153 130 C150 120, 148 110, 145 102 Z"/>
 
-        <!-- Triceps (horseshoe lateral/long heads) -->
-        <path ${attr("Triceps")} d="M68 130 C63 134, 56 132, 51 129 C48 142, 46 156, 47 169 C51 172, 57 172, 61 168 C64 156, 67 143, 68 130 Z"/>
-        <path ${attr("Triceps")} d="M152 130 C157 134, 164 132, 169 129 C172 142, 174 156, 173 169 C169 172, 163 172, 159 168 C156 156, 153 143, 152 130 Z"/>
+        <!-- Broad Athletic Back (Traps + Rhomboids + Lats + Erectors) -->
+        <path ${attr("Back")} d="M96 84 L124 84 C135 91, 146 97, 152 106 C156 122, 153 142, 146 161 C141 177, 138 190, 136 199 C123 195, 97 195, 84 199 C82 190, 79 177, 74 161 C67 142, 64 122, 68 106 C74 97, 85 91, 96 84 Z"/>
+        <path d="M110 86 L110 196 M90 115 C98 126, 100 141, 94 156 M130 115 C122 126, 120 141, 126 156" fill="none" stroke="rgba(11,15,23,0.45)" stroke-width="1.25" stroke-linecap="round"/>
 
-        <!-- Forearms (extensors) -->
-        <path ${attr("Forearms")} d="M46 172 C51 176, 56 176, 60 172 C56 188, 49 205, 42 218 C39 217, 36 215, 34 212 C38 197, 43 184, 46 172 Z"/>
-        <path ${attr("Forearms")} d="M174 172 C169 176, 164 176, 160 172 C164 188, 171 205, 178 218 C181 217, 184 215, 186 212 C182 197, 177 184, 174 172 Z"/>
+        <!-- Triceps -->
+        <path ${attr("Triceps")} d="M66 132 C60 137, 52 136, 46 130 C42 145, 39 160, 39 173 C44 177, 51 177, 56 172 C60 159, 63 145, 66 132 Z"/>
+        <path ${attr("Triceps")} d="M154 132 C160 137, 168 136, 174 130 C178 145, 181 160, 181 173 C176 177, 169 177, 164 172 C160 159, 157 145, 154 132 Z"/>
 
-        <!-- Glutes (rounded gluteus maximus) -->
-        <path ${attr("Glutes")} d="M108 192 C98 191, 87 193, 81 198 C74 208, 73 221, 78 232 C86 239, 99 239, 108 230 Z"/>
-        <path ${attr("Glutes")} d="M112 192 C122 191, 133 193, 139 198 C146 208, 147 221, 142 232 C134 239, 121 239, 112 230 Z"/>
+        <!-- Forearms -->
+        <path ${attr("Forearms")} d="M38 176 C44 179, 50 179, 55 174 C50 191, 44 206, 37 220 C33 219, 29 217, 27 214 C31 200, 35 188, 38 176 Z"/>
+        <path ${attr("Forearms")} d="M182 176 C176 179, 170 179, 165 174 C170 191, 176 206, 183 220 C187 219, 191 217, 193 214 C189 200, 185 188, 182 176 Z"/>
 
-        <!-- Hamstrings (sculpted posterior thigh) -->
-        <path ${attr("Hamstrings")} d="M80 236 C88 242, 99 240, 107 234 C105 256, 104 280, 101 298 C94 303, 86 301, 81 293 C77 274, 76 254, 80 236 Z"/>
-        <path ${attr("Hamstrings")} d="M140 236 C132 242, 121 240, 113 234 C115 256, 116 280, 119 298 C126 303, 134 301, 139 293 C143 274, 144 254, 140 236 Z"/>
-        <path d="M92 244 C91 264, 91 280, 92 296 M128 244 C129 264, 129 280, 128 296" fill="none" stroke="rgba(11,15,23,0.3)" stroke-width="1"/>
+        <!-- Glutes -->
+        <path ${attr("Glutes")} d="M108 201 C96 200, 84 202, 78 209 C72 220, 71 234, 77 245 C85 252, 99 252, 108 242 Z"/>
+        <path ${attr("Glutes")} d="M112 201 C124 200, 136 202, 142 209 C148 220, 149 234, 143 245 C135 252, 121 252, 112 242 Z"/>
 
-        <!-- Diamond Calves (gastrocnemius) -->
-        <path ${attr("Calves")} d="M82 316 C89 311, 99 313, 103 321 C104 338, 101 356, 97 372 C92 374, 86 372, 83 366 C79 349, 78 331, 82 316 Z"/>
-        <path ${attr("Calves")} d="M138 316 C131 311, 121 313, 117 321 C116 338, 119 356, 123 372 C128 374, 134 372, 137 366 C141 349, 142 331, 138 316 Z"/>
-        <path d="M92 322 L92 349 M128 322 L128 349" fill="none" stroke="rgba(11,15,23,0.28)" stroke-width="1"/>
+        <!-- Hamstrings -->
+        <path ${attr("Hamstrings")} d="M77 249 C86 256, 99 254, 107 246 C106 270, 105 294, 101 312 C94 317, 85 315, 80 306 C74 286, 73 267, 77 249 Z"/>
+        <path ${attr("Hamstrings")} d="M143 249 C134 256, 121 254, 113 246 C114 270, 115 294, 119 312 C126 317, 135 315, 140 306 C146 286, 147 267, 143 249 Z"/>
+        <path d="M90 258 C89 278, 89 295, 90 310 M130 258 C131 278, 131 295, 130 310" fill="none" stroke="rgba(11,15,23,0.34)" stroke-width="1"/>
+
+        <!-- Diamond Calves tapering smoothly into solid ankles -->
+        <path ${attr("Calves")} d="M81 327 C89 322, 98 324, 102 332 C103 351, 101 372, 98 389 C93 391, 88 390, 84 383 C80 365, 79 345, 81 327 Z"/>
+        <path ${attr("Calves")} d="M139 327 C131 322, 122 324, 118 332 C117 351, 119 372, 122 389 C127 391, 132 390, 136 383 C140 365, 141 345, 139 327 Z"/>
+        <path d="M92 333 L92 363 M128 333 L128 363" fill="none" stroke="rgba(11,15,23,0.3)" stroke-width="1"/>
+        <!-- Achilles tendon contour -->
+        <path d="M92 389 L92 409 M128 389 L128 409" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="1.4" stroke-linecap="round"/>
       </svg>`;
 
     return `

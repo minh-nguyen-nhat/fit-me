@@ -53,6 +53,19 @@ jobs:
             echo "window.FIT_ME_FIREBASE_CONFIG = null;" > js/firebase-config.js
           fi
 
+      - name: Generate Gemini config from secret
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            cat > js/gemini-config.js <<EOF
+          window.FIT_ME_GEMINI_API_KEY = "${GEMINI_API_KEY}";
+          EOF
+          else
+            echo "GEMINI_API_KEY secret not set; InBody AI scan will rely on user-provided key or manual import."
+            echo "window.FIT_ME_GEMINI_API_KEY = \"\";" > js/gemini-config.js
+          fi
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 

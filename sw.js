@@ -1,5 +1,5 @@
 // Offline Service Worker for Fit Me PWA (network-first with offline cache fallback)
-const CACHE_NAME = "fit-me-v94";
+const CACHE_NAME = "fit-me-v105";
 const ASSETS = [
   "./",
   "./index.html",
@@ -22,6 +22,7 @@ const ASSETS = [
   "./js/nutrition-engine.js",
   "./js/inbody-engine.js",
   "./js/drive-upload.js",
+  "./js/gemini-config.js",
   "./js/gemini-vision.js",
   "./js/nutrition-ui.js",
   "./js/audio.js",
@@ -75,6 +76,7 @@ const ASSETS = [
   "./assets/poses/pike_push_up.jpg",
   "./assets/poses/back_squat.jpg",
   "./assets/poses/barbell_rdl.jpg",
+  "./assets/poses/conventional_barbell_deadlift.jpg",
   "./assets/poses/barbell_hip_thrust.jpg",
   "./assets/poses/standing_calf_raise.jpg",
   "./assets/poses/single_arm_db_row.jpg",

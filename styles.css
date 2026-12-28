@@ -1380,7 +1380,7 @@ html[data-theme="light"] select option {
 .modal-root {
   position: fixed;
   inset: 0;
-  z-index: 95;
+  z-index: 370;
   background: rgba(5, 8, 15, 0.76);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -2030,17 +2030,65 @@ html[data-theme="light"] select option {
   position: fixed;
   inset: 0;
   z-index: 88;
-  background: rgba(6, 10, 18, 0.94);
+  background: rgba(6, 10, 18, 0.96);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
-  gap: 18px;
+  justify-content: space-between;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  gap: 16px;
   color: #f8fafc;
+  box-sizing: border-box;
   animation: fadeSlide 0.2s ease;
+}
+
+.rest-overlay-top {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+.rest-overlay-center {
+  width: 100%;
+  max-width: 440px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 0;
+}
+
+.wo-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wo-replace-head-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wo-replace-head-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .rest-overlay-kicker {
@@ -2164,12 +2212,17 @@ html[data-theme="light"] select option {
   gap: 10px;
   width: 100%;
   max-width: 440px;
+  margin-top: 0;
 }
 
 .rest-controls .btn {
   flex: 1;
-  padding: 13px 12px;
+  padding: 13px 10px;
   font-size: 14px;
+}
+
+.rest-controls .guided-main {
+  flex: 1.45;
 }
 
 /* Superset badges & selection list */
@@ -2275,7 +2328,7 @@ html[data-theme="light"] select option {
   top: 76px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 100;
+  z-index: 410;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2325,7 +2378,7 @@ html[data-theme="light"] select option {
 .numpad-root {
   position: fixed;
   inset: 0;
-  z-index: 110;
+  z-index: 395;
   background: rgba(5, 8, 15, 0.45);
   display: flex;
   flex-direction: column;
@@ -2627,7 +2680,7 @@ html[data-theme="light"] select option {
 
 .cselect-menu {
   position: fixed;
-  z-index: 125;
+  z-index: 390;
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -4208,7 +4261,75 @@ button.wo-set-num.tag-f {
   gap: 4px;
 }
 .nutrition-home-widget {
-  border-color: rgba(34, 197, 94, 0.25);
+  border-color: var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nut-goal-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.nut-home-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.nut-home-stats strong {
+  color: var(--text);
+}
+
+.nut-stat-dot {
+  opacity: 0.45;
+}
+
+.nut-mini-bars {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.nut-mini-bars .progress-track {
+  height: 5px;
+}
+
+.nut-home-alert-pill {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  font-size: 11.5px;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 10px;
+  padding: 6px 9px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+html[data-theme="light"] .nut-home-alert-pill {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(217, 119, 6, 0.32);
+}
+
+.nut-home-alert-pill:hover {
+  background: rgba(245, 158, 11, 0.14);
 }
 
 /* Eco-Score Card & Badges */
@@ -4442,6 +4563,92 @@ button.wo-set-num.tag-f {
   width: auto;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
+}
+
+.ib-photo-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ib-advanced-details {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 2px;
+}
+
+.ib-advanced-details > summary {
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+  text-align: center;
+  padding: 4px 0;
+  user-select: none;
+}
+
+.ib-advanced-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ib-advanced-details > summary::after {
+  content: " ▾";
+  opacity: 0.7;
+}
+
+.ib-advanced-details[open] > summary::after {
+  content: " ▴";
+}
+
+.ib-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.ib-json-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compact-plan-card {
+  padding: 12px 14px !important;
+}
+
+.plan-toolbar-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gd-rest-pills {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.gd-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.settings-seg {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.settings-seg button {
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .text-input.inbody-null {

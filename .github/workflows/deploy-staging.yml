@@ -1,0 +1,69 @@
+# Deploy Fit Me staging/preprod tags to Firebase Hosting Preview Channels
+# Never touches production GitHub Pages (master).
+name: Deploy Staging (Firebase Preview)
+
+on:
+  push:
+    tags:
+      - "staging*"
+      - "preprod*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_staging:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate Firebase config from secret
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN || 'fit-1e3c8.firebaseapp.com' }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || 'fit-1e3c8' }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET || 'fit-1e3c8.firebasestorage.app' }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID || '725209415622' }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID || '1:725209415622:web:6a1ab095b248d60d95fcc7' }}
+          FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_MEASUREMENT_ID || 'G-RL3HPFWL2S' }}
+        run: |
+          if [ -n "$FIREBASE_API_KEY" ]; then
+            cat > js/firebase-config.js <<EOF
+          window.FIT_ME_FIREBASE_CONFIG = {
+            apiKey: "${FIREBASE_API_KEY}",
+            authDomain: "${FIREBASE_AUTH_DOMAIN}",
+            projectId: "${FIREBASE_PROJECT_ID}",
+            storageBucket: "${FIREBASE_STORAGE_BUCKET}",
+            messagingSenderId: "${FIREBASE_MESSAGING_SENDER_ID}",
+            appId: "${FIREBASE_APP_ID}",
+            measurementId: "${FIREBASE_MEASUREMENT_ID}"
+          };
+          EOF
+          else
+            echo "FIREBASE_API_KEY secret not set; deploying staging in local-only mode."
+            echo "window.FIT_ME_FIREBASE_CONFIG = null;" > js/firebase-config.js
+          fi
+
+      - name: Generate Gemini config from secret
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            cat > js/gemini-config.js <<EOF
+          window.FIT_ME_GEMINI_API_KEY = "${GEMINI_API_KEY}";
+          EOF
+          else
+            echo "GEMINI_API_KEY secret not set; InBody AI scan will rely on manual import or user-provided key."
+            echo "window.FIT_ME_GEMINI_API_KEY = \"\";" > js/gemini-config.js
+          fi
+
+      - name: Deploy to Firebase Hosting Preview Channel
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FIT_1E3C8 }}
+          projectId: fit-1e3c8
+          channelId: staging
+          expires: 7d
