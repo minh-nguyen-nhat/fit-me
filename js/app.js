@@ -4176,17 +4176,21 @@
                   ? { completed: true, durationSec: Math.max(1, Number(root.querySelector("#ql-sec").value) || 45), weight: wtKg }
                   : { completed: true, reps: Math.max(1, Number(root.querySelector("#ql-reps").value) || 10), weight: wtKg };
               const vol = setObj.reps ? wtKg * setObj.reps : 0;
+              const loggedDate = new Date().toISOString();
               state.workoutHistory.push({
                 id: Storage.uid("wo"),
                 sessionId: "quick-log",
                 sessionName: `Quick Log: ${ex.name}`,
-                date: new Date().toISOString(),
+                date: loggedDate,
                 durationSec: setObj.durationSec || 60,
                 totalVolume: vol,
                 totalSets: 1,
                 entries: [{ exerciseId: ex.id, sets: [setObj] }],
               });
               save();
+              if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveWorkoutMonthForDate === "function") {
+                window.FitFirebaseSync.saveWorkoutMonthForDate(loggedDate, state.workoutHistory);
+              }
               toast(`Logged set for ${ex.name}`);
               draw();
               if (ui.tab === "exercises" || ui.tab === "report") render();
@@ -7926,17 +7930,21 @@
   function commitFinishWorkout(wo, totalSets, totalVolume) {
 
     const durationSec = Math.max(10, Math.floor((Date.now() - wo.startTime) / 1000));
+    const finishedDate = new Date().toISOString();
     state.workoutHistory.push({
       id: Storage.uid("wo"),
       sessionId: wo.sessionId,
       sessionName: wo.sessionName,
-      date: new Date().toISOString(),
+      date: finishedDate,
       durationSec,
       totalVolume,
       totalSets,
       entries: wo.entries,
     });
     save();
+    if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveWorkoutMonthForDate === "function") {
+      window.FitFirebaseSync.saveWorkoutMonthForDate(finishedDate, state.workoutHistory);
+    }
     stopRestTimer();
     stopSetTimer();
     clearInterval(ui.workoutTickHandle);
