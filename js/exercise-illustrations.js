@@ -2193,6 +2193,11 @@
     "overhead-cable-rope-extension": "assets/poses/overhead_cable_rope_extension.jpg?v=125",
     "ankling-drill": "assets/poses/ankling_drill.jpg?v=125",
     "dumbbell-hammer-curl": "assets/poses/dumbbell_hammer_curl.jpg?v=125",
+    "barbell-bent-over-row": "assets/poses/barbell_bent_over_row.jpg?v=126",
+    "dumbbell-lateral-raise": "assets/poses/dumbbell_lateral_raise.jpg?v=126",
+    "seated-dumbbell-shoulder-press": "assets/poses/seated_dumbbell_shoulder_press.jpg?v=126",
+    "ez-bar-preacher-curl": "assets/poses/ez_bar_preacher_curl.jpg?v=126",
+    "preacher-barbell-curl": "assets/poses/ez_bar_preacher_curl.jpg?v=126",
   };
 
   const POSE_IMAGES_BY_NAME = {
@@ -2254,19 +2259,6 @@
     "ankling drill": "assets/poses/ankling_drill.jpg?v=125",
   };
 
-  // Offline Everkinetic line-art (CC BY-SA 3.0, via wger.de) — two real frames per exercise, compressed JPG (~18 KB each)
-  const POSE_FRAMES_BY_ID = {
-    "barbell-bent-over-row": ["assets/poses/ek/ek_83_0.jpg?v=34", "assets/poses/ek/ek_83_1.jpg?v=34"],
-    "dumbbell-lateral-raise": ["assets/poses/ek/ek_348_0.jpg?v=34", "assets/poses/ek/ek_348_1.jpg?v=34"],
-    "seated-dumbbell-shoulder-press": ["assets/poses/ek/ek_567_0.jpg?v=34", "assets/poses/ek/ek_567_1.jpg?v=34"],
-    "ez-bar-preacher-curl": ["assets/poses/ek/ek_465_0.jpg?v=44", "assets/poses/ek/ek_465_1.jpg?v=44"],
-    "preacher-barbell-curl": ["assets/poses/ek/ek_465_0.jpg?v=44", "assets/poses/ek/ek_465_1.jpg?v=44"],
-  };
-
-  function getPoseFrames(exercise) {
-    return exercise && exercise.id ? POSE_FRAMES_BY_ID[exercise.id] || null : null;
-  }
-
   function getPoseImage(exercise) {
     if (!exercise) return null;
     if (exercise.id && POSE_IMAGES_BY_ID[exercise.id]) return POSE_IMAGES_BY_ID[exercise.id];
@@ -2277,17 +2269,6 @@
 
   function renderDualGuide(exercise) {
     const pattern = exercise.pattern || inferPattern(exercise.name, exercise.focusArea);
-    const frames = getPoseFrames(exercise);
-    if (frames) {
-      const safeName = String(exercise.name || "Exercise").replace(/"/g, "&quot;");
-      return `
-        <div class="pose-frames-grid">
-          <div class="pose-frame"><img src="${frames[0]}" alt="${safeName} — start" decoding="async" /><span class="pose-pill pose-pill-start">1. START</span></div>
-          <div class="pose-frame"><img src="${frames[1]}" alt="${safeName} — peak" decoding="async" /><span class="pose-pill pose-pill-peak" style="left:8px">2. PEAK</span></div>
-        </div>
-        <div class="pose-credit">Illustration: Everkinetic via wger.de (CC BY-SA 3.0)</div>
-      `;
-    }
     const imgUrl = getPoseImage(exercise);
     if (imgUrl) {
       const safeName = String(exercise.name || "Exercise").replace(/"/g, "&quot;");
@@ -2309,11 +2290,6 @@
 
   function renderThumb(exercise) {
     const pattern = exercise.pattern || inferPattern(exercise.name, exercise.focusArea);
-    const frames = getPoseFrames(exercise);
-    if (frames) {
-      const safeName = String(exercise.name || "Exercise").replace(/"/g, "&quot;");
-      return `<div class="ex-thumb-svg ex-thumb-ek"><img src="${frames[1]}" alt="${safeName}" loading="lazy" decoding="async" /></div>`;
-    }
     const imgUrl = getPoseImage(exercise);
     if (imgUrl) {
       const safeName = String(exercise.name || "Exercise").replace(/"/g, "&quot;");

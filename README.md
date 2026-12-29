@@ -46,7 +46,7 @@ Fit Me helps you plan your weekly training split, execute workouts smoothly in t
 
 ### 5. Curated Exercise Library
 - **322 exercises** spanning Gym, Calisthenics, Cardio/Running, Warm-Up, and Stretching across 12 focus areas.
-- **Two-frame textbook line-art guidance** (`1. START` → `2. PEAK`) with equipment-accurate illustrations and highlighted target muscles. Selected illustrations are sourced from **Everkinetic** via [wger.de](https://wger.de/) under **CC BY-SA 3.0**.
+- **Two-frame textbook line-art guidance** (`1. START` → `2. PEAK`) with unified custom illustrations, equipment-accurate poses, and highlighted target muscles.
 - **Multi-choice filters** by Focus Area, Equipment, Category, and Count Type (`Reps` / `Timer`), plus **Custom Exercises**.
 - **Detail View**: step-by-step Preparation & Execution, Key Tips, personal Notes, Quick-Log, PR stats, and an **SVG Progress Chart**.
 
