@@ -2188,6 +2188,11 @@
     "tibialis-anterior-wall-raise": "assets/poses/tibialis_wall_raise.jpg?v=124",
     "tibialis-wall-raises": "assets/poses/tibialis_wall_raise.jpg?v=124",
     "single-leg-pogo-hops": "assets/poses/pogo_hop.jpg?v=121",
+    "wall-assisted-handstand-push-up": "assets/poses/wall_assisted_handstand_push_up.jpg?v=125",
+    "parallel-bar-l-sit-hold": "assets/poses/parallel_bar_l_sit_hold.jpg?v=125",
+    "overhead-cable-rope-extension": "assets/poses/overhead_cable_rope_extension.jpg?v=125",
+    "ankling-drill": "assets/poses/ankling_drill.jpg?v=125",
+    "dumbbell-hammer-curl": "assets/poses/dumbbell_hammer_curl.jpg?v=125",
   };
 
   const POSE_IMAGES_BY_NAME = {
@@ -2245,12 +2250,13 @@
     "light band hammer curls": "assets/poses/warmup_band_hammer_curls.jpg?v=116",
     "overhead tricep reach flow": "assets/poses/warmup_overhead_tricep_flow.jpg?v=116",
     "light double-leg pogo hops": "assets/poses/warmup_double_leg_pogo.jpg?v=116",
+    "ankling warm-up drill": "assets/poses/ankling_drill.jpg?v=125",
+    "ankling drill": "assets/poses/ankling_drill.jpg?v=125",
   };
 
   // Offline Everkinetic line-art (CC BY-SA 3.0, via wger.de) — two real frames per exercise, compressed JPG (~18 KB each)
   const POSE_FRAMES_BY_ID = {
     "barbell-bent-over-row": ["assets/poses/ek/ek_83_0.jpg?v=34", "assets/poses/ek/ek_83_1.jpg?v=34"],
-    "dumbbell-hammer-curl": ["assets/poses/ek/ek_272_0.jpg?v=34", "assets/poses/ek/ek_272_1.jpg?v=34"],
     "dumbbell-lateral-raise": ["assets/poses/ek/ek_348_0.jpg?v=34", "assets/poses/ek/ek_348_1.jpg?v=34"],
     "seated-dumbbell-shoulder-press": ["assets/poses/ek/ek_567_0.jpg?v=34", "assets/poses/ek/ek_567_1.jpg?v=34"],
     "ez-bar-preacher-curl": ["assets/poses/ek/ek_465_0.jpg?v=44", "assets/poses/ek/ek_465_1.jpg?v=44"],
