@@ -2210,7 +2210,7 @@
     "pistol-squat": "assets/poses/pistol_squat.jpg?v=127",
     "bodyweight-walking-lunge": "assets/poses/bodyweight_walking_lunge.jpg?v=127",
     "jump-rope-cardio": "assets/poses/jump_rope_cardio.jpg?v=127",
-    "burpee": "assets/poses/burpee.jpg?v=127",
+    "burpee": "assets/poses/burpee.jpg?v=128",
     "jumping-jacks": "assets/poses/jumping_jacks.jpg?v=127",
     "russian-twist": "assets/poses/russian_twist.jpg?v=127",
     "knee-push-up": "assets/poses/knee_push_up.jpg?v=127",
