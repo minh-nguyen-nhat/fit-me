@@ -2198,6 +2198,22 @@
     "seated-dumbbell-shoulder-press": "assets/poses/seated_dumbbell_shoulder_press.jpg?v=126",
     "ez-bar-preacher-curl": "assets/poses/ez_bar_preacher_curl.jpg?v=126",
     "preacher-barbell-curl": "assets/poses/ez_bar_preacher_curl.jpg?v=126",
+    "bodyweight-air-squat": "assets/poses/warmup_tempo_squats.jpg?v=124",
+    "bodyweight-glute-bridge": "assets/poses/warmup_glute_bridge.jpg?v=124",
+    "glute-bridge-hold": "assets/poses/warmup_glute_bridge.jpg?v=124",
+    "double-leg-pogo-hops": "assets/poses/warmup_double_leg_pogo.jpg?v=116",
+    "lying-leg-raise": "assets/poses/lying_leg_raise.jpg?v=127",
+    "hanging-knee-raise": "assets/poses/hanging_knee_raise.jpg?v=127",
+    "bicycle-crunch": "assets/poses/bicycle_crunch.jpg?v=127",
+    "mountain-climber": "assets/poses/mountain_climber.jpg?v=127",
+    "bar-muscle-up": "assets/poses/bar_muscle_up.jpg?v=127",
+    "pistol-squat": "assets/poses/pistol_squat.jpg?v=127",
+    "bodyweight-walking-lunge": "assets/poses/bodyweight_walking_lunge.jpg?v=127",
+    "jump-rope-cardio": "assets/poses/jump_rope_cardio.jpg?v=127",
+    "burpee": "assets/poses/burpee.jpg?v=127",
+    "jumping-jacks": "assets/poses/jumping_jacks.jpg?v=127",
+    "russian-twist": "assets/poses/russian_twist.jpg?v=127",
+    "knee-push-up": "assets/poses/knee_push_up.jpg?v=127",
   };
 
   const POSE_IMAGES_BY_NAME = {
