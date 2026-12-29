@@ -955,13 +955,13 @@ html[data-theme="light"] select option {
 
 .ex-thumb-pose-img img {
   position: absolute;
-  top: 2px;
-  left: -94%;
-  width: 194%;
-  height: calc(100% - 4px);
+  top: 50%;
+  left: 50%;
+  height: 120%;
+  width: auto;
   max-width: none;
-  object-fit: contain;
-  object-position: center;
+  transform: translate(-75%, -50%);
+  clip-path: inset(0 0 0 50%);
   display: block;
 }
 
