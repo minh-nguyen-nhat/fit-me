@@ -1,5 +1,5 @@
 // Offline Service Worker for Fit Me PWA (network-first with offline cache fallback)
-const CACHE_NAME = "fit-me-v122";
+const CACHE_NAME = "fit-me-v127";
 const ASSETS = [
   "./",
   "./index.html",
@@ -58,16 +58,6 @@ const ASSETS = [
   "./assets/poses/rope_cable_pullover.jpg",
   "./assets/poses/tibialis_wall_raise.jpg",
   "./assets/poses/cat_cow_tspine.jpg",
-  "./assets/poses/ek/ek_83_0.jpg",
-  "./assets/poses/ek/ek_83_1.jpg",
-  "./assets/poses/ek/ek_272_0.jpg",
-  "./assets/poses/ek/ek_272_1.jpg",
-  "./assets/poses/ek/ek_348_0.jpg",
-  "./assets/poses/ek/ek_348_1.jpg",
-  "./assets/poses/ek/ek_567_0.jpg",
-  "./assets/poses/ek/ek_567_1.jpg",
-  "./assets/poses/ek/ek_465_0.jpg",
-  "./assets/poses/ek/ek_465_1.jpg",
   "./assets/poses/pogo_hop.jpg",
   "./assets/poses/seated_cable_row.jpg",
   "./assets/poses/overhead_press.jpg",
@@ -161,6 +151,27 @@ const ASSETS = [
   "./assets/poses/standing_calf_raise.jpg",
   "./assets/poses/single_arm_db_row.jpg",
   "./assets/poses/forearm_plank.jpg",
+  "./assets/poses/wall_assisted_handstand_push_up.jpg",
+  "./assets/poses/parallel_bar_l_sit_hold.jpg",
+  "./assets/poses/overhead_cable_rope_extension.jpg",
+  "./assets/poses/ankling_drill.jpg",
+  "./assets/poses/dumbbell_hammer_curl.jpg",
+  "./assets/poses/barbell_bent_over_row.jpg",
+  "./assets/poses/dumbbell_lateral_raise.jpg",
+  "./assets/poses/seated_dumbbell_shoulder_press.jpg",
+  "./assets/poses/ez_bar_preacher_curl.jpg",
+  "./assets/poses/lying_leg_raise.jpg",
+  "./assets/poses/hanging_knee_raise.jpg",
+  "./assets/poses/bicycle_crunch.jpg",
+  "./assets/poses/mountain_climber.jpg",
+  "./assets/poses/bar_muscle_up.jpg",
+  "./assets/poses/pistol_squat.jpg",
+  "./assets/poses/bodyweight_walking_lunge.jpg",
+  "./assets/poses/jump_rope_cardio.jpg",
+  "./assets/poses/burpee.jpg",
+  "./assets/poses/jumping_jacks.jpg",
+  "./assets/poses/russian_twist.jpg",
+  "./assets/poses/knee_push_up.jpg",
 ];
 
 self.addEventListener("install", (event) => {
