@@ -181,9 +181,30 @@
   // No swap for low-emission food
   assertEqual(N.findSmartSwaps(chicken, 200, F.SEED_FOODS).length, 0, "No Smart Swap triggered for chicken breast");
 
-  // Vietnamese accent-insensitive search
+  // Vietnamese accent-insensitive search (including prepared VN dishes)
   const foundBeef = N.searchFoods(F.SEED_FOODS, "thit bo");
   assert(foundBeef.some((x) => x.id === "food-beef-lean"), "Accent-insensitive search finds Thịt bò nạc");
+  const foundPho = N.searchFoods(F.SEED_FOODS, "pho bo");
+  assert(foundPho.some((x) => x.id === "vn-pho-bo"), "Accent-insensitive search finds Phở bò tái nạm");
+  assert(F.SEED_FOODS.length >= 50, `Expanded Vietnamese seed foods has ${F.SEED_FOODS.length} items (>= 50)`);
+
+  // Extended Segmental, Visceral, Upper/Lower & Delta alerts
+  assert(Array.isArray(trunkAlert.suggested_exercise_ids) && trunkAlert.suggested_exercise_ids.includes("parallel-bar-l-sit-hold"), "Suggested exercises map to real Fit Me IDs");
+  assert(Boolean(armAnalysis.alerts.find((a) => a.type === "visceral_fat")), "Standalone visceral fat alert triggers when >= 10");
+
+  const segUnderScan = {
+    weight_kg: 70,
+    smm_kg: 32,
+    body_fat_mass_kg: 12,
+    segmental_lean: { left_arm: 2.5, right_arm: 2.5, left_leg: 9.0, right_leg: 9.0 },
+    segmental_lean_pct: { left_arm: 88, right_arm: 89, trunk: 98, left_leg: 101, right_leg: 100 },
+  };
+  const segUnderRes = I.analyzeInBodyScan(segUnderScan, { gender: "male" });
+  assert(Boolean(segUnderRes.alerts.find((a) => a.type === "segmental_under")), "Segmental <90% weakness alert triggers");
+  assert(Boolean(segUnderRes.alerts.find((a) => a.type === "upper_lower_balance")), "Upper vs Lower balance alert triggers when arm/leg < 0.30");
+
+  const deltaLoss = I.analyzeInBodyScan({ weight_kg: 72, smm_kg: 34.0, body_fat_mass_kg: 12 }, { gender: "male" }, { weight_kg: 74, smm_kg: 35.0, body_fat_mass_kg: 12.5 });
+  assert(Boolean(deltaLoss.alerts.find((a) => a.type === "delta_smm_loss")), "Delta SMM loss alert triggers when <= -0.5 kg");
 
   // Daily totals
   const log = N.createEmptyDailyLog("2026-12-27");

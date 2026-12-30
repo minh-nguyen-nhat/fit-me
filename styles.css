@@ -4681,6 +4681,35 @@ html[data-theme="light"] .nut-home-alert-pill {
   border: 1px solid var(--border-strong);
   color: var(--text-muted);
 }
+.chip-mini-btn {
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 9px;
+  font-family: inherit;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.chip-mini-btn:hover,
+.chip-mini-btn:active {
+  border-color: var(--accent);
+  background: rgba(163, 230, 53, 0.14);
+}
+.coach-rec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.inbody-coach-card {
+  border-color: rgba(163, 230, 53, 0.35);
+}
+.inbody-alerts-pulse {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 12px;
+  transition: outline-color 0.3s ease;
+}
 
 .empty-inline {
   padding: 12px;
