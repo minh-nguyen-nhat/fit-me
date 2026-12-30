@@ -78,6 +78,12 @@
     return d;
   }
 
+  function getLatestInBodyScan(state) {
+    const scans = Array.isArray(state.inbodyScans) ? state.inbodyScans.filter(Boolean) : [];
+    if (!scans.length) return null;
+    return [...scans].sort((a, b) => String(b.scan_date || "").localeCompare(String(a.scan_date || "")))[0];
+  }
+
   function ensureNutritionState(state) {
     if (!state.nutrition) {
       state.nutrition = {
@@ -92,8 +98,16 @@
     if (!Array.isArray(state.nutrition.customFoods)) state.nutrition.customFoods = [];
     if (!state.nutrition.dailyLogs) state.nutrition.dailyLogs = {};
     if (!Array.isArray(state.inbodyScans)) state.inbodyScans = [];
+    if (!state.nutrition.latestInbodySummary && state.inbodyScans.length && I && typeof I.analyzeInBodyScan === "function") {
+      const latest = getLatestInBodyScan(state);
+      if (latest) {
+        const analysis = I.analyzeInBodyScan(latest, state.nutrition.profile || {});
+        state.nutrition.latestInbodySummary = I.buildLatestSummary(latest, analysis, latest.id);
+      }
+    }
     if (!state.nutrition.target) {
-      const bmrOverride = state.nutrition.latestInbodySummary?.bmr_kcal || null;
+      const latest = getLatestInBodyScan(state);
+      const bmrOverride = latest?.metrics?.bmr_kcal || state.nutrition.latestInbodySummary?.bmr_kcal || null;
       state.nutrition.target = N.calculateNutritionTarget(state.nutrition.profile, "recomp", {
         inbodyBmr: bmrOverride,
       });
@@ -949,23 +963,47 @@
     const nut = ensureNutritionState(state);
     const p = nut.profile || {};
     const curGoal = (nut.target && nut.target.goal) || "recomp";
+    const latestScan = getLatestInBodyScan(state);
     const suggested = nut.latestInbodySummary?.suggested_goal || null;
-    const bmrOverride = nut.latestInbodySummary?.bmr_kcal || null;
+    const bmrOverride = latestScan?.metrics?.bmr_kcal || nut.latestInbodySummary?.bmr_kcal || null;
+    const latestDate = latestScan?.scan_date || nut.latestInbodySummary?.scan_date || "";
+    const latestWeight = latestScan?.metrics?.weight_kg ?? nut.latestInbodySummary?.weight_kg ?? null;
+    const latestPbf = latestScan?.metrics?.pbf_pct ?? nut.latestInbodySummary?.pbf_pct ?? null;
+    const hasInbody = Boolean(latestScan || nut.latestInbodySummary);
+    const inbodyDiffers =
+      hasInbody &&
+      ((latestWeight != null && Number(p.weight_kg) !== Number(latestWeight)) ||
+        (latestPbf != null && Number(p.body_fat_pct) !== Number(latestPbf)));
     const preview = N.calculateNutritionTarget(p, curGoal, { inbodyBmr: bmrOverride });
     const methodNames = {
       inbody: tr("setup.methodInbody"),
       katch_mcardle: tr("setup.methodKatch"),
       mifflin_st_jeor: tr("setup.methodMifflin"),
     };
+    const subText = bmrOverride && latestDate
+      ? tr("setup.subInbodyDate", { bmr: bmrOverride, date: formatDateLabel(latestDate) })
+      : bmrOverride
+        ? tr("setup.subInbody", { bmr: bmrOverride })
+        : tr("setup.subAuto");
 
     return `
       <div class="card">
-        <div class="flex-between" style="margin-bottom:10px">
-          <div>
+        <div class="flex-between" style="margin-bottom:10px;gap:8px;align-items:flex-start">
+          <div style="min-width:0;flex:1">
             <h3 class="section-title">${esc(tr("setup.title"))}</h3>
-            <p class="section-sub">${esc(bmrOverride ? tr("setup.subInbody", { bmr: bmrOverride }) : tr("setup.subAuto"))}</p>
+            <p class="section-sub">${esc(subText)}</p>
           </div>
+          ${
+            hasInbody
+              ? `<button type="button" class="btn ${inbodyDiffers ? "btn-primary" : "btn-secondary"} btn-sm" id="ns-sync-inbody-btn" style="flex-shrink:0">${esc(tr("setup.syncInbodyBtn"))}</button>`
+              : ""
+          }
         </div>
+        ${
+          inbodyDiffers && latestDate
+            ? `<div class="small" style="color:var(--amber, #f59e0b);margin:-4px 0 8px">${esc(tr("setup.syncInbodyOutdated", { date: formatDateLabel(latestDate) }))}</div>`
+            : ""
+        }
         <div class="form-grid-2">
           <div class="form-group"><label class="form-label">${esc(tr("setup.weight"))}</label><input type="text" inputmode="none" readonly id="ns-weight" class="text-input numpad-field" value="${p.weight_kg ?? 74}"/></div>
           <div class="form-group"><label class="form-label">${esc(tr("setup.height"))}</label><input type="text" inputmode="none" readonly id="ns-height" class="text-input numpad-field" value="${p.height_cm ?? 171}"/></div>
@@ -1118,9 +1156,52 @@
         openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
     }
 
+    const syncInbodyBtn = container.querySelector("#ns-sync-inbody-btn");
+    if (syncInbodyBtn) {
+      syncInbodyBtn.onclick = () => {
+        const latest = getLatestInBodyScan(state);
+        const sum = nut.latestInbodySummary;
+        const w = latest?.metrics?.weight_kg ?? sum?.weight_kg ?? null;
+        const pbf = latest?.metrics?.pbf_pct ?? sum?.pbf_pct ?? null;
+        const bmr = latest?.metrics?.bmr_kcal ?? sum?.bmr_kcal ?? null;
+        const dateStr = latest?.scan_date || sum?.scan_date || "";
+
+        if (w != null) nut.profile.weight_kg = w;
+        if (pbf != null) nut.profile.body_fat_pct = pbf;
+        if (latest && I && typeof I.analyzeInBodyScan === "function") {
+          const prevAlerts = Array.isArray(nut.latestInbodySummary?.active_alerts) ? nut.latestInbodySummary.active_alerts : [];
+          const appliedMap = new Map(prevAlerts.map((a) => [a.id, a.applied !== false]));
+          const fresh = I.analyzeInBodyScan(latest, nut.profile || {});
+          fresh.alerts = (fresh.alerts || []).map((a) => ({
+            ...a,
+            applied: appliedMap.has(a.id) ? appliedMap.get(a.id) : true,
+          }));
+          nut.latestInbodySummary = I.buildLatestSummary(latest, fresh, latest.id);
+        }
+        nut.target = N.calculateNutritionTarget(nut.profile, selectedGoal, { inbodyBmr: bmr });
+        ctx.save();
+        if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveUserNutritionDoc === "function") {
+          window.FitFirebaseSync.saveUserNutritionDoc({
+            profile: nut.profile,
+            nutrition_target: nut.target,
+            ...(nut.latestInbodySummary ? { latest_inbody_summary: nut.latestInbodySummary } : {}),
+          });
+        }
+        ctx.toast(
+          tr("setup.syncInbodyDone", {
+            w: w ?? nut.profile.weight_kg,
+            pbf: pbf ?? nut.profile.body_fat_pct ?? "—",
+            date: dateStr ? formatDateLabel(dateStr) : "—",
+          })
+        );
+        renderNutritionView(container, ctx);
+      };
+    }
+
     container.querySelector("#ns-save-btn").onclick = () => {
       const profile = readProfile();
-      const bmrOverride = nut.latestInbodySummary?.bmr_kcal || null;
+      const latest = getLatestInBodyScan(state);
+      const bmrOverride = latest?.metrics?.bmr_kcal || nut.latestInbodySummary?.bmr_kcal || null;
       nut.profile = profile;
       nut.reduceOnRest = container.querySelector("#ns-reduce-rest").checked;
       nut.target = N.calculateNutritionTarget(profile, selectedGoal, { inbodyBmr: bmrOverride });
@@ -1160,7 +1241,7 @@
         state.inbodyScans.find((s) => s && s.id === summary.scan_id) || state.inbodyScans[0];
       if (srcScan && I && typeof I.analyzeInBodyScan === "function") {
         const appliedMap = new Map(summary.active_alerts.map((a) => [a.id, a.applied !== false]));
-        const fresh = I.analyzeInBodyScan(srcScan, nut.profile?.gender || "male");
+        const fresh = I.analyzeInBodyScan(srcScan, nut.profile || {});
         summary.active_alerts = (fresh.alerts || []).map((a) => ({
           ...a,
           applied: appliedMap.has(a.id) ? appliedMap.get(a.id) : true,
@@ -1455,12 +1536,20 @@
         try {
           if (wantDrive && window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user) {
             try {
-              const token = await window.FitFirebaseSync.requestDriveToken();
-              const up = await Drive.uploadInBodyScan(
-                compressed.blob,
-                `inbody-${Storage.todayIsoDate()}.jpg`,
-                token
-              );
+              let token = await window.FitFirebaseSync.requestDriveToken();
+              const fname = `inbody-${Storage.todayIsoDate()}.jpg`;
+              let up;
+              try {
+                up = await Drive.uploadInBodyScan(compressed.blob, fname, token);
+              } catch (firstErr) {
+                // Retry once with explicit consent only if token was revoked or missing drive.file scope
+                if (firstErr && (firstErr.status === 401 || firstErr.status === 403)) {
+                  token = await window.FitFirebaseSync.requestDriveToken({ forceConsent: true });
+                  up = await Drive.uploadInBodyScan(compressed.blob, fname, token);
+                } else {
+                  throw firstErr;
+                }
+              }
               driveFileId = up.fileId;
               ctx.toast(tr("ib.toastDriveSaved"));
             } catch (dErr) {
