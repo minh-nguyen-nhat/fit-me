@@ -163,7 +163,7 @@ Schema bắt buộc:
   async function suggestExercisesWithAI({ scan, analysis, availableExercises = [], sessions = [], lang = "vi", apiKeyOverride = null }) {
     const apiKey = String(apiKeyOverride || getApiKey() || "").trim();
     if (!apiKey) {
-      throw new Error("AI Coach needs a Gemini API key. Configure it in Scan InBody -> Advanced options.");
+      throw new Error("Connect a free Google Gemini key to use AI Coach.");
     }
     const compactLib = availableExercises.slice(0, 140).map((e) => ({
       id: e.id,
@@ -239,7 +239,7 @@ Return ONLY valid JSON matching:
   async function estimateMealWithAI({ text = "", imageBase64 = null, mimeType = "image/jpeg", lang = "vi", apiKeyOverride = null }) {
     const apiKey = String(apiKeyOverride || getApiKey() || "").trim();
     if (!apiKey) {
-      throw new Error("AI Quick-Log needs a Gemini API key. Configure it in Scan InBody -> Advanced options.");
+      throw new Error("Connect a free Google Gemini key to use AI Quick-Log.");
     }
     const cleanText = String(text || "").trim();
     if (!cleanText && !imageBase64) {

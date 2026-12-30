@@ -77,13 +77,14 @@
     const meta = exObj ? `${exObj.focusArea || ""} • ${exObj.equipment || ""}` : "";
     const sessionRows = sessions.length
       ? sessions
-          .map(
-            (s) => `
-          <button type="button" class="btn btn-secondary btn-sm btn-block" data-add-to-sess="${esc(s.id)}" style="justify-content:space-between;margin-top:6px">
+          .map((s) => {
+            const exists = Array.isArray(s.exercises) && s.exercises.some((x) => x && x.exerciseId === exId);
+            return `
+          <button type="button" class="btn ${exists ? "btn-ghost" : "btn-secondary"} btn-sm btn-block" data-add-to-sess="${esc(s.id)}" ${exists ? "disabled" : ""} style="justify-content:space-between;margin-top:6px;${exists ? "opacity:0.65;cursor:default" : ""}">
             <span>${esc(s.name)}</span>
-            <span class="small dim">${(s.exercises || []).length} ex +</span>
-          </button>`
-          )
+            <span class="small ${exists ? "" : "dim"}" style="${exists ? "color:#22c55e;font-weight:700" : ""}">${exists ? esc(tr("ib.alreadyInSession")) : `${(s.exercises || []).length} ex +`}</span>
+          </button>`;
+          })
           .join("")
       : `<div class="small muted">${isVi() ? "Chưa có buổi tập nào." : "No workout sessions yet."}</div>`;
 
@@ -122,11 +123,15 @@
         }
         root.querySelectorAll("[data-add-to-sess]").forEach((btn) => {
           btn.onclick = () => {
+            if (btn.disabled) return;
             const res = ctx.addExerciseToSession(btn.dataset.addToSess, exId);
-            if (res) {
-              ctx.closeModal();
-              ctx.toast(tr("ib.addedToSession", { name: res.exerciseName, session: res.sessionName }));
+            if (!res) return;
+            if (res.alreadyExists) {
+              ctx.toast(isVi() ? `${res.exerciseName} đã có trong ${res.sessionName}` : `${res.exerciseName} is already in ${res.sessionName}`);
+              return;
             }
+            ctx.closeModal();
+            ctx.toast(tr("ib.addedToSession", { name: res.exerciseName, session: res.sessionName }));
           };
         });
       }
@@ -1569,6 +1574,45 @@
     `;
   }
 
+  function openGeminiKeyGuideModal(ctx, onReady) {
+    ctx.openModal(
+      `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">✨ ${esc(tr("ai.setupTitle"))}</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(tr("ai.setupSub"))}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="card-flat small" style="line-height:1.6;margin-bottom:10px">
+            <div>${esc(tr("ai.step1"))}</div>
+            <div>${esc(tr("ai.step2"))}</div>
+            <div>${esc(tr("ai.step3"))}</div>
+          </div>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="btn btn-secondary btn-sm btn-block" style="margin-bottom:10px;text-decoration:none">${esc(tr("ai.openStudio"))}</a>
+          <div class="form-group">
+            <input type="password" id="ai-guide-key-input" class="text-input" placeholder="${esc(tr("ai.keyPlaceholder"))}" autocomplete="off"/>
+          </div>
+          <button type="button" class="btn btn-primary btn-block" id="ai-guide-save-btn">${esc(tr("ai.saveAndContinue"))}</button>
+        </div>
+      `,
+      (root) => {
+        const inp = root.querySelector("#ai-guide-key-input");
+        root.querySelector("#ai-guide-save-btn").onclick = () => {
+          const val = (inp.value || "").trim();
+          if (!val) {
+            ctx.toast(isVi() ? "Vui lòng dán mã Gemini API key" : "Please paste your Gemini API key");
+            return;
+          }
+          Gemini.setApiKey(val);
+          ctx.closeModal();
+          if (typeof onReady === "function") onReady();
+        };
+      }
+    );
+  }
+
   function bindInBodyProgressEvents(container, ctx) {
     const state = ctx.getState();
     container.querySelector("#ib-open-scan").onclick = () =>
@@ -1620,6 +1664,14 @@
     const coachBtn = container.querySelector("#ib-ai-coach-btn");
     if (coachBtn) {
       coachBtn.onclick = async () => {
+        if (!Gemini.getApiKey()) {
+          openGeminiKeyGuideModal(ctx, () => {
+            renderNutritionView(container, ctx);
+            const btn2 = container.querySelector("#ib-ai-coach-btn");
+            if (btn2) btn2.click();
+          });
+          return;
+        }
         const latest = getLatestInBodyScan(state);
         if (!latest) return;
         const sorted = [...(state.inbodyScans || [])].sort((a, b) => String(b.scan_date).localeCompare(String(a.scan_date)));
@@ -2103,6 +2155,10 @@
         };
 
         estBtn.onclick = async () => {
+          if (!Gemini.getApiKey()) {
+            openGeminiKeyGuideModal(ctx, () => openAiQuickLogModal(ctx, dateStr, onDone));
+            return;
+          }
           const txt = root.querySelector("#aql-text").value.trim();
           if (!txt && !imgData) {
             ctx.toast(isVi() ? "Hãy nhập tên món hoặc chọn ảnh" : "Enter a dish or add a photo");

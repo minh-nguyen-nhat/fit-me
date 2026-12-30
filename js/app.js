@@ -1984,6 +1984,9 @@
           const ex = getExerciseById(exerciseId);
           if (!s || !ex) return false;
           if (!Array.isArray(s.exercises)) s.exercises = [];
+          if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
+            return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
+          }
           const entry = {
             exerciseId: ex.id,
             sets: 3,
@@ -2205,6 +2208,9 @@
           const ex = getExerciseById(exerciseId);
           if (!s || !ex) return false;
           if (!Array.isArray(s.exercises)) s.exercises = [];
+          if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
+            return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
+          }
           const entry = {
             exerciseId: ex.id,
             sets: 3,
