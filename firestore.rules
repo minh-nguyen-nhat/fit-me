@@ -133,7 +133,11 @@ rules_version = '2';
 //       - target_weight_kg (10..500), fat_control_kg (-200..200), muscle_control_kg (-100..150)
 //   - segmental_lean: map (optional) with allowed keys (nullable numbers 0..150):
 //       - left_arm, right_arm, trunk, left_leg, right_leg
+//   - segmental_lean_pct: map (optional) or null with allowed keys (nullable numbers 0..300):
+//       - left_arm, right_arm, trunk, left_leg, right_leg
 //   - segmental_fat: map (optional) with allowed keys (nullable numbers 0..200):
+//       - left_arm, right_arm, trunk, left_leg, right_leg
+//   - segmental_fat_pct: map (optional) or null with allowed keys (nullable numbers 0..300):
 //       - left_arm, right_arm, trunk, left_leg, right_leg
 //   - ai_insights: list (optional, max 20 items)
 //   - ownerUid: string (optional, immutable once set) - must equal request.auth.uid
@@ -144,6 +148,7 @@ rules_version = '2';
 // Fields:
 //   - id: string (optional, 1..128 chars)
 //   - name: string (required, 1..120 chars)
+//   - name_en: string (optional, 0..120 chars) - English name for bilingual / AI Quick-Log foods
 //   - aliases: list (optional, max 20 items)
 //   - category: string (required, enum)
 //   - per_100g: map (required) with required kcal/p/c/f/co2e and optional fiber
@@ -590,7 +595,9 @@ service cloud.firestore {
           'metrics',
           'weight_control',
           'segmental_lean',
+          'segmental_lean_pct',
           'segmental_fat',
+          'segmental_fat_pct',
           'ai_insights',
           'ownerUid',
           'updatedAt'
@@ -602,7 +609,9 @@ service cloud.firestore {
         isValidInBodyMetrics(data.metrics) &&
         (!('weight_control' in data) || isValidWeightControl(data.weight_control)) &&
         (!('segmental_lean' in data) || isValidSegmentalMap(data.segmental_lean, 150)) &&
+        (!('segmental_lean_pct' in data) || data.segmental_lean_pct == null || isValidSegmentalMap(data.segmental_lean_pct, 300)) &&
         (!('segmental_fat' in data) || isValidSegmentalMap(data.segmental_fat, 200)) &&
+        (!('segmental_fat_pct' in data) || data.segmental_fat_pct == null || isValidSegmentalMap(data.segmental_fat_pct, 300)) &&
         (!('ai_insights' in data) || isValidList(data.ai_insights, 20)) &&
         (!('updatedAt' in data) || isValidStrictTimestamp(data.updatedAt));
     }
@@ -623,6 +632,7 @@ service cloud.firestore {
         hasOnlyAllowedFields(data, [
           'id',
           'name',
+          'name_en',
           'aliases',
           'category',
           'per_100g',
@@ -633,6 +643,7 @@ service cloud.firestore {
         ]) &&
         isValidOptionalString(data, 'id', 1, 128) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidOptionalString(data, 'name_en', 0, 120) &&
         (!('aliases' in data) || isValidList(data.aliases, 20)) &&
         data.category in [
           'meat_red',

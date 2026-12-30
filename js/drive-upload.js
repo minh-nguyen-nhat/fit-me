@@ -92,7 +92,9 @@
     );
     if (!searchRes.ok) {
       const errText = await searchRes.text().catch(() => "");
-      throw new Error(`Google Drive search lỗi (${searchRes.status}): ${errText.slice(0, 120)}`);
+      const e = new Error(`Google Drive search lỗi (${searchRes.status}): ${errText.slice(0, 120)}`);
+      e.status = searchRes.status;
+      throw e;
     }
     const searchData = await searchRes.json();
     if (searchData.files && searchData.files.length > 0) {
@@ -113,7 +115,9 @@
     });
     if (!createRes.ok) {
       const errText = await createRes.text().catch(() => "");
-      throw new Error(`Không thể tạo thư mục Drive (${createRes.status}): ${errText.slice(0, 120)}`);
+      const e = new Error(`Không thể tạo thư mục Drive (${createRes.status}): ${errText.slice(0, 120)}`);
+      e.status = createRes.status;
+      throw e;
     }
     const created = await createRes.json();
     return created.id;
@@ -146,7 +150,9 @@
     );
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`Upload Drive thất bại (${res.status}): ${errText.slice(0, 120)}`);
+      const e = new Error(`Upload Drive thất bại (${res.status}): ${errText.slice(0, 120)}`);
+      e.status = res.status;
+      throw e;
     }
     const data = await res.json();
     return {

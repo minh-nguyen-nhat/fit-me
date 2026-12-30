@@ -1976,6 +1976,30 @@
         toast,
         enhanceSelects,
         openNumpad,
+        openExerciseDetail,
+        getAllExercises: allExercises,
+        getSessions: () => state.sessions || [],
+        addExerciseToSession: (sessionId, exerciseId) => {
+          const s = getSessionById(sessionId);
+          const ex = getExerciseById(exerciseId);
+          if (!s || !ex) return false;
+          if (!Array.isArray(s.exercises)) s.exercises = [];
+          if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
+            return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
+          }
+          const entry = {
+            exerciseId: ex.id,
+            sets: 3,
+            targetWeight: 0,
+            setWeights: [0, 0, 0],
+            restSec: 60,
+          };
+          if (ex.countType === "timer") entry.targetSec = 45;
+          else entry.targetReps = 10;
+          s.exercises.push(entry);
+          save();
+          return { sessionName: s.name, exerciseName: ex.name };
+        },
       });
     } else if (ui.tab === "report") {
       document.getElementById("header-subtitle").textContent =
@@ -2167,8 +2191,54 @@
     };
     const openIbBtn = container.querySelector("#home-open-inbody-alerts");
     if (openIbBtn) openIbBtn.onclick = () => {
-      if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) window.FitNutritionUI.setSubTab("inbody");
-      switchTab("nutrition");
+      const nutCtx = {
+        getState: () => state,
+        getActivePlan,
+        save,
+        openModal,
+        closeModal,
+        toast,
+        enhanceSelects,
+        openNumpad,
+        openExerciseDetail,
+        getAllExercises: allExercises,
+        getSessions: () => state.sessions || [],
+        addExerciseToSession: (sessionId, exerciseId) => {
+          const s = getSessionById(sessionId);
+          const ex = getExerciseById(exerciseId);
+          if (!s || !ex) return false;
+          if (!Array.isArray(s.exercises)) s.exercises = [];
+          if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
+            return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
+          }
+          const entry = {
+            exerciseId: ex.id,
+            sets: 3,
+            targetWeight: 0,
+            setWeights: [0, 0, 0],
+            restSec: 60,
+          };
+          if (ex.countType === "timer") entry.targetSec = 45;
+          else entry.targetReps = 10;
+          s.exercises.push(entry);
+          save();
+          return { sessionName: s.name, exerciseName: ex.name };
+        },
+        openInBodyHistory: () => {
+          if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) {
+            window.FitNutritionUI.setSubTab("inbody", { scrollToAlerts: true });
+          }
+          switchTab("nutrition");
+        },
+      };
+      if (window.FitNutritionUI && typeof window.FitNutritionUI.openInBodyAlertsSheet === "function") {
+        window.FitNutritionUI.openInBodyAlertsSheet(nutCtx);
+      } else {
+        if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) {
+          window.FitNutritionUI.setSubTab("inbody", { scrollToAlerts: true });
+        }
+        switchTab("nutrition");
+      }
     };
     container.querySelectorAll("[data-start-session]").forEach((b) => {
       b.onclick = () => startWorkout(b.dataset.startSession);

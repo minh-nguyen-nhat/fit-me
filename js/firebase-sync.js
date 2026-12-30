@@ -15,6 +15,8 @@
   const DEVICE_ID_KEY = "fit_me_device_id";
   const LAST_SYNC_KEY = "fit_me_last_sync_at";
   const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  const DRIVE_TOKEN_KEY = "fit_me_drive_token_v1";
+  const DRIVE_TOKEN_TTL_MS = 50 * 60 * 1000; // Google OAuth access token lasts ~60m; refresh after 50m
   const FOODS_CACHE_KEY = "fit_me_foods_cache_v1";
   const FOODS_CACHE_TS_KEY = "fit_me_foods_cache_ts_v1";
   const FOODS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h local cache -> near-0 Firestore reads
@@ -23,6 +25,49 @@
 
   let driveAccessToken = null;
   let driveTokenExpiresAt = 0;
+  let driveTokenUid = null;
+
+  function setDriveToken(token, uid) {
+    if (!token) return;
+    driveAccessToken = token;
+    driveTokenExpiresAt = Date.now() + DRIVE_TOKEN_TTL_MS;
+    driveTokenUid = uid || (status.user && status.user.uid) || null;
+    try {
+      localStorage.setItem(
+        DRIVE_TOKEN_KEY,
+        JSON.stringify({ token: driveAccessToken, expiresAt: driveTokenExpiresAt, uid: driveTokenUid })
+      );
+    } catch {}
+  }
+
+  function clearDriveToken() {
+    driveAccessToken = null;
+    driveTokenExpiresAt = 0;
+    driveTokenUid = null;
+    try {
+      localStorage.removeItem(DRIVE_TOKEN_KEY);
+    } catch {}
+  }
+
+  function getCachedDriveToken(expectedUid) {
+    const uid = expectedUid || (status.user && status.user.uid) || (sdk && sdk.auth && sdk.auth.currentUser && sdk.auth.currentUser.uid) || null;
+    if (driveAccessToken && Date.now() < driveTokenExpiresAt && (!uid || !driveTokenUid || driveTokenUid === uid)) {
+      return driveAccessToken;
+    }
+    try {
+      const raw = localStorage.getItem(DRIVE_TOKEN_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.token && Number(parsed.expiresAt) > Date.now() && (!uid || !parsed.uid || parsed.uid === uid)) {
+          driveAccessToken = parsed.token;
+          driveTokenExpiresAt = Number(parsed.expiresAt);
+          driveTokenUid = parsed.uid || uid;
+          return driveAccessToken;
+        }
+      }
+    } catch {}
+    return null;
+  }
 
   // Pure helper: extract YYYY-MM key from ISO date/timestamp string (falls back to current month)
   function workoutMonthKey(dateVal) {
@@ -232,11 +277,20 @@
         sdk = { app, auth, db, authMod, fsMod };
 
         // Check redirect result if mobile Safari used redirect flow
-        authMod.getRedirectResult(auth).catch((err) => {
-          if (err && err.code) {
-            console.warn("FitSync redirect result error:", err.code);
-          }
-        });
+        authMod.getRedirectResult(auth)
+          .then((res) => {
+            if (res && res.user) {
+              const oauthCred = authMod.GoogleAuthProvider.credentialFromResult(res);
+              if (oauthCred && oauthCred.accessToken) {
+                setDriveToken(oauthCred.accessToken, res.user.uid);
+              }
+            }
+          })
+          .catch((err) => {
+            if (err && err.code) {
+              console.warn("FitSync redirect result error:", err.code);
+            }
+          });
 
         authMod.onAuthStateChanged(auth, async (user) => {
           if (unsubSnapshot) {
@@ -244,6 +298,7 @@
             unsubSnapshot = null;
           }
           if (!user) {
+            clearDriveToken();
             setStatus({ state: navigator.onLine ? "signed_out" : "offline", user: null, error: null });
             return;
           }
@@ -633,8 +688,7 @@
       const cred = await sdk.authMod.signInWithPopup(sdk.auth, provider);
       const oauthCred = sdk.authMod.GoogleAuthProvider.credentialFromResult(cred);
       if (oauthCred && oauthCred.accessToken) {
-        driveAccessToken = oauthCred.accessToken;
-        driveTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+        setDriveToken(oauthCred.accessToken, cred.user && cred.user.uid);
       }
     } catch (err) {
       const code = (err && err.code) || "";
@@ -655,10 +709,15 @@
 
   /**
    * Ensure we have a live Google Drive OAuth access token (drive.file scope).
+   * Reuses the signed-in Google session & cached token (~50m in localStorage) before prompting.
+   * Only forces prompt:"consent" when explicitly requested (e.g. after 401/403 insufficient scope).
    */
-  async function requestDriveToken() {
-    if (driveAccessToken && Date.now() < driveTokenExpiresAt) {
-      return driveAccessToken;
+  async function requestDriveToken(opts = {}) {
+    if (!opts.forceConsent) {
+      const cached = getCachedDriveToken();
+      if (cached) return cached;
+    } else {
+      clearDriveToken();
     }
     if (!navigator.onLine) {
       throw new Error("Bạn đang ngoại tuyến — không thể kết nối Google Drive.");
@@ -668,7 +727,16 @@
 
     const provider = new sdk.authMod.GoogleAuthProvider();
     provider.addScope(DRIVE_SCOPE);
-    provider.setCustomParameters({ prompt: "consent" });
+    const params = {};
+    if (sdk.auth.currentUser && sdk.auth.currentUser.email) {
+      params.login_hint = sdk.auth.currentUser.email;
+    }
+    if (opts.forceConsent) {
+      params.prompt = "consent";
+    }
+    if (Object.keys(params).length) {
+      provider.setCustomParameters(params);
+    }
     const cred = sdk.auth.currentUser && typeof sdk.authMod.reauthenticateWithPopup === "function"
       ? await sdk.authMod.reauthenticateWithPopup(sdk.auth.currentUser, provider)
       : await sdk.authMod.signInWithPopup(sdk.auth, provider);
@@ -676,8 +744,7 @@
     if (!oauthCred || !oauthCred.accessToken) {
       throw new Error("Không nhận được quyền truy cập Google Drive.");
     }
-    driveAccessToken = oauthCred.accessToken;
-    driveTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+    setDriveToken(oauthCred.accessToken, cred.user && cred.user.uid);
     return driveAccessToken;
   }
 
@@ -855,6 +922,7 @@
       unsubSnapshot();
       unsubSnapshot = null;
     }
+    clearDriveToken();
     await sdk.authMod.signOut(sdk.auth);
     setStatus({ state: "signed_out", user: null, error: null });
     if (window.FitSyncCallbacks && window.FitSyncCallbacks.toast) {
@@ -870,7 +938,8 @@
     signInGoogle,
     signOutGoogle,
     requestDriveToken,
-    hasDriveToken: () => Boolean(driveAccessToken && Date.now() < driveTokenExpiresAt),
+    clearDriveToken,
+    hasDriveToken: () => Boolean(getCachedDriveToken()),
     schedulePush,
     pushNow,
     pullNow,

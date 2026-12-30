@@ -41,18 +41,20 @@
 
   /**
    * Run all InBody diagnostic rules and generate actionable workout alert cards.
+   * Optional 3rd arg `prevScan` enables delta trend alerts (muscle loss / rapid fat gain).
    */
-  function analyzeInBodyScan(scan = {}, profile = {}) {
+  function analyzeInBodyScan(scan = {}, profile = {}, prevScan = null) {
     const m = scan.metrics || scan;
     const wc = scan.weight_control || {};
     const lean = scan.segmental_lean || {};
+    const leanPct = scan.segmental_lean_pct || {};
     const fat = scan.segmental_fat || {};
 
     const weightKg = Number(m.weight_kg ?? scan.weight_kg) || 0;
     const smmKg = Number(m.smm_kg ?? scan.smm_kg) || 0;
     const bodyFatMass = Number(m.body_fat_mass_kg ?? scan.body_fat_mass_kg) || 0;
     const visceralFat = m.visceral_fat_level != null ? Number(m.visceral_fat_level) : scan.visceral_fat_level != null ? Number(scan.visceral_fat_level) : null;
-    const gender = String(profile.gender || scan.gender || "male").toLowerCase();
+    const gender = String((profile && profile.gender) || scan.gender || "male").toLowerCase();
 
     const suggestedGoal = recommendGoalFromInBody(wc);
     const alerts = [];
@@ -80,6 +82,7 @@
           rule_text: `Luôn tập ${weakLabel} trước, lấy số rep của ${weakLabel} làm chuẩn cho chân còn lại.`,
           rule_text_en: `Always train your ${weakEn} first and match the other side to its rep count.`,
           suggested_exercises: ["Bulgarian Split Squat", "Single Leg RDL (Kettlebell)", "Single Leg Pogos"],
+          suggested_exercise_ids: ["bulgarian-split-squat-dumbbell", "single-leg-kettlebell-rdl", "single-leg-pogo-hops"],
           workout_tags: ["legs", "lower", "quads", "hamstrings", "glutes", "run", "chân"],
           applied: true,
         });
@@ -109,6 +112,7 @@
           rule_text: `Tập ${weakLabel} trước, không tập dư rep cho tay khỏe.`,
           rule_text_en: `Start with your ${weakEn} and never do extra reps on the stronger arm.`,
           suggested_exercises: ["Incline DB Curl", "Standing Hammer Curl", "Single-Arm Cable Lateral Raise"],
+          suggested_exercise_ids: ["incline-dumbbell-curl", "dumbbell-hammer-curl", "cable-lateral-raise"],
           workout_tags: ["upper", "arms", "biceps", "triceps", "shoulders", "tay", "vai"],
           applied: true,
         });
@@ -146,6 +150,7 @@
           note_badge: visceralFat != null && visceralFat < 10 ? "Mỡ dưới da an toàn" : null,
           note_badge_en: visceralFat != null && visceralFat < 10 ? "Safe subcutaneous" : null,
           suggested_exercises: ["Interval Run (Zone 5)", "Incline Treadmill Walk (15p)", "Hanging Leg Raise", "Cable Crunch", "L-Sit"],
+          suggested_exercise_ids: ["treadmill-sprint-intervals", "treadmill-incline-walk", "hanging-leg-raise", "cable-kneeling-crunch", "parallel-bar-l-sit-hold"],
           workout_tags: ["core", "abs", "cardio", "run", "upper", "lower", "full"],
           applied: true,
         });
@@ -167,9 +172,149 @@
         rule_text: "Ưu tiên bài Compound đa khớp đầu buổi với tiến bộ tải trọng đều đặn.",
         rule_text_en: "Lead sessions with multi-joint compounds and focus on progressive overload.",
         suggested_exercises: ["Pull-up", "Chest Dips", "Incline DB Press", "Chest-Supported Row"],
+        suggested_exercise_ids: ["pull-up", "chest-dip", "incline-dumbbell-bench-press", "chest-supported-dumbbell-row"],
         workout_tags: ["chest", "back", "upper", "full", "shoulders"],
         applied: true,
       });
+    }
+
+    // Rule 5: Segmental Under-90% Weakness (detects bilateral weakness even if L == R)
+    const segLabels = [
+      ["left_arm", "Tay trái", "Left arm", "upper"],
+      ["right_arm", "Tay phải", "Right arm", "upper"],
+      ["trunk", "Thân giữa", "Trunk", "core"],
+      ["left_leg", "Chân trái", "Left leg", "lower"],
+      ["right_leg", "Chân phải", "Right leg", "lower"],
+    ];
+    const underParts = segLabels.filter(([k]) => leanPct[k] != null && Number(leanPct[k]) < 90);
+    if (underParts.length > 0) {
+      const viList = underParts.map(([k, vi]) => `${vi} (${leanPct[k]}%)`).join(", ");
+      const enList = underParts.map(([k, , en]) => `${en} (${leanPct[k]}%)`).join(", ");
+      const hasLower = underParts.some(([, , , t]) => t === "lower");
+      const hasCore = underParts.some(([, , , t]) => t === "core");
+      alerts.push({
+        id: "alert-segmental-under",
+        type: "segmental_under",
+        severity: "medium",
+        title: `Vùng cơ dưới chuẩn <90%`,
+        title_en: `Underdeveloped Segments (<90%)`,
+        message: `Chỉ số cơ so với chuẩn thấp ở: ${viList}.`,
+        message_en: `Below 90% of reference lean mass in: ${enList}.`,
+        rule_text: "Tăng thêm 2–4 hiệp/tuần và ưu tiên bài cơ bản kiểm soát nhịp chậm cho vùng thiếu.",
+        rule_text_en: "Add 2–4 weekly sets with controlled tempo compounds targeting the lagging segments.",
+        suggested_exercises: hasLower
+          ? ["Barbell Back Squat", "Barbell Romanian Deadlift", "Bulgarian Split Squat"]
+          : hasCore
+            ? ["Hanging Leg Raise", "Forearm Plank", "Ab Wheel Rollout"]
+            : ["Pull-up", "Incline DB Press", "Chest-Supported Row"],
+        suggested_exercise_ids: hasLower
+          ? ["barbell-back-squat", "barbell-romanian-deadlift", "bulgarian-split-squat-dumbbell"]
+          : hasCore
+            ? ["hanging-leg-raise", "forearm-plank", "ab-wheel-rollout"]
+            : ["pull-up", "incline-dumbbell-bench-press", "chest-supported-dumbbell-row"],
+        workout_tags: hasLower ? ["legs", "lower", "quads", "hamstrings", "glutes"] : ["upper", "chest", "back", "core", "full"],
+        applied: true,
+      });
+    }
+
+    // Rule 6: Upper vs Lower Lean Balance (armSum / legSum outside 0.30..0.44)
+    let upperLowerRatio = null;
+    if (lean.left_arm != null && lean.right_arm != null && lean.left_leg != null && lean.right_leg != null) {
+      const armSum = Number(lean.left_arm) + Number(lean.right_arm);
+      const legSum = Number(lean.left_leg) + Number(lean.right_leg);
+      if (legSum > 0) {
+        upperLowerRatio = round2(armSum / legSum);
+        if (upperLowerRatio > 0.44) {
+          alerts.push({
+            id: "alert-lower-lagging",
+            type: "upper_lower_balance",
+            severity: "medium",
+            title: `Thân dưới yếu hơn thân trên`,
+            title_en: `Lower Body Trailing Upper Body`,
+            message: `Tỷ lệ cơ tay/chân là ${upperLowerRatio} (mục tiêu cân đối 0.30–0.44).`,
+            message_en: `Arm-to-leg lean ratio is ${upperLowerRatio} (balanced range: 0.30–0.44).`,
+            rule_text: "Đảm bảo ít nhất 2 buổi tập chân/tuần và đặt bài Compound chân đầu buổi.",
+            rule_text_en: "Schedule at least 2 lower-body sessions weekly and lead with compound leg lifts.",
+            suggested_exercises: ["Barbell Back Squat", "Barbell Romanian Deadlift", "Bulgarian Split Squat"],
+            suggested_exercise_ids: ["barbell-back-squat", "barbell-romanian-deadlift", "bulgarian-split-squat-dumbbell"],
+            workout_tags: ["legs", "lower", "quads", "hamstrings", "glutes"],
+            applied: true,
+          });
+        } else if (upperLowerRatio < 0.30) {
+          alerts.push({
+            id: "alert-upper-lagging",
+            type: "upper_lower_balance",
+            severity: "medium",
+            title: `Thân trên yếu hơn thân dưới`,
+            title_en: `Upper Body Trailing Lower Body`,
+            message: `Tỷ lệ cơ tay/chân là ${upperLowerRatio} (mục tiêu cân đối 0.30–0.44).`,
+            message_en: `Arm-to-leg lean ratio is ${upperLowerRatio} (balanced range: 0.30–0.44).`,
+            rule_text: "Tăng volume kéo–đẩy thân trên và bổ sung bài tay phụ cuối buổi.",
+            rule_text_en: "Increase upper push/pull volume and add arm accessories at the end of sessions.",
+            suggested_exercises: ["Pull-up", "Incline DB Press", "Chest-Supported Row"],
+            suggested_exercise_ids: ["pull-up", "incline-dumbbell-bench-press", "chest-supported-dumbbell-row"],
+            workout_tags: ["upper", "chest", "back", "arms", "shoulders"],
+            applied: true,
+          });
+        }
+      }
+    }
+
+    // Rule 7: Standalone Elevated Visceral Fat (>= 10)
+    if (visceralFat != null && visceralFat >= 10) {
+      alerts.push({
+        id: "alert-visceral-fat",
+        type: "visceral_fat",
+        severity: "high",
+        title: `Mỡ nội tạng cao (Level ${visceralFat})`,
+        title_en: `Elevated Visceral Fat (Level ${visceralFat})`,
+        message: `Mỡ nội tạng đạt Level ${visceralFat} (ngưỡng an toàn < 10).`,
+        message_en: `Visceral fat is Level ${visceralFat} (healthy target < 10).`,
+        rule_text: "Ưu tiên đi bộ dốc / Cardio Zone 2–5 đều đặn 3–4 buổi/tuần và giảm đường tinh luyện.",
+        rule_text_en: "Prioritize brisk incline walking / Zone 2–5 cardio 3–4x weekly and cut refined sugars.",
+        suggested_exercises: ["Treadmill Incline Walk", "Interval Run (Zone 5)"],
+        suggested_exercise_ids: ["treadmill-incline-walk", "treadmill-sprint-intervals"],
+        workout_tags: ["cardio", "run", "full", "core"],
+        applied: true,
+      });
+    }
+
+    // Rule 8: Trend Delta Alert (compares latest scan vs previous scan)
+    if (prevScan) {
+      const delta = computeScanDelta(scan, prevScan);
+      if (delta && delta.smm_kg != null && delta.smm_kg <= -0.5) {
+        alerts.push({
+          id: "alert-delta-smm-loss",
+          type: "delta_smm_loss",
+          severity: "high",
+          title: `Giảm cơ nhanh (${delta.smm_kg} kg SMM)`,
+          title_en: `Rapid Muscle Loss (${delta.smm_kg} kg SMM)`,
+          message: `Cơ xương giảm ${Math.abs(delta.smm_kg)} kg so với lần đo trước.`,
+          message_en: `Skeletal muscle dropped ${Math.abs(delta.smm_kg)} kg since your previous scan.`,
+          rule_text: "Giảm mức thâm hụt calo (+150–200 kcal), giữ protein ≥ 2g/kg và ưu tiên giấc ngủ.",
+          rule_text_en: "Ease your calorie deficit (+150–200 kcal), keep protein ≥ 2g/kg, and prioritize recovery.",
+          suggested_exercises: ["Pull-up", "Barbell Back Squat", "Incline DB Press"],
+          suggested_exercise_ids: ["pull-up", "barbell-back-squat", "incline-dumbbell-bench-press"],
+          workout_tags: ["upper", "lower", "chest", "back", "legs", "full"],
+          applied: true,
+        });
+      } else if (delta && delta.body_fat_mass_kg != null && delta.body_fat_mass_kg >= 1.0 && (delta.smm_kg == null || delta.smm_kg <= 0.2)) {
+        alerts.push({
+          id: "alert-delta-fat-gain",
+          type: "delta_fat_gain",
+          severity: "medium",
+          title: `Tăng mỡ nhanh (+${delta.body_fat_mass_kg} kg)`,
+          title_en: `Fast Fat Gain (+${delta.body_fat_mass_kg} kg)`,
+          message: `Mỡ cơ thể tăng ${delta.body_fat_mass_kg} kg trong khi cơ chỉ thay đổi ${delta.smm_kg ?? 0} kg.`,
+          message_en: `Body fat rose ${delta.body_fat_mass_kg} kg while muscle changed only ${delta.smm_kg ?? 0} kg.`,
+          rule_text: "Cắt bớt ~150 kcal/ngày (từ tinh bột/đường) và thêm 15 phút đi bộ dốc sau buổi tập.",
+          rule_text_en: "Trim ~150 kcal/day from carbs/sugar and add 15 min incline walking post-workout.",
+          suggested_exercises: ["Treadmill Incline Walk", "Hanging Leg Raise"],
+          suggested_exercise_ids: ["treadmill-incline-walk", "hanging-leg-raise"],
+          workout_tags: ["cardio", "run", "core", "full"],
+          applied: true,
+        });
+      }
     }
 
     return {
@@ -180,6 +325,7 @@
       arm_imbalance_pct: armImbalancePct,
       trunk_fat_ratio: trunkFatRatio,
       smm_ratio: smmRatio,
+      upper_lower_ratio: upperLowerRatio,
       alerts,
     };
   }
@@ -261,7 +407,9 @@
     const m = raw.metrics || raw;
     const wc = raw.weight_control || {};
     const sl = raw.segmental_lean || {};
+    const slp = raw.segmental_lean_pct || {};
     const sf = raw.segmental_fat || {};
+    const sfp = raw.segmental_fat_pct || {};
 
     return {
       id: raw.id || `inbody-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -290,12 +438,26 @@
         left_leg: pickNum(sl.left_leg),
         right_leg: pickNum(sl.right_leg),
       },
+      segmental_lean_pct: {
+        left_arm: pickNum(slp.left_arm),
+        right_arm: pickNum(slp.right_arm),
+        trunk: pickNum(slp.trunk),
+        left_leg: pickNum(slp.left_leg),
+        right_leg: pickNum(slp.right_leg),
+      },
       segmental_fat: {
         left_arm: pickNum(sf.left_arm),
         right_arm: pickNum(sf.right_arm),
         trunk: pickNum(sf.trunk),
         left_leg: pickNum(sf.left_leg),
         right_leg: pickNum(sf.right_leg),
+      },
+      segmental_fat_pct: {
+        left_arm: pickNum(sfp.left_arm),
+        right_arm: pickNum(sfp.right_arm),
+        trunk: pickNum(sfp.trunk),
+        left_leg: pickNum(sfp.left_leg),
+        right_leg: pickNum(sfp.right_leg),
       },
     };
   }

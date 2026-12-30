@@ -14,7 +14,189 @@
     selectedDate: Storage.todayIsoDate(),
     foodsCache: null,
     chartMetric: "weight_kg", // weight_kg | smm_kg | pbf_pct
+    scrollToAlerts: false,
   };
+
+  // Fallback mapping for legacy alerts saved before suggested_exercise_ids existed
+  const EXERCISE_NAME_TO_ID = {
+    "bulgarian split squat": "bulgarian-split-squat-dumbbell",
+    "single leg rdl (kettlebell)": "single-leg-kettlebell-rdl",
+    "single leg pogos": "single-leg-pogo-hops",
+    "incline db curl": "incline-dumbbell-curl",
+    "standing hammer curl": "dumbbell-hammer-curl",
+    "single-arm cable lateral raise": "cable-lateral-raise",
+    "interval run (zone 5)": "treadmill-sprint-intervals",
+    "incline treadmill walk (15p)": "treadmill-incline-walk",
+    "treadmill incline walk": "treadmill-incline-walk",
+    "hanging leg raise": "hanging-leg-raise",
+    "cable crunch": "cable-kneeling-crunch",
+    "l-sit": "parallel-bar-l-sit-hold",
+    "pull-up": "pull-up",
+    "chest dips": "chest-dip",
+    "incline db press": "incline-dumbbell-bench-press",
+    "chest-supported row": "chest-supported-dumbbell-row",
+    "barbell back squat": "barbell-back-squat",
+    "barbell romanian deadlift": "barbell-romanian-deadlift",
+    "forearm plank": "forearm-plank",
+    "ab wheel rollout": "ab-wheel-rollout",
+  };
+
+  function resolveSuggestedPairs(alert) {
+    const names = Array.isArray(alert && alert.suggested_exercises) ? alert.suggested_exercises : [];
+    const ids = Array.isArray(alert && alert.suggested_exercise_ids) ? alert.suggested_exercise_ids : [];
+    return names.map((nm, i) => ({
+      name: nm,
+      id: ids[i] || EXERCISE_NAME_TO_ID[String(nm || "").trim().toLowerCase()] || null,
+    }));
+  }
+
+  function renderSuggestedChipsHtml(alert) {
+    const pairs = resolveSuggestedPairs(alert);
+    if (!pairs.length) return "";
+    return `
+      <div class="small bold muted" style="margin:6px 0 4px">${esc(tr("ib.suggestedEx"))}</div>
+      <div class="inbody-ex-chips">
+        ${pairs
+          .map((p) =>
+            p.id
+              ? `<button type="button" class="chip-mini chip-mini-btn" data-ib-ex-id="${esc(p.id)}" data-ib-ex-name="${esc(p.name)}">${esc(p.name)} ↗</button>`
+              : `<span class="chip-mini">${esc(p.name)}</span>`
+          )
+          .join("")}
+      </div>
+    `;
+  }
+
+  function openSuggestedExerciseActionModal(ctx, exId, exName) {
+    const sessions = typeof ctx.getSessions === "function" ? ctx.getSessions() : [];
+    const exObj =
+      typeof ctx.getAllExercises === "function"
+        ? (ctx.getAllExercises() || []).find((e) => e && e.id === exId)
+        : null;
+    const title = exObj ? exObj.name : exName;
+    const meta = exObj ? `${exObj.focusArea || ""} • ${exObj.equipment || ""}` : "";
+    const sessionRows = sessions.length
+      ? sessions
+          .map((s) => {
+            const exists = Array.isArray(s.exercises) && s.exercises.some((x) => x && x.exerciseId === exId);
+            return `
+          <button type="button" class="btn ${exists ? "btn-ghost" : "btn-secondary"} btn-sm btn-block" data-add-to-sess="${esc(s.id)}" ${exists ? "disabled" : ""} style="justify-content:space-between;margin-top:6px;${exists ? "opacity:0.65;cursor:default" : ""}">
+            <span>${esc(s.name)}</span>
+            <span class="small ${exists ? "" : "dim"}" style="${exists ? "color:#22c55e;font-weight:700" : ""}">${exists ? esc(tr("ib.alreadyInSession")) : `${(s.exercises || []).length} ex +`}</span>
+          </button>`;
+          })
+          .join("")
+      : `<div class="small muted">${isVi() ? "Chưa có buổi tập nào." : "No workout sessions yet."}</div>`;
+
+    ctx.openModal(
+      `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">${esc(title)}</h3>
+            ${meta ? `<p class="small muted" style="margin:2px 0 0">${esc(meta)}</p>` : ""}
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="padding-bottom:14px">
+          ${
+            typeof ctx.openExerciseDetail === "function"
+              ? `<button type="button" class="btn btn-primary btn-block" id="ib-ex-open-guide" style="margin-bottom:12px">
+                   📖 ${esc(isVi() ? "Xem hướng dẫn tư thế" : "View Form Guide")}
+                 </button>`
+              : ""
+          }
+          ${
+            typeof ctx.addExerciseToSession === "function"
+              ? `<div class="small bold muted" style="margin-bottom:4px">${esc(tr("ib.pickSession"))}</div>
+                 ${sessionRows}`
+              : ""
+          }
+        </div>
+      `,
+      (root) => {
+        const guideBtn = root.querySelector("#ib-ex-open-guide");
+        if (guideBtn) {
+          guideBtn.onclick = () => {
+            ctx.closeModal();
+            ctx.openExerciseDetail(exId, "guide");
+          };
+        }
+        root.querySelectorAll("[data-add-to-sess]").forEach((btn) => {
+          btn.onclick = () => {
+            if (btn.disabled) return;
+            const res = ctx.addExerciseToSession(btn.dataset.addToSess, exId);
+            if (!res) return;
+            if (res.alreadyExists) {
+              ctx.toast(isVi() ? `${res.exerciseName} đã có trong ${res.sessionName}` : `${res.exerciseName} is already in ${res.sessionName}`);
+              return;
+            }
+            ctx.closeModal();
+            ctx.toast(tr("ib.addedToSession", { name: res.exerciseName, session: res.sessionName }));
+          };
+        });
+      }
+    );
+  }
+
+  function bindSuggestedChips(root, ctx) {
+    root.querySelectorAll("[data-ib-ex-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.ibExId;
+        const name = btn.dataset.ibExName || id;
+        if (typeof ctx.addExerciseToSession === "function") {
+          openSuggestedExerciseActionModal(ctx, id, name);
+        } else if (typeof ctx.openExerciseDetail === "function") {
+          ctx.openExerciseDetail(id, "guide");
+        }
+      };
+    });
+  }
+
+  function openInBodyAlertsSheet(ctx) {
+    const state = ctx.getState();
+    const nut = ensureNutritionState(state);
+    const active = (nut.latestInbodySummary?.active_alerts || []).filter((a) => a && a.applied !== false);
+    const bodyHtml = active.length
+      ? active
+          .map(
+            (a) => `
+          <div class="card inbody-alert-card sev-${esc(a.severity || "medium")}" style="margin-bottom:10px">
+            <strong class="small" style="display:block">${esc(alertField(a, "title"))}</strong>
+            ${alertField(a, "note_badge") ? `<span class="badge badge-accent" style="font-size:9.5px;margin-top:4px;display:inline-flex">${esc(alertField(a, "note_badge"))}</span>` : ""}
+            <p class="small muted" style="margin:6px 0 4px">${esc(alertField(a, "message"))}</p>
+            <div class="small" style="margin-bottom:4px"><strong>${esc(tr("ib.rule"))}</strong> ${esc(alertField(a, "rule_text"))}</div>
+            ${renderSuggestedChipsHtml(a)}
+          </div>`
+          )
+          .join("")
+      : `<div class="small muted">${esc(tr("ib.noAlerts"))}</div>`;
+
+    ctx.openModal(
+      `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">🩺 ${esc(tr("ib.sheetTitle"))}</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(tr("ib.tapToGuide"))}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          ${bodyHtml}
+          <button type="button" class="btn btn-secondary btn-block" id="ib-sheet-history" style="margin-top:6px">${esc(tr("ib.viewHistory"))}</button>
+        </div>
+      `,
+      (root) => {
+        bindSuggestedChips(root, ctx);
+        const histBtn = root.querySelector("#ib-sheet-history");
+        if (histBtn) {
+          histBtn.onclick = () => {
+            ctx.closeModal();
+            if (typeof ctx.openInBodyHistory === "function") ctx.openInBodyHistory();
+          };
+        }
+      }
+    );
+  }
 
   function tr(key, vars) {
     return window.FitI18n ? window.FitI18n.t(key, vars) : key;
@@ -78,6 +260,12 @@
     return d;
   }
 
+  function getLatestInBodyScan(state) {
+    const scans = Array.isArray(state.inbodyScans) ? state.inbodyScans.filter(Boolean) : [];
+    if (!scans.length) return null;
+    return [...scans].sort((a, b) => String(b.scan_date || "").localeCompare(String(a.scan_date || "")))[0];
+  }
+
   function ensureNutritionState(state) {
     if (!state.nutrition) {
       state.nutrition = {
@@ -92,8 +280,16 @@
     if (!Array.isArray(state.nutrition.customFoods)) state.nutrition.customFoods = [];
     if (!state.nutrition.dailyLogs) state.nutrition.dailyLogs = {};
     if (!Array.isArray(state.inbodyScans)) state.inbodyScans = [];
+    if (!state.nutrition.latestInbodySummary && state.inbodyScans.length && I && typeof I.analyzeInBodyScan === "function") {
+      const latest = getLatestInBodyScan(state);
+      if (latest) {
+        const analysis = I.analyzeInBodyScan(latest, state.nutrition.profile || {});
+        state.nutrition.latestInbodySummary = I.buildLatestSummary(latest, analysis, latest.id);
+      }
+    }
     if (!state.nutrition.target) {
-      const bmrOverride = state.nutrition.latestInbodySummary?.bmr_kcal || null;
+      const latest = getLatestInBodyScan(state);
+      const bmrOverride = latest?.metrics?.bmr_kcal || state.nutrition.latestInbodySummary?.bmr_kcal || null;
       state.nutrition.target = N.calculateNutritionTarget(state.nutrition.profile, "recomp", {
         inbodyBmr: bmrOverride,
       });
@@ -526,12 +722,15 @@
         </div>
       </div>
 
-      <div class="section-header" style="margin-top:4px">
-        <div>
+      <div class="section-header" style="margin-top:4px;gap:8px;flex-wrap:wrap">
+        <div style="min-width:0;flex:1">
           <h3 class="section-title">${esc(tr("nut.mealLogTitle"))}</h3>
           <p class="section-sub">${esc(tr("nut.mealLogSub"))}</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="nut-new-custom-food">${esc(tr("nut.newCustomFood"))}</button>
+        <div class="flex-row" style="gap:6px;flex-shrink:0">
+          <button type="button" class="btn btn-primary btn-sm" id="nut-ai-quick-log">${esc(tr("nut.aiQuickLogBtn"))}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="nut-new-custom-food">${esc(tr("nut.newCustomFood"))}</button>
+        </div>
       </div>
       ${mealsHtml}
     `;
@@ -625,6 +824,8 @@
     };
     const scanBtn = container.querySelector("#nut-quick-scan");
     if (scanBtn) scanBtn.onclick = () => openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
+    const aiLogBtn = container.querySelector("#nut-ai-quick-log");
+    if (aiLogBtn) aiLogBtn.onclick = () => openAiQuickLogModal(ctx, dateStr, () => renderNutritionView(container, ctx));
     const customBtn = container.querySelector("#nut-new-custom-food");
     if (customBtn) customBtn.onclick = () => openCustomFoodModal(ctx, () => renderNutritionView(container, ctx));
 
@@ -949,23 +1150,47 @@
     const nut = ensureNutritionState(state);
     const p = nut.profile || {};
     const curGoal = (nut.target && nut.target.goal) || "recomp";
+    const latestScan = getLatestInBodyScan(state);
     const suggested = nut.latestInbodySummary?.suggested_goal || null;
-    const bmrOverride = nut.latestInbodySummary?.bmr_kcal || null;
+    const bmrOverride = latestScan?.metrics?.bmr_kcal || nut.latestInbodySummary?.bmr_kcal || null;
+    const latestDate = latestScan?.scan_date || nut.latestInbodySummary?.scan_date || "";
+    const latestWeight = latestScan?.metrics?.weight_kg ?? nut.latestInbodySummary?.weight_kg ?? null;
+    const latestPbf = latestScan?.metrics?.pbf_pct ?? nut.latestInbodySummary?.pbf_pct ?? null;
+    const hasInbody = Boolean(latestScan || nut.latestInbodySummary);
+    const inbodyDiffers =
+      hasInbody &&
+      ((latestWeight != null && Number(p.weight_kg) !== Number(latestWeight)) ||
+        (latestPbf != null && Number(p.body_fat_pct) !== Number(latestPbf)));
     const preview = N.calculateNutritionTarget(p, curGoal, { inbodyBmr: bmrOverride });
     const methodNames = {
       inbody: tr("setup.methodInbody"),
       katch_mcardle: tr("setup.methodKatch"),
       mifflin_st_jeor: tr("setup.methodMifflin"),
     };
+    const subText = bmrOverride && latestDate
+      ? tr("setup.subInbodyDate", { bmr: bmrOverride, date: formatDateLabel(latestDate) })
+      : bmrOverride
+        ? tr("setup.subInbody", { bmr: bmrOverride })
+        : tr("setup.subAuto");
 
     return `
       <div class="card">
-        <div class="flex-between" style="margin-bottom:10px">
-          <div>
+        <div class="flex-between" style="margin-bottom:10px;gap:8px;align-items:flex-start">
+          <div style="min-width:0;flex:1">
             <h3 class="section-title">${esc(tr("setup.title"))}</h3>
-            <p class="section-sub">${esc(bmrOverride ? tr("setup.subInbody", { bmr: bmrOverride }) : tr("setup.subAuto"))}</p>
+            <p class="section-sub">${esc(subText)}</p>
           </div>
+          ${
+            hasInbody
+              ? `<button type="button" class="btn ${inbodyDiffers ? "btn-primary" : "btn-secondary"} btn-sm" id="ns-sync-inbody-btn" style="flex-shrink:0">${esc(tr("setup.syncInbodyBtn"))}</button>`
+              : ""
+          }
         </div>
+        ${
+          inbodyDiffers && latestDate
+            ? `<div class="small" style="color:var(--amber, #f59e0b);margin:-4px 0 8px">${esc(tr("setup.syncInbodyOutdated", { date: formatDateLabel(latestDate) }))}</div>`
+            : ""
+        }
         <div class="form-grid-2">
           <div class="form-group"><label class="form-label">${esc(tr("setup.weight"))}</label><input type="text" inputmode="none" readonly id="ns-weight" class="text-input numpad-field" value="${p.weight_kg ?? 74}"/></div>
           <div class="form-group"><label class="form-label">${esc(tr("setup.height"))}</label><input type="text" inputmode="none" readonly id="ns-height" class="text-input numpad-field" value="${p.height_cm ?? 171}"/></div>
@@ -1118,9 +1343,52 @@
         openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
     }
 
+    const syncInbodyBtn = container.querySelector("#ns-sync-inbody-btn");
+    if (syncInbodyBtn) {
+      syncInbodyBtn.onclick = () => {
+        const latest = getLatestInBodyScan(state);
+        const sum = nut.latestInbodySummary;
+        const w = latest?.metrics?.weight_kg ?? sum?.weight_kg ?? null;
+        const pbf = latest?.metrics?.pbf_pct ?? sum?.pbf_pct ?? null;
+        const bmr = latest?.metrics?.bmr_kcal ?? sum?.bmr_kcal ?? null;
+        const dateStr = latest?.scan_date || sum?.scan_date || "";
+
+        if (w != null) nut.profile.weight_kg = w;
+        if (pbf != null) nut.profile.body_fat_pct = pbf;
+        if (latest && I && typeof I.analyzeInBodyScan === "function") {
+          const prevAlerts = Array.isArray(nut.latestInbodySummary?.active_alerts) ? nut.latestInbodySummary.active_alerts : [];
+          const appliedMap = new Map(prevAlerts.map((a) => [a.id, a.applied !== false]));
+          const fresh = I.analyzeInBodyScan(latest, nut.profile || {});
+          fresh.alerts = (fresh.alerts || []).map((a) => ({
+            ...a,
+            applied: appliedMap.has(a.id) ? appliedMap.get(a.id) : true,
+          }));
+          nut.latestInbodySummary = I.buildLatestSummary(latest, fresh, latest.id);
+        }
+        nut.target = N.calculateNutritionTarget(nut.profile, selectedGoal, { inbodyBmr: bmr });
+        ctx.save();
+        if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveUserNutritionDoc === "function") {
+          window.FitFirebaseSync.saveUserNutritionDoc({
+            profile: nut.profile,
+            nutrition_target: nut.target,
+            ...(nut.latestInbodySummary ? { latest_inbody_summary: nut.latestInbodySummary } : {}),
+          });
+        }
+        ctx.toast(
+          tr("setup.syncInbodyDone", {
+            w: w ?? nut.profile.weight_kg,
+            pbf: pbf ?? nut.profile.body_fat_pct ?? "—",
+            date: dateStr ? formatDateLabel(dateStr) : "—",
+          })
+        );
+        renderNutritionView(container, ctx);
+      };
+    }
+
     container.querySelector("#ns-save-btn").onclick = () => {
       const profile = readProfile();
-      const bmrOverride = nut.latestInbodySummary?.bmr_kcal || null;
+      const latest = getLatestInBodyScan(state);
+      const bmrOverride = latest?.metrics?.bmr_kcal || nut.latestInbodySummary?.bmr_kcal || null;
       nut.profile = profile;
       nut.reduceOnRest = container.querySelector("#ns-reduce-rest").checked;
       nut.target = N.calculateNutritionTarget(profile, selectedGoal, { inbodyBmr: bmrOverride });
@@ -1147,20 +1415,20 @@
     const prev = scans[1] || null;
     const delta = latest && prev ? I.computeScanDelta(latest, prev) : null;
     const summary = nut.latestInbodySummary;
-    // Re-hydrate bilingual alert fields (title_en/message_en/rule_text_en/note_badge_en)
-    // for scans saved before i18n support was added.
+    // Re-hydrate bilingual alert fields & newer segmental/delta rules for saved scans
     if (
       summary &&
       Array.isArray(summary.active_alerts) &&
-      summary.active_alerts.some((a) => a && !a.title_en) &&
       Array.isArray(state.inbodyScans) &&
       state.inbodyScans.length
     ) {
-      const srcScan =
-        state.inbodyScans.find((s) => s && s.id === summary.scan_id) || state.inbodyScans[0];
-      if (srcScan && I && typeof I.analyzeInBodyScan === "function") {
+      const srcIdx = scans.findIndex((s) => s && s.id === summary.scan_id);
+      const srcScan = srcIdx >= 0 ? scans[srcIdx] : scans[0];
+      const srcPrev = srcIdx >= 0 ? scans[srcIdx + 1] || null : scans[1] || null;
+      const needsHydrate = summary.active_alerts.some((a) => a && (!a.title_en || !Array.isArray(a.suggested_exercise_ids)));
+      if (needsHydrate && srcScan && I && typeof I.analyzeInBodyScan === "function") {
         const appliedMap = new Map(summary.active_alerts.map((a) => [a.id, a.applied !== false]));
-        const fresh = I.analyzeInBodyScan(srcScan, nut.profile?.gender || "male");
+        const fresh = I.analyzeInBodyScan(srcScan, nut.profile || {}, srcPrev);
         summary.active_alerts = (fresh.alerts || []).map((a) => ({
           ...a,
           applied: appliedMap.has(a.id) ? appliedMap.get(a.id) : true,
@@ -1193,14 +1461,7 @@
               </div>
               <p class="small muted" style="margin:6px 0 4px">${esc(alertField(a, "message"))}</p>
               <div class="small" style="margin-bottom:6px"><strong>${esc(tr("ib.rule"))}</strong> ${esc(alertField(a, "rule_text"))}</div>
-              ${
-                Array.isArray(a.suggested_exercises) && a.suggested_exercises.length
-                  ? `<div class="small bold muted" style="margin:6px 0 4px">${esc(tr("ib.suggestedEx"))}</div>
-                     <div class="inbody-ex-chips">
-                       ${a.suggested_exercises.map((ex) => `<span class="chip-mini">${esc(ex)}</span>`).join("")}
-                     </div>`
-                  : ""
-              }
+              ${renderSuggestedChipsHtml(a)}
             </div>
           `
             )
@@ -1262,10 +1523,10 @@
             ${latest.drive_file_id ? `<a href="${esc(Drive.getDriveFileUrl(latest.drive_file_id))}" target="_blank" rel="noopener" class="inline-rest-link">${esc(tr("ib.viewDrive"))}</a>` : ""}
           </div>
           <div class="segmental-grid">
-            <div class="seg-item"><span class="small dim">${esc(tr("ib.arms"))}</span><strong>${latest.segmental_lean.left_arm ?? "—"} / ${latest.segmental_lean.right_arm ?? "—"} kg</strong></div>
-            <div class="seg-item"><span class="small dim">${esc(tr("ib.legs"))}</span><strong>${latest.segmental_lean.left_leg ?? "—"} / ${latest.segmental_lean.right_leg ?? "—"} kg</strong></div>
-            <div class="seg-item"><span class="small dim">${esc(tr("ib.trunk"))}</span><strong>${latest.segmental_lean.trunk ?? "—"} kg</strong></div>
-            <div class="seg-item"><span class="small dim">${esc(tr("ib.trunkFat"))}</span><strong>${latest.segmental_fat.trunk ?? "—"} kg • Lv ${latest.metrics.visceral_fat_level ?? "—"}</strong></div>
+            <div class="seg-item"><span class="small dim">${esc(tr("ib.arms"))}</span><strong>${latest.segmental_lean.left_arm ?? "—"} / ${latest.segmental_lean.right_arm ?? "—"} kg</strong>${latest.segmental_lean_pct?.left_arm != null || latest.segmental_lean_pct?.right_arm != null ? `<span class="small dim">${latest.segmental_lean_pct?.left_arm ?? "—"}% / ${latest.segmental_lean_pct?.right_arm ?? "—"}%</span>` : ""}</div>
+            <div class="seg-item"><span class="small dim">${esc(tr("ib.legs"))}</span><strong>${latest.segmental_lean.left_leg ?? "—"} / ${latest.segmental_lean.right_leg ?? "—"} kg</strong>${latest.segmental_lean_pct?.left_leg != null || latest.segmental_lean_pct?.right_leg != null ? `<span class="small dim">${latest.segmental_lean_pct?.left_leg ?? "—"}% / ${latest.segmental_lean_pct?.right_leg ?? "—"}%</span>` : ""}</div>
+            <div class="seg-item"><span class="small dim">${esc(tr("ib.trunk"))}</span><strong>${latest.segmental_lean.trunk ?? "—"} kg</strong>${latest.segmental_lean_pct?.trunk != null ? `<span class="small dim">${latest.segmental_lean_pct.trunk}%</span>` : ""}</div>
+            <div class="seg-item"><span class="small dim">${esc(tr("ib.trunkFat"))}</span><strong>${latest.segmental_fat.trunk ?? "—"} kg • Lv ${latest.metrics.visceral_fat_level ?? "—"}</strong>${latest.segmental_fat_pct?.trunk != null ? `<span class="small dim">${latest.segmental_fat_pct.trunk}%</span>` : ""}</div>
           </div>
         </div>
       `
@@ -1279,14 +1540,77 @@
       `
       }
 
-      <div class="section-header" style="margin-top:4px">
-        <div>
+      <div id="inbody-alerts-section" class="section-header" style="margin-top:4px;gap:8px;flex-wrap:wrap">
+        <div style="min-width:0;flex:1">
           <h3 class="section-title">${esc(tr("ib.alertsTitle"))}</h3>
           <p class="section-sub">${esc(tr("ib.alertsSub"))}</p>
         </div>
+        ${latest ? `<button type="button" class="btn btn-secondary btn-sm" id="ib-ai-coach-btn" style="flex-shrink:0">${esc(tr("ib.coachBtn"))}</button>` : ""}
       </div>
+      ${
+        nut.aiCoachPlan && nut.aiCoachPlan.summary
+          ? `
+        <div class="card inbody-coach-card" style="margin-bottom:10px">
+          <strong class="small" style="display:block">${esc(tr("ib.coachTitle"))}</strong>
+          <p class="small muted" style="margin:4px 0">${esc(nut.aiCoachPlan.summary)}</p>
+          ${nut.aiCoachPlan.focus_plan ? `<div class="small" style="margin-bottom:6px">🎯 ${esc(nut.aiCoachPlan.focus_plan)}</div>` : ""}
+          ${(nut.aiCoachPlan.recommendations || [])
+            .map(
+              (r) => `
+            <div class="coach-rec-row">
+              <div style="min-width:0;flex:1">
+                <strong class="small">${esc(r.exercise_name || r.exercise_id)}</strong>
+                ${r.sets_reps ? `<span class="badge" style="font-size:9px;margin-left:4px">${esc(r.sets_reps)}</span>` : ""}
+                <div class="small dim">${r.session_name ? `${esc(r.session_name)} • ` : ""}${esc(r.reason || "")}</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-ib-ex-id="${esc(r.exercise_id)}" data-ib-ex-name="${esc(r.exercise_name || r.exercise_id)}" style="flex-shrink:0">${esc(tr("ib.addToSession"))}</button>
+            </div>`
+            )
+            .join("")}
+        </div>`
+          : ""
+      }
       ${alertsHtml}
     `;
+  }
+
+  function openGeminiKeyGuideModal(ctx, onReady) {
+    ctx.openModal(
+      `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">✨ ${esc(tr("ai.setupTitle"))}</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(tr("ai.setupSub"))}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="card-flat small" style="line-height:1.6;margin-bottom:10px">
+            <div>${esc(tr("ai.step1"))}</div>
+            <div>${esc(tr("ai.step2"))}</div>
+            <div>${esc(tr("ai.step3"))}</div>
+          </div>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="btn btn-secondary btn-sm btn-block" style="margin-bottom:10px;text-decoration:none">${esc(tr("ai.openStudio"))}</a>
+          <div class="form-group">
+            <input type="password" id="ai-guide-key-input" class="text-input" placeholder="${esc(tr("ai.keyPlaceholder"))}" autocomplete="off"/>
+          </div>
+          <button type="button" class="btn btn-primary btn-block" id="ai-guide-save-btn">${esc(tr("ai.saveAndContinue"))}</button>
+        </div>
+      `,
+      (root) => {
+        const inp = root.querySelector("#ai-guide-key-input");
+        root.querySelector("#ai-guide-save-btn").onclick = () => {
+          const val = (inp.value || "").trim();
+          if (!val) {
+            ctx.toast(isVi() ? "Vui lòng dán mã Gemini API key" : "Please paste your Gemini API key");
+            return;
+          }
+          Gemini.setApiKey(val);
+          ctx.closeModal();
+          if (typeof onReady === "function") onReady();
+        };
+      }
+    );
   }
 
   function bindInBodyProgressEvents(container, ctx) {
@@ -1322,6 +1646,58 @@
         renderNutritionView(container, ctx);
       };
     });
+
+    bindSuggestedChips(container, ctx);
+
+    if (uiState.scrollToAlerts) {
+      uiState.scrollToAlerts = false;
+      const sec = container.querySelector("#inbody-alerts-section");
+      if (sec) {
+        setTimeout(() => {
+          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          sec.classList.add("inbody-alerts-pulse");
+          setTimeout(() => sec.classList.remove("inbody-alerts-pulse"), 1600);
+        }, 60);
+      }
+    }
+
+    const coachBtn = container.querySelector("#ib-ai-coach-btn");
+    if (coachBtn) {
+      coachBtn.onclick = async () => {
+        if (!Gemini.getApiKey()) {
+          openGeminiKeyGuideModal(ctx, () => {
+            renderNutritionView(container, ctx);
+            const btn2 = container.querySelector("#ib-ai-coach-btn");
+            if (btn2) btn2.click();
+          });
+          return;
+        }
+        const latest = getLatestInBodyScan(state);
+        if (!latest) return;
+        const sorted = [...(state.inbodyScans || [])].sort((a, b) => String(b.scan_date).localeCompare(String(a.scan_date)));
+        const prev = sorted[1] || null;
+        const nut = ensureNutritionState(state);
+        const analysis = I.analyzeInBodyScan(latest, nut.profile || {}, prev);
+        coachBtn.disabled = true;
+        coachBtn.textContent = tr("ib.coachRunning");
+        try {
+          const plan = await Gemini.suggestExercisesWithAI({
+            scan: latest,
+            analysis,
+            availableExercises: typeof ctx.getAllExercises === "function" ? ctx.getAllExercises() : [],
+            sessions: typeof ctx.getSessions === "function" ? ctx.getSessions() : [],
+            lang: isVi() ? "vi" : "en",
+          });
+          nut.aiCoachPlan = plan;
+          ctx.save();
+          renderNutritionView(container, ctx);
+        } catch (err) {
+          coachBtn.disabled = false;
+          coachBtn.textContent = tr("ib.coachBtn");
+          ctx.toast(err.message || "AI Coach error");
+        }
+      };
+    }
 
     container.querySelectorAll("[data-toggle-alert]").forEach((b) => {
       b.onclick = () => {
@@ -1455,12 +1831,20 @@
         try {
           if (wantDrive && window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user) {
             try {
-              const token = await window.FitFirebaseSync.requestDriveToken();
-              const up = await Drive.uploadInBodyScan(
-                compressed.blob,
-                `inbody-${Storage.todayIsoDate()}.jpg`,
-                token
-              );
+              let token = await window.FitFirebaseSync.requestDriveToken();
+              const fname = `inbody-${Storage.todayIsoDate()}.jpg`;
+              let up;
+              try {
+                up = await Drive.uploadInBodyScan(compressed.blob, fname, token);
+              } catch (firstErr) {
+                // Retry once with explicit consent only if token was revoked or missing drive.file scope
+                if (firstErr && (firstErr.status === 401 || firstErr.status === 403)) {
+                  token = await window.FitFirebaseSync.requestDriveToken({ forceConsent: true });
+                  up = await Drive.uploadInBodyScan(compressed.blob, fname, token);
+                } else {
+                  throw firstErr;
+                }
+              }
               driveFileId = up.fileId;
               ctx.toast(tr("ib.toastDriveSaved"));
             } catch (dErr) {
@@ -1656,7 +2040,9 @@
             nut.profile.body_fat_pct = finalScan.metrics.pbf_pct;
           }
 
-          const analysis = I.analyzeInBodyScan(finalScan, nut.profile);
+          const sortedPrev = [...(state.inbodyScans || [])].sort((a, b) => String(b.scan_date).localeCompare(String(a.scan_date)));
+          const prevScan = sortedPrev.find((s) => s && s.id !== finalScan.id) || null;
+          const analysis = I.analyzeInBodyScan(finalScan, nut.profile || {}, prevScan);
           finalScan.ai_insights = analysis.alerts;
           const summary = I.buildLatestSummary(finalScan, analysis, finalScan.id);
           const newTarget = N.calculateNutritionTarget(nut.profile, analysis.suggested_goal, {
@@ -1701,14 +2087,185 @@
     );
   }
 
+  // =========================================================================
+  // MODAL: AI Meal Quick-Log (Text / Photo -> Gemini Flash -> Meal Slot)
+  // =========================================================================
+  function openAiQuickLogModal(ctx, dateStr, onDone) {
+    let imgData = null;
+    let estimate = null;
+    const slots = N.MEAL_SLOTS || [];
+    let selectedSlot = "lunch";
+
+    ctx.openModal(
+      `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">${esc(tr("nut.aiQuickLogTitle"))}</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(tr("nut.aiQuickLogSub"))}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">${isVi() ? "Bữa ăn" : "Meal"}</label>
+            <select id="aql-slot" class="select-input">
+              ${slots.map((s) => `<option value="${s.id}" ${s.id === selectedSlot ? "selected" : ""}>${s.icon} ${esc(N.getMealSlotLabel(s))}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <textarea id="aql-text" rows="2" class="text-input" placeholder="${esc(tr("nut.aiQuickLogPlaceholder"))}"></textarea>
+          </div>
+          <div class="flex-row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
+            <label class="btn btn-secondary btn-sm" style="cursor:pointer">
+              🖼️ ${esc(tr("nut.aiQuickLogPhoto"))}
+              <input type="file" id="aql-photo" accept="image/*" style="display:none"/>
+            </label>
+            <button type="button" class="btn btn-primary btn-sm" id="aql-estimate-btn" style="flex:1">${esc(tr("nut.aiQuickLogAnalyze"))}</button>
+          </div>
+          <div id="aql-photo-preview"></div>
+          <div id="aql-result"></div>
+        </div>
+      `,
+      (root) => {
+        if (typeof ctx.enhanceSelects === "function") ctx.enhanceSelects(root);
+        const slotSel = root.querySelector("#aql-slot");
+        const photoInput = root.querySelector("#aql-photo");
+        const photoPreview = root.querySelector("#aql-photo-preview");
+        const resultEl = root.querySelector("#aql-result");
+        const estBtn = root.querySelector("#aql-estimate-btn");
+
+        slotSel.onchange = () => {
+          selectedSlot = slotSel.value;
+          const addBtn = root.querySelector("#aql-confirm-add");
+          if (addBtn) {
+            const slotObj = slots.find((s) => s.id === selectedSlot);
+            addBtn.textContent = tr("nut.aiQuickLogAdd", { slot: slotObj ? N.getMealSlotLabel(slotObj) : selectedSlot });
+          }
+        };
+
+        photoInput.onchange = async () => {
+          const file = photoInput.files && photoInput.files[0];
+          if (!file) return;
+          try {
+            imgData = await Drive.compressImage(file, { maxWidth: 960, quality: 0.75 });
+            photoPreview.innerHTML = `<img src="${imgData.dataUrl}" alt="Meal photo" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;margin-bottom:10px"/>`;
+          } catch (err) {
+            ctx.toast(err.message || "Photo error");
+          }
+        };
+
+        estBtn.onclick = async () => {
+          if (!Gemini.getApiKey()) {
+            openGeminiKeyGuideModal(ctx, () => openAiQuickLogModal(ctx, dateStr, onDone));
+            return;
+          }
+          const txt = root.querySelector("#aql-text").value.trim();
+          if (!txt && !imgData) {
+            ctx.toast(isVi() ? "Hãy nhập tên món hoặc chọn ảnh" : "Enter a dish or add a photo");
+            return;
+          }
+          estBtn.disabled = true;
+          estBtn.textContent = tr("nut.aiQuickLogAnalyzing");
+          try {
+            estimate = await Gemini.estimateMealWithAI({
+              text: txt,
+              imageBase64: imgData ? imgData.base64 : null,
+              mimeType: imgData ? imgData.mimeType : "image/jpeg",
+              lang: isVi() ? "vi" : "en",
+            });
+            const slotObj = slots.find((s) => s.id === selectedSlot);
+            resultEl.innerHTML = `
+              <div class="card-flat" style="margin-top:8px">
+                <div class="flex-between" style="gap:8px">
+                  <strong class="small">${esc(isVi() ? estimate.name : estimate.name_en)}</strong>
+                  <span class="badge">${esc(estimate.serving_label)} (~${estimate.estimated_weight_g}g)</span>
+                </div>
+                <div class="small muted" style="margin:4px 0">${estimate.kcal} kcal • P ${estimate.p}g • C ${estimate.c}g • F ${estimate.f}g • ${estimate.co2e} kg CO₂e</div>
+                ${estimate.note ? `<div class="small dim" style="margin-bottom:6px">${esc(estimate.note)}</div>` : ""}
+                <label class="flex-row small" style="gap:8px;margin:8px 0;cursor:pointer">
+                  <input type="checkbox" id="aql-save-custom" checked/>
+                  <span>${esc(tr("nut.aiQuickLogSaveFood"))}</span>
+                </label>
+                <button type="button" class="btn btn-primary btn-block" id="aql-confirm-add">
+                  ${esc(tr("nut.aiQuickLogAdd", { slot: slotObj ? N.getMealSlotLabel(slotObj) : selectedSlot }))}
+                </button>
+              </div>
+            `;
+            root.querySelector("#aql-confirm-add").onclick = () => {
+              const state = ctx.getState();
+              const nut = ensureNutritionState(state);
+              const log = getOrCreateDailyLog(ctx, dateStr);
+              const factor = 100 / Math.max(1, estimate.estimated_weight_g);
+              const foodObj = {
+                id: Storage.uid("food"),
+                name: estimate.name,
+                name_en: estimate.name_en,
+                aliases: [estimate.name.toLowerCase(), estimate.name_en.toLowerCase()],
+                category: estimate.category || "carb",
+                per_100g: {
+                  kcal: Math.round(estimate.kcal * factor),
+                  p: Math.round(estimate.p * factor * 10) / 10,
+                  c: Math.round(estimate.c * factor * 10) / 10,
+                  f: Math.round(estimate.f * factor * 10) / 10,
+                  fiber: Math.round(estimate.fiber * factor * 10) / 10,
+                  co2e: Math.round(estimate.co2e * factor * 100) / 100,
+                },
+                is_custom: true,
+                created_by: "user",
+              };
+              const mealItem = {
+                item_id: Storage.uid("meal"),
+                food_id: foodObj.id,
+                name: isVi() ? estimate.name : estimate.name_en,
+                weight_g: estimate.estimated_weight_g,
+                kcal: estimate.kcal,
+                p: estimate.p,
+                c: estimate.c,
+                f: estimate.f,
+                co2e: estimate.co2e,
+              };
+              if (!Array.isArray(log.meals[selectedSlot])) log.meals[selectedSlot] = [];
+              log.meals[selectedSlot].push(mealItem);
+              if (root.querySelector("#aql-save-custom").checked) {
+                nut.customFoods.unshift(foodObj);
+                if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveCustomFood === "function") {
+                  window.FitFirebaseSync.saveCustomFood(foodObj);
+                }
+              }
+              persistDailyLog(ctx, dateStr, log);
+              ctx.closeModal();
+              if (onDone) onDone();
+              const sObj = slots.find((s) => s.id === selectedSlot);
+              ctx.toast(
+                tr("nut.aiQuickLogAdded", {
+                  name: mealItem.name,
+                  kcal: mealItem.kcal,
+                  slot: sObj ? N.getMealSlotLabel(sObj) : selectedSlot,
+                })
+              );
+            };
+          } catch (err) {
+            ctx.toast(err.message || "AI Quick-Log error");
+          } finally {
+            estBtn.disabled = false;
+            estBtn.textContent = tr("nut.aiQuickLogAnalyze");
+          }
+        };
+      }
+    );
+  }
+
   window.FitNutritionUI = {
     renderNutritionView,
     renderHomeWidgetHtml,
     renderEcoReportCardHtml,
     renderWorkoutAlertsBannerHtml,
     openInBodyScanModal,
-    setSubTab: (t) => {
+    openInBodyAlertsSheet,
+    openAiQuickLogModal,
+    setSubTab: (t, opts = {}) => {
       uiState.subTab = t;
+      uiState.scrollToAlerts = Boolean(opts && opts.scrollToAlerts);
     },
   };
 })();
