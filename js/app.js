@@ -2098,6 +2098,15 @@
         enhanceSelects,
         openNumpad,
         openExerciseDetail,
+        openReportOverview: () => {
+          ui.reportTab = "overview";
+          switchTab("report");
+        },
+        openBodyMeasurements: (onDone) => {
+          if (window.FitHealthHub && typeof window.FitHealthHub.openBodyMeasurementsModal === "function") {
+            window.FitHealthHub.openBodyMeasurementsModal(getHealthCtx(), onDone);
+          }
+        },
         getAllExercises: allExercises,
         getSessions: () => state.sessions || [],
         addExerciseToSession: (sessionId, exerciseId) => {
@@ -2344,6 +2353,21 @@
       if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) window.FitNutritionUI.setSubTab("dashboard");
       switchTab("nutrition");
     };
+    const quickLogMealBtn = container.querySelector("#home-quick-log-meal");
+    if (quickLogMealBtn && window.FitNutritionUI && typeof window.FitNutritionUI.openAddFoodModal === "function") {
+      quickLogMealBtn.onclick = () => {
+        const nutCtx = { getState: () => state, getActivePlan, save, openModal, closeModal, toast, enhanceSelects, openNumpad };
+        const slotId = window.FitNutritionUI.guessCurrentMealSlotId ? window.FitNutritionUI.guessCurrentMealSlotId() : "lunch";
+        window.FitNutritionUI.openAddFoodModal(nutCtx, slotId, Storage.todayIsoDate(), () => render());
+      };
+    }
+    const quickAiMealBtn = container.querySelector("#home-quick-ai-meal");
+    if (quickAiMealBtn && window.FitNutritionUI && typeof window.FitNutritionUI.openAiQuickLogModal === "function") {
+      quickAiMealBtn.onclick = () => {
+        const nutCtx = { getState: () => state, getActivePlan, save, openModal, closeModal, toast, enhanceSelects, openNumpad };
+        window.FitNutritionUI.openAiQuickLogModal(nutCtx, Storage.todayIsoDate(), () => render());
+      };
+    }
     const openIbBtn = container.querySelector("#home-open-inbody-alerts");
     if (openIbBtn) openIbBtn.onclick = () => {
       const nutCtx = {
@@ -2356,6 +2380,15 @@
         enhanceSelects,
         openNumpad,
         openExerciseDetail,
+        openReportOverview: () => {
+          ui.reportTab = "overview";
+          switchTab("report");
+        },
+        openBodyMeasurements: (onDone) => {
+          if (window.FitHealthHub && typeof window.FitHealthHub.openBodyMeasurementsModal === "function") {
+            window.FitHealthHub.openBodyMeasurementsModal(getHealthCtx(), onDone);
+          }
+        },
         getAllExercises: allExercises,
         getSessions: () => state.sessions || [],
         addExerciseToSession: (sessionId, exerciseId) => {
@@ -5847,6 +5880,17 @@
         entries: sess.exercises.map((cfg) => buildWorkoutEntry(cfg, sess.id)),
       };
       ui.workoutMinimized = false;
+      // Auto-expand the first exercise (and its superset group if any) for zero-friction logging
+      ui.woExpandedEx = {};
+      if (ui.activeWorkout.entries.length > 0) {
+        ui.woExpandedEx[0] = true;
+        const firstSs = ui.activeWorkout.entries[0].supersetGroup;
+        if (firstSs) {
+          ui.activeWorkout.entries.forEach((en, idx) => {
+            if (en.supersetGroup === firstSs) ui.woExpandedEx[idx] = true;
+          });
+        }
+      }
       pushBackGuard();
       persistActiveWorkout();
       ensureWorkoutTick();
@@ -8156,6 +8200,31 @@
         if (st.completed) {
           if (state.settings.soundEnabled) Audio.playBeep();
           const upNext = computeUpNext(wo, eI, sI);
+          // Auto-collapse completed exercise (or completed superset group) and expand the next active exercise
+          if (!ui.woExpandedEx) ui.woExpandedEx = {};
+          const entryAllDone = entry.sets.every((s) => s.completed);
+          if (entryAllDone) {
+            if (entry.supersetGroup) {
+              const groupIdx = wo.entries
+                .map((en, gi) => (en.supersetGroup === entry.supersetGroup ? gi : -1))
+                .filter((gi) => gi >= 0);
+              const groupAllDone = groupIdx.every((gi) => wo.entries[gi].sets.every((s) => s.completed));
+              if (groupAllDone) {
+                groupIdx.forEach((gi) => { ui.woExpandedEx[gi] = false; });
+              }
+            } else {
+              ui.woExpandedEx[eI] = false;
+            }
+          }
+          if (upNext && upNext.exIdx != null) {
+            ui.woExpandedEx[upNext.exIdx] = true;
+            const nextSs = wo.entries[upNext.exIdx] && wo.entries[upNext.exIdx].supersetGroup;
+            if (nextSs) {
+              wo.entries.forEach((en, gi) => {
+                if (en.supersetGroup === nextSs) ui.woExpandedEx[gi] = true;
+              });
+            }
+          }
           if (upNext.type === "done") {
             toast("All sets complete! Tap Finish to save.");
             renderWorkoutOverlay({ focusExIdx: eI });

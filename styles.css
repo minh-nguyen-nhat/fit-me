@@ -1553,6 +1553,45 @@ html[data-theme="light"] select option {
 .vol-zone-opt { background: rgba(34, 197, 94, 0.18); color: #22c55e; }
 .vol-zone-high { background: rgba(249, 115, 22, 0.2); color: #f97316; }
 
+.home-nut-clickable {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 10px;
+  transition: opacity 0.15s ease;
+}
+
+.home-nut-clickable:active {
+  opacity: 0.78;
+}
+
+.meal-item-edit-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.meal-gram-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+
 /* Modal / Sheet */
 .modal-root {
   position: fixed;
