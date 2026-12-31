@@ -2,6 +2,29 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v137 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **Cardio / Running Category & Custom Exercise Support**: added a `Cardio` filter pill in the `Exercises` tab and `Pace / Run` (`Count By`) + `Cardio / Running` (`Category`) options in `+ Custom Exercise`.
+- **Standard Olympic Plates (`25 kg` & `15 kg`)**: added `25 kg` (red) and `15 kg` (yellow) plates to the Barbell Plate Calculator while keeping Dumbbell Plate Loader scoped to `10 / 5 / 2.5 / 1.25 kg`.
+- **Dedicated Cloud Sync Modal**: separated the header Cloud Sync icon into its own `Google Cloud Sync` / `Đồng bộ Google Cloud` modal instead of duplicating `Settings & Backup`.
+- **InBody Manual Entry & Opt-In Goal Switch**: added a direct `Enter Manually` option in `Scan InBody` and an explicit checkbox in `Review InBody Metrics` so saving an InBody scan never silently overwrites the user's chosen nutrition goal.
+- **Upfront AI Key Notice**: added a clear banner at the top of `AI Quick Log` when no Gemini API key is connected yet.
+
+### Changed
+- **Smart Search & Exercise Picker Ranking**: searching (e.g., `"run"`) now ranks word-boundary/name matches ahead of mid-word substrings (like `"Crunch"`), and `Recommended for Full Body` prioritizes compound lifts over alphabetical ordering.
+- **Exercise Detail Personal Notes**: kept the `Personal Notes` textarea blank by default and surfaced the system tip separately as a `Coach cue` / placeholder.
+- **InBody Suggested Exercise Picker**: shows all user custom sessions (with a `Custom` badge prioritized at the top) alongside default sessions, and initializes running exercises with proper speed/incline/duration defaults when added.
+- **Header, Buttons & Copy Polish**: prevented 2-line wrapping of header subtitles on `390px`, updated the `Auto` theme icon to a half-contrast sun/moon symbol (distinct from a clock), added consistent borders to `Duplicate`, `Reorder`, and `Clear plates`, made `Activity Level` full-width in `Body → Goals` to prevent truncation, fixed `"1 set"` singular/plural formatting, and simplified `This Week` subtitle to `Sun → Sat • Daily active minutes`.
+
+### Fixed
+- **Outdoor Running Recognition**: added `tempo-run` and `easy-recovery-run` to `RUNNING_DEFAULTS` so they use speed/pace/duration controls instead of falling back to bodyweight strength (`0 kg`).
+- **Treadmill Progressive Overload & Workout Summary**: `Update Session Targets?` now displays and persists updated `speedKph`, `inclinePct`, and `durationSec` back to session templates, and `Workout Complete!` displays cardio Distance (`km`) and Avg Pace (`min/km`) alongside Strength Volume.
+- **Minimized Active Workout Banner**: pinned `.active-banner` cleanly above the bottom nav bar (`position: fixed`) with ellipsis truncation so it never scrolls offscreen or overflows `390px`.
+- **Toast & Rest Timer Overlays**: moved `.toast-root` above the bottom nav so toasts never cover modal titles or Live Workout toolbars; made `.rest-overlay` 100% solid opaque (`#070b13`) with hidden underlying workout layers to eliminate text bleed-through.
+- **Weight Log Numpad Accessibility**: made `.numpad-root` non-blocking outside the keypad sheet, auto-scrolled focused inputs above the keypad, and auto-committed/closed the keypad when tapping `Optional note...` or `Log`.
+- **Session & Exercise Result Counters**: fixed `Default Sessions (N)` / `Custom Sessions (N)` counts after favoriting and bound `#ex-results-count` explicitly so searching with open filter panels updates the results count without corrupting the `Equipment (All)` header.
+- **Scan InBody Copy Contradiction**: replaced the disabled `Scan Photo` CTA when no Gemini API key is configured with clear `Connect Free Gemini API Key`, `Enter Manually`, and `Sample Scan` actions.
+
 ## v84 — 2026-12-25 (`feat/pr-notes-recovery-cardio`)
 ### Added
 - **PR Detection, Progressive Overload Hints & Exercise Progress Chart**: highlights new personal records (`🏆`), suggests next target weight/reps/speed, and renders an SVG progress chart inside `Exercise Detail → History`.

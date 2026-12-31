@@ -164,6 +164,16 @@
         if (["Barbell", "Dumbbell", "Bodyweight", "Pull-up Bar"].includes(ex.equipment)) score += 10;
         if (equipCounts[ex.equipment] >= 3) score -= 8;
         if (ex.difficulty === "Beginner" || ex.difficulty === "Intermediate") score += 4;
+        // Boost foundational multi-joint compounds so "Recommended" doesn't fall back to alphabetical curls
+        const compoundPatterns = new Set([
+          "squat", "bench_press", "deadlift", "rdl", "pull_up", "row",
+          "overhead_press", "lunge", "dip", "push_up", "hip_thrust", "lat_pulldown",
+        ]);
+        if (compoundPatterns.has(ex.pattern)) score += 24;
+        if (Array.isArray(ex.secondaryMuscles) && ex.secondaryMuscles.length >= 2) score += 10;
+        if (/^barbell back squat$|^barbell bench press$|^conventional barbell deadlift$|^pull-up$|^overhead press|^barbell bent-over row$|^bulgarian split squat/i.test(ex.name)) {
+          score += 14;
+        }
         if (isAdded) {
           score -= 120;
           reason = "Added";
@@ -172,6 +182,27 @@
         return { ex, score, reason, tagType, primaryMatch, secondaryMatch, isAdded };
       })
       .sort((a, b) => b.score - a.score || a.ex.name.localeCompare(b.ex.name));
+  }
+
+  function scoreExerciseSearchMatch(ex, rawQuery) {
+    const q = String(rawQuery || "").trim().toLowerCase();
+    if (!q) return 1;
+    const name = String(ex.name || "").toLowerCase();
+    const focus = String(ex.focusArea || "").toLowerCase();
+    const equip = String(ex.equipment || "").toLowerCase();
+    const cat = String(ex.category || "").toLowerCase();
+    const notes = String(ex.notes || "").toLowerCase();
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(^|[\\s\\-/(])${escaped}`, "i");
+    if (name === q) return 100;
+    if (name.startsWith(q)) return 90;
+    if (wordRe.test(name)) return 75;
+    if (isRunningEx(ex) && /^(run|jog|sprint|cardio|treadmill|pace|walk)/i.test(q)) return 65;
+    if (wordRe.test(focus) || wordRe.test(equip) || wordRe.test(cat)) return 45;
+    if (name.includes(q)) return 25;
+    const extra = `${ex.category === "warmup" ? "warm up warm-up" : ""} ${ex.category === "stretch" ? "stretch stretching cooldown cool-down" : ""} ${isRunningEx(ex) ? "cardio running run pace" : ""}`;
+    if (`${focus} ${equip} ${cat} ${notes} ${extra}`.toLowerCase().includes(q)) return 10;
+    return 0;
   }
 
   // Browser / Mobile Hardware Back Button Guard (#9)
@@ -409,8 +440,8 @@
     const icon = document.getElementById("theme-icon");
     if (icon) {
       if (mode === "auto") {
-        // Clock / auto-brightness icon
-        icon.innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" opacity="0.22"/>';
+        // Half-contrast sun/moon auto theme icon (distinct from a clock)
+        icon.innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/><line x1="12" y1="3" x2="12" y2="21"/>';
       } else {
         icon.innerHTML =
           theme === "light"
@@ -493,6 +524,8 @@
     "treadmill-sprint-intervals": { speedKph: 14, inclinePct: 1, sec: 30 },
     "outdoor-brisk-walk": { speedKph: 5.5, sec: 1800 },
     "outdoor-easy-run": { speedKph: 8.5, sec: 1500 },
+    "easy-recovery-run": { speedKph: 8.5, sec: 1500 },
+    "tempo-run": { speedKph: 11, sec: 1200 },
     "running-strides": { speedKph: 15, sec: 20 },
     "hill-sprints": { speedKph: 12, sec: 20 },
   };
@@ -502,6 +535,7 @@
   }
   function isRunningEx(ex) {
     if (!ex) return false;
+    if (ex.isRunning || ex.category === "cardio") return true;
     if (isTreadmillEx(ex)) return true;
     return Boolean(RUNNING_DEFAULTS[ex.id]);
   }
@@ -1260,22 +1294,25 @@
     );
   }
 
-  // Barbell & Dumbbell Plate Calculator (20, 10, 5, 2.5, 1.25 kg)
-  const PLATES_KG = [20, 10, 5, 2.5, 1.25];
+  // Barbell & Dumbbell Plate Calculator (25, 20, 15, 10, 5, 2.5, 1.25 kg)
+  const PLATES_KG = [25, 20, 15, 10, 5, 2.5, 1.25];
+  const DB_PLATES_KG = [10, 5, 2.5, 1.25];
   function plateClass(w) {
+    if (w === 25) return "p25kg";
     if (w === 20) return "p20";
+    if (w === 15) return "p15";
     if (w === 10) return "p10";
     if (w === 5) return "p5";
     if (w === 2.5) return "p25";
     return "p125";
   }
 
-  function calcPlatesPerSide(targetTotalKg, baseWeightKg) {
+  function calcPlatesPerSide(targetTotalKg, baseWeightKg, plateSet = PLATES_KG) {
     const perSide = Math.max(0, (targetTotalKg - baseWeightKg) / 2);
     let rem = Math.round(perSide * 100) / 100;
     const counts = {};
     const plates = [];
-    for (const p of PLATES_KG) {
+    for (const p of plateSet) {
       const n = Math.floor((rem + 0.001) / p);
       if (n > 0) {
         counts[p] = n;
@@ -1508,10 +1545,14 @@
   // Custom Mobile Numeric Keypad (keeps normal keyboard for text/search/textarea inputs)
   let activeNumpad = null;
   function closeNumpad() {
+    if (activeNumpad && activeNumpad.outsideHandler) {
+      document.removeEventListener("pointerdown", activeNumpad.outsideHandler, true);
+    }
     if (activeNumpad && activeNumpad.inputEl) {
       activeNumpad.inputEl.classList.remove("numpad-active-input");
     }
     activeNumpad = null;
+    document.body.classList.remove("numpad-open");
     const root = document.getElementById("numpad-root");
     if (root) {
       root.classList.add("hidden");
@@ -1530,13 +1571,24 @@
     onChange,
     onDone,
   }) {
+    if (activeNumpad && activeNumpad.outsideHandler) {
+      document.removeEventListener("pointerdown", activeNumpad.outsideHandler, true);
+    }
     if (activeNumpad && activeNumpad.inputEl) {
       activeNumpad.inputEl.classList.remove("numpad-active-input");
     }
     let buf = String(value == null ? "" : value);
     let fresh = true;
-    activeNumpad = { inputEl };
-    if (inputEl) inputEl.classList.add("numpad-active-input");
+    activeNumpad = { inputEl, outsideHandler: null };
+    document.body.classList.add("numpad-open");
+    if (inputEl) {
+      inputEl.classList.add("numpad-active-input");
+      setTimeout(() => {
+        try {
+          inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        } catch {}
+      }, 30);
+    }
     pushBackGuard();
 
     const root = document.getElementById("numpad-root");
@@ -1588,6 +1640,20 @@
       if (inputEl) inputEl.value = buf === "" ? "0" : buf;
       if (onChange) onChange(num);
     };
+
+    const outsideHandler = (e) => {
+      if (!activeNumpad) return;
+      if (root.contains(e.target)) return;
+      if (inputEl && (e.target === inputEl || inputEl.contains(e.target))) return;
+      if (onDone) onDone(Number(buf) || 0);
+      closeNumpad();
+    };
+    activeNumpad.outsideHandler = outsideHandler;
+    setTimeout(() => {
+      if (activeNumpad && activeNumpad.outsideHandler === outsideHandler) {
+        document.addEventListener("pointerdown", outsideHandler, true);
+      }
+    }, 0);
 
     root.onclick = (e) => {
       if (e.target === root) {
@@ -1750,22 +1816,23 @@
       ? 0
       : Number(state.settings.barbellWeightKg ?? 20);
 
-    let { counts } = calcPlatesPerSide(curWeightKg, baseKg);
+    const activePlates = isDB ? DB_PLATES_KG : PLATES_KG;
+    let { counts } = calcPlatesPerSide(curWeightKg, baseKg, activePlates);
 
     function currentTotalKg() {
-      const perSideKg = PLATES_KG.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
+      const perSideKg = activePlates.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
       return Math.round((baseKg + perSideKg * 2) * 100) / 100;
     }
 
     function draw() {
       const totalKg = currentTotalKg();
       const plateList = [];
-      PLATES_KG.forEach((p) => {
+      activePlates.forEach((p) => {
         for (let i = 0; i < (counts[p] || 0); i++) plateList.push(p);
       });
       const leftPlates = [...plateList].reverse().map((p) => `<div class="bb-plate ${plateClass(p)}">${p}</div>`).join("");
       const rightPlates = plateList.map((p) => `<div class="bb-plate ${plateClass(p)}">${p}</div>`).join("");
-      const perSideSum = PLATES_KG.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
+      const perSideSum = activePlates.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
       const basePresets = isDB ? [0, 1.5, 2, 2.5] : [20, 15, 10, 0];
 
       openModal(
@@ -1818,10 +1885,10 @@
           <div class="form-group">
             <div class="flex-between">
               <label class="form-label">Plates per side (kg)</label>
-              <button type="button" class="btn btn-ghost btn-sm" id="pc-clear">Clear plates</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="pc-clear">Clear plates</button>
             </div>
             <div class="plate-grid">
-              ${PLATES_KG.map((p) => {
+              ${activePlates.map((p) => {
                 const n = counts[p] || 0;
                 return `
                   <div class="plate-btn">
@@ -1867,7 +1934,7 @@
             };
           });
           root.querySelector("#pc-clear").onclick = () => {
-            PLATES_KG.forEach((p) => (counts[p] = 0));
+            activePlates.forEach((p) => (counts[p] = 0));
             draw();
           };
           root.querySelector("#pc-apply-one").onclick = () => {
@@ -1987,15 +2054,28 @@
           if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
             return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
           }
-          const entry = {
-            exerciseId: ex.id,
-            sets: 3,
-            targetWeight: 0,
-            setWeights: [0, 0, 0],
-            restSec: 60,
-          };
-          if (ex.countType === "timer") entry.targetSec = 45;
-          else entry.targetReps = 10;
+          const isRun = isRunningEx(ex);
+          const isTread = isTreadmillEx(ex);
+          const rDef = isRun ? getRunningDefaults(ex) : null;
+          const entry = isRun
+            ? {
+                exerciseId: ex.id,
+                sets: ex.id === "treadmill-sprint-intervals" ? 6 : 1,
+                targetWeight: 0,
+                setWeights: [0],
+                targetSec: rDef.sec,
+                targetSpeedKph: rDef.speedKph,
+                ...(isTread ? { targetInclinePct: rDef.inclinePct } : {}),
+                restSec: ex.id === "treadmill-sprint-intervals" ? 60 : 0,
+              }
+            : {
+                exerciseId: ex.id,
+                sets: 3,
+                targetWeight: 0,
+                setWeights: [0, 0, 0],
+                restSec: 60,
+                ...(ex.countType === "timer" ? { targetSec: 45 } : { targetReps: 10 }),
+              };
           s.exercises.push(entry);
           save();
           return { sessionName: s.name, exerciseName: ex.name };
@@ -2211,15 +2291,28 @@
           if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
             return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
           }
-          const entry = {
-            exerciseId: ex.id,
-            sets: 3,
-            targetWeight: 0,
-            setWeights: [0, 0, 0],
-            restSec: 60,
-          };
-          if (ex.countType === "timer") entry.targetSec = 45;
-          else entry.targetReps = 10;
+          const isRun = isRunningEx(ex);
+          const isTread = isTreadmillEx(ex);
+          const rDef = isRun ? getRunningDefaults(ex) : null;
+          const entry = isRun
+            ? {
+                exerciseId: ex.id,
+                sets: ex.id === "treadmill-sprint-intervals" ? 6 : 1,
+                targetWeight: 0,
+                setWeights: [0],
+                targetSec: rDef.sec,
+                targetSpeedKph: rDef.speedKph,
+                ...(isTread ? { targetInclinePct: rDef.inclinePct } : {}),
+                restSec: ex.id === "treadmill-sprint-intervals" ? 60 : 0,
+              }
+            : {
+                exerciseId: ex.id,
+                sets: 3,
+                targetWeight: 0,
+                setWeights: [0, 0, 0],
+                restSec: 60,
+                ...(ex.countType === "timer" ? { targetSec: 45 } : { targetReps: 10 }),
+              };
           s.exercises.push(entry);
           save();
           return { sessionName: s.name, exerciseName: ex.name };
@@ -2460,7 +2553,7 @@
           <div class="session-card-actions">
             <button class="btn btn-primary" style="flex:1" data-start-session="${esc(s.id)}">Start Workout</button>
             <button class="btn btn-secondary btn-sm" data-edit-session="${esc(s.id)}">Edit</button>
-            <button class="btn btn-ghost btn-sm" title="Duplicate" data-dup-session="${esc(s.id)}">⧉</button>
+            <button class="btn btn-secondary btn-sm" title="Duplicate" data-dup-session="${esc(s.id)}">⧉</button>
             <button class="btn btn-danger btn-sm" title="Delete" data-del-session="${esc(s.id)}">✕</button>
           </div>
         </article>
@@ -2471,7 +2564,7 @@
       <section class="view-section">
         <div class="section-header flex-wrap" style="gap:8px">
           <div>
-            <h2 class="section-title">${favoriteSessions.length ? `★ Favorites (${favoriteSessions.length})` : `Default Sessions (${totalDefaultCount})`}</h2>
+            <h2 class="section-title">${favoriteSessions.length ? `★ Favorites (${favoriteSessions.length})` : `Default Sessions (${defaultSessions.length})`}</h2>
             <p class="section-sub">${favoriteSessions.length ? "Your pinned sessions (default &amp; custom) stay right on top" : "Choose Easy / Medium / Hard &amp; regenerate balanced workouts"}</p>
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
@@ -2484,7 +2577,7 @@
             ? `<div class="sessions-grid">${favoriteSessions.map(renderSessionCard).join("")}</div>
                <div class="section-header" style="margin-top:8px">
                  <div>
-                   <h2 class="section-title">Default Sessions (${totalDefaultCount})</h2>
+                   <h2 class="section-title">Default Sessions (${defaultSessions.length})</h2>
                    <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
                  </div>
                </div>`
@@ -2498,7 +2591,7 @@
 
         <div class="section-header flex-wrap" style="margin-top:8px;gap:8px">
           <div>
-            <h2 class="section-title">Custom Sessions (${totalCustomCount})</h2>
+            <h2 class="section-title">Custom Sessions (${customSessions.length})</h2>
             <p class="section-sub">Build workouts tailored to your goals &amp; equipment</p>
           </div>
           <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
@@ -3043,13 +3136,14 @@
         const filtered = allExercises().filter((e) => {
           if (pickerAreas.length && !pickerAreas.includes(e.focusArea)) return false;
           if (pickerEquips.length && !pickerEquips.includes(e.equipment)) return false;
-          if (q) {
-            const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""}`.toLowerCase();
-            if (!hay.includes(q)) return false;
-          }
+          if (q && scoreExerciseSearchMatch(e, q) <= 0) return false;
           return true;
         });
-        const ranked = rankExercisesForSession(filtered, draft.focusAreas, draft.exercises);
+        const ranked = q
+          ? rankExercisesForSession(filtered, draft.focusAreas, draft.exercises).sort(
+              (a, b) => scoreExerciseSearchMatch(b.ex, q) - scoreExerciseSearchMatch(a.ex, q) || b.score - a.score
+            )
+          : rankExercisesForSession(filtered, draft.focusAreas, draft.exercises);
 
         if (!ranked.length) return '<div class="empty-state">No matching exercises. Try clearing search or filters.</div>';
 
@@ -3141,7 +3235,7 @@
         <div class="flex-between flex-wrap" style="gap:6px;margin-top:2px">
           <span class="form-label">Selected (${draft.exercises.length})</span>
           <div class="flex-row" style="gap:5px;flex-wrap:wrap">
-            ${draft.exercises.length >= 2 ? `<button type="button" class="btn ${compactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="sb-compact-toggle">${compactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
+            ${draft.exercises.length >= 2 ? `<button type="button" class="btn ${compactReorder ? "btn-primary" : "btn-secondary"} btn-sm" id="sb-compact-toggle">${compactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
             ${draft.exercises.length >= 2 && !compactReorder ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
             <button type="button" class="btn btn-primary btn-sm" id="sb-go-picker">+ Add</button>
           </div>
@@ -3819,21 +3913,23 @@
   // =========================================================================
   function getFilteredExercises() {
     const q = ui.exSearch.trim().toLowerCase();
-    return allExercisesWithMobility().filter((e) => {
+    const list = allExercisesWithMobility().filter((e) => {
       if (ui.exCategory === "custom" && !e.isCustom) return false;
       if (ui.exCategory === "gym" && e.category !== "gym") return false;
       if (ui.exCategory === "calisthenics" && e.category !== "calisthenics") return false;
+      if (ui.exCategory === "cardio" && !isRunningEx(e) && e.category !== "cardio") return false;
       if (ui.exCategory === "warmup" && e.category !== "warmup") return false;
       if (ui.exCategory === "stretch" && e.category !== "stretch") return false;
       if (ui.exAreas.length && !ui.exAreas.includes(e.focusArea)) return false;
       if (ui.exEquips.length && !ui.exEquips.includes(e.equipment)) return false;
       if (ui.exCountType !== "all" && e.countType !== ui.exCountType) return false;
-      if (q) {
-        const hay = `${e.name} ${e.focusArea} ${e.equipment} ${e.category} ${e.notes || ""} ${e.category === "warmup" ? "warm up warm-up" : ""} ${e.category === "stretch" ? "stretch stretching cooldown cool-down" : ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      if (q && scoreExerciseSearchMatch(e, q) <= 0) return false;
       return true;
     });
+    if (q) {
+      list.sort((a, b) => scoreExerciseSearchMatch(b, q) - scoreExerciseSearchMatch(a, q) || a.name.localeCompare(b.name));
+    }
+    return list;
   }
 
   function renderExercisesView(container) {
@@ -3860,11 +3956,11 @@
           </div>
           <div class="ex-cat-scroll">
             <div class="segmented ex-cat-seg">
-              ${["all", "gym", "calisthenics", "warmup", "stretch", "custom"]
+              ${["all", "gym", "calisthenics", "cardio", "warmup", "stretch", "custom"]
                 .map(
                   (c) =>
                     `<button data-ex-cat="${c}" class="${ui.exCategory === c ? "active" : ""}">${
-                      c === "all" ? "All" : c === "gym" ? "Gym" : c === "calisthenics" ? "Calis" : c === "warmup" ? "Warm-Up" : c === "stretch" ? "Stretch" : "Custom"
+                      c === "all" ? "All" : c === "gym" ? "Gym" : c === "calisthenics" ? "Calis" : c === "cardio" ? "Cardio" : c === "warmup" ? "Warm-Up" : c === "stretch" ? "Stretch" : "Custom"
                     }</button>`
                 )
                 .join("")}
@@ -3925,7 +4021,7 @@
         </div>
 
         <div class="flex-between">
-          <span class="small muted">Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises</span>
+          <span class="small muted" id="ex-results-count">Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises</span>
           ${ui.exSearch || ui.exAreas.length || ui.exEquips.length || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
         </div>
 
@@ -4004,7 +4100,7 @@
         grid.querySelectorAll("[data-open-ex]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.openEx)));
         const emptyAdd = document.getElementById("btn-empty-custom");
         if (emptyAdd) emptyAdd.onclick = () => openCustomExerciseModal();
-        const countEl = container.querySelector(".flex-between .muted");
+        const countEl = document.getElementById("ex-results-count");
         if (countEl) countEl.innerHTML = `Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises`;
         const lm = document.getElementById("btn-load-more");
         if (lm) {
@@ -4097,7 +4193,7 @@
         window.FitI18n && window.FitI18n.isVi() && rawDefaultNote
           ? window.FitI18n.translateText(rawDefaultNote)
           : rawDefaultNote;
-      const userNote = state.exerciseNotes[ex.id] ?? defaultNoteDisplay;
+      const userNote = state.exerciseNotes[ex.id] || "";
       const unit = state.settings.unit;
 
       const bestWeight = records.length ? Math.max(...records.map((r) => r.maxWeight)) : 0;
@@ -4111,7 +4207,7 @@
           <span class="badge badge-accent">${esc(ex.focusArea)}</span>
           <span class="badge">${esc(ex.equipment)}</span>
           <span class="badge ${ex.countType === "timer" ? "badge-sky" : ""}">Count by ${ex.countType === "timer" ? "Timer" : "Reps"}</span>
-          <span class="badge">${ex.category === "calisthenics" ? "Calisthenics" : ex.category === "warmup" ? "Warm-Up" : ex.category === "stretch" ? "Stretch" : "Gym"}</span>
+          <span class="badge">${ex.category === "calisthenics" ? "Calisthenics" : ex.category === "cardio" || isRunningEx(ex) ? "Cardio / Run" : ex.category === "warmup" ? "Warm-Up" : ex.category === "stretch" ? "Stretch" : "Gym"}</span>
           ${ex.difficulty ? `<span class="badge">${esc(ex.difficulty)}</span>` : ""}
           ${ex.isCustom ? '<span class="badge badge-custom">Custom</span>' : ""}
         </div>
@@ -4122,7 +4218,8 @@
         }
         <div class="card-flat note-top-card">
           <label class="form-label" for="ex-note-in" style="color:var(--accent);margin-bottom:6px;display:block">✎ Personal Notes (auto-saved)</label>
-          <textarea class="textarea-input" id="ex-note-in" placeholder="Seat height, grip cue, pain-free angle, tempo...">${esc(userNote)}</textarea>
+          <textarea class="textarea-input" id="ex-note-in" placeholder="${esc(defaultNoteDisplay || "Seat height, grip cue, pain-free angle, tempo...")}">${esc(userNote)}</textarea>
+          ${defaultNoteDisplay && !userNote ? `<div class="small dim" style="margin-top:5px">Coach cue: ${esc(defaultNoteDisplay)}</div>` : ""}
         </div>
         <div class="card-flat">
           <div class="form-label" style="color:var(--accent);margin-bottom:5px">Preparation</div>
@@ -4318,7 +4415,7 @@
 
   // Add / Edit Custom Exercise Modal (Name, Bodypart, Equipment, Count by Timer or Reps)
   function openCustomExerciseModal(existing = null) {
-    let countType = existing ? existing.countType : "reps";
+    let countType = existing ? (existing.isRunning || existing.category === "cardio" ? "running" : existing.countType) : "reps";
     openModal(
       `
       <div class="modal-header">
@@ -4350,6 +4447,7 @@
             <div class="segmented" style="width:100%">
               <button type="button" style="flex:1" data-ce-ct="reps" class="${countType === "reps" ? "active" : ""}">Reps</button>
               <button type="button" style="flex:1" data-ce-ct="timer" class="${countType === "timer" ? "active" : ""}">Timer</button>
+              <button type="button" style="flex:1" data-ce-ct="running" class="${countType === "running" ? "active" : ""}">Pace / Run</button>
             </div>
           </div>
           <div class="form-group">
@@ -4357,6 +4455,7 @@
             <select class="select-input" id="ce-cat">
               <option value="gym" ${existing && existing.category === "gym" ? "selected" : ""}>Gym</option>
               <option value="calisthenics" ${existing && existing.category === "calisthenics" ? "selected" : ""}>Calisthenics</option>
+              <option value="cardio" ${existing && (existing.category === "cardio" || existing.isRunning) ? "selected" : ""}>Cardio / Running</option>
             </select>
           </div>
         </div>
@@ -4390,11 +4489,14 @@
           const notes = root.querySelector("#ce-notes").value.trim();
           if (!name) return toast("Please enter an exercise name");
 
+          const isRunCustom = countType === "running" || category === "cardio";
+          const storedCountType = isRunCustom ? "timer" : countType;
           if (existing) {
             existing.name = name;
             existing.focusArea = focusArea;
             existing.equipment = equipment;
-            existing.countType = countType;
+            existing.countType = storedCountType;
+            existing.isRunning = isRunCustom;
             existing.category = category;
             existing.pattern = Illu.inferPattern(name, focusArea);
             if (prep) existing.preparation = prep;
@@ -4408,13 +4510,14 @@
               focusArea,
               secondaryMuscles: [],
               equipment,
-              countType,
+              countType: storedCountType,
+              isRunning: isRunCustom,
               difficulty: "Custom",
               pattern: Illu.inferPattern(name, focusArea),
               preparation: prep || `Set up comfortably with ${equipment} and maintain a braced core.`,
               execution: [
                 "Initiate the movement with smooth muscular control.",
-                countType === "timer" ? "Hold strong alignment for the target duration." : "Pause briefly at peak contraction, then return slowly.",
+                storedCountType === "timer" ? "Maintain steady pace or strong alignment for the target duration." : "Pause briefly at peak contraction, then return slowly.",
               ],
               keyTips: ["Prioritize clean technique and steady breathing."],
               notes,
@@ -4891,7 +4994,7 @@
           <div class="section-header" style="margin-bottom:10px">
             <div>
               <h2 class="section-title">This Week</h2>
-              <p class="section-sub">Sun → Sat (starting with Sunday through Monday &amp; Saturday)</p>
+              <p class="section-sub">Sun → Sat • Daily active minutes</p>
             </div>
             <span class="badge badge-accent">${weekTotalMin} min total</span>
           </div>
@@ -4993,7 +5096,7 @@
                         <div class="mb-row">
                           <span class="bold">${esc(m)}</span>
                           <div class="mb-track"><div class="mb-fill" style="width:${pct}%;background:${col}"></div></div>
-                          <span class="small muted" style="text-align:right">${val} sets</span>
+                          <span class="small muted" style="text-align:right">${val} ${val === 1 ? "set" : "sets"}</span>
                         </div>
                       `;
                     })
@@ -5131,6 +5234,10 @@
     }
 
     const wtValIn = document.getElementById("wt-val");
+    const wtNoteIn = document.getElementById("wt-note");
+    const wtDateIn = document.getElementById("wt-date");
+    if (wtNoteIn) wtNoteIn.onfocus = () => closeNumpad();
+    if (wtDateIn) wtDateIn.onfocus = () => closeNumpad();
     if (wtValIn) {
       wtValIn.onclick = () =>
         openNumpad({
@@ -5234,9 +5341,12 @@
           ? prev.weight
           : cfg.targetWeight || 0;
       if (isRun) {
-        const startSpeed = prev && prev.speedKph != null ? prev.speedKph : (cfg.targetSpeedKph ?? rDef.speedKph);
-        const startIncline = isTread ? (prev && prev.inclinePct != null ? prev.inclinePct : (cfg.targetInclinePct ?? rDef.inclinePct)) : undefined;
-        const startSec = cfg.targetSec || (prev && prev.durationSec) || rDef.sec;
+        const cfgSpeed = Array.isArray(cfg.setSpeeds) && cfg.setSpeeds[i] != null ? Number(cfg.setSpeeds[i]) : null;
+        const cfgIncline = Array.isArray(cfg.setInclines) && cfg.setInclines[i] != null ? Number(cfg.setInclines[i]) : null;
+        const cfgSec = hasConfiguredSecs && cfg.setSecs[i] != null ? Number(cfg.setSecs[i]) : null;
+        const startSpeed = cfgSpeed != null ? cfgSpeed : (cfg.targetSpeedKph != null ? Number(cfg.targetSpeedKph) : (prev && prev.speedKph != null ? prev.speedKph : rDef.speedKph));
+        const startIncline = isTread ? (cfgIncline != null ? cfgIncline : (cfg.targetInclinePct != null ? Number(cfg.targetInclinePct) : (prev && prev.inclinePct != null ? prev.inclinePct : rDef.inclinePct))) : undefined;
+        const startSec = cfgSec != null ? cfgSec : (cfg.targetSec || (prev && prev.durationSec) || rDef.sec);
         return {
           durationSec: startSec,
           weight: 0,
@@ -7035,7 +7145,7 @@
       <div class="wo-body">
         <div class="wo-toolbar">
           <div class="flex-row" style="gap:6px">
-            ${wo.entries.length >= 2 ? `<button type="button" class="btn ${ui.woCompactReorder ? "btn-primary" : "btn-ghost"} btn-sm" id="wo-compact-toggle">${ui.woCompactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
+            ${wo.entries.length >= 2 ? `<button type="button" class="btn ${ui.woCompactReorder ? "btn-primary" : "btn-secondary"} btn-sm" id="wo-compact-toggle">${ui.woCompactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
             ${wo.entries.length >= 2 && !ui.woCompactReorder ? `<button class="btn btn-secondary btn-sm" id="wo-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
@@ -7879,8 +7989,87 @@
       if (!cfg) return;
       const doneSets = en.sets.filter((s) => s.completed);
       if (!doneSets.length) return;
-      const isTimer = en.countType === "timer";
+      const ex = getExerciseById(en.exerciseId);
+      const isRun = isRunningEx(ex);
+      const isTread = isTreadmillEx(ex);
+      const rDef = isRun ? getRunningDefaults(ex) : null;
+      const isTimer = isRun || en.countType === "timer";
       const totalSetsCount = Math.max(Number(cfg.sets) || en.sets.length, en.sets.length);
+
+      if (isRun) {
+        const oldSpeeds = Array.isArray(cfg.setSpeeds) && cfg.setSpeeds.length
+          ? cfg.setSpeeds.map((v) => Number(v) || rDef.speedKph)
+          : Array.from({ length: totalSetsCount }, () => Number(cfg.targetSpeedKph ?? rDef.speedKph));
+        const oldInclines = isTread
+          ? (Array.isArray(cfg.setInclines) && cfg.setInclines.length
+              ? cfg.setInclines.map((v) => Number(v) || 0)
+              : Array.from({ length: totalSetsCount }, () => Number(cfg.targetInclinePct ?? rDef.inclinePct)))
+          : [];
+        const oldVals = Array.isArray(cfg.setSecs) && cfg.setSecs.length
+          ? cfg.setSecs.map((v) => Number(v) || rDef.sec)
+          : Array.from({ length: totalSetsCount }, () => Number(cfg.targetSec) || rDef.sec);
+
+        const nextSpeeds = Array.from({ length: totalSetsCount }, (_, i) =>
+          oldSpeeds[i] != null ? oldSpeeds[i] : oldSpeeds[oldSpeeds.length - 1] || rDef.speedKph
+        );
+        const nextInclines = isTread
+          ? Array.from({ length: totalSetsCount }, (_, i) =>
+              oldInclines[i] != null ? oldInclines[i] : oldInclines[oldInclines.length - 1] || 0
+            )
+          : [];
+        const nextVals = Array.from({ length: totalSetsCount }, (_, i) =>
+          oldVals[i] != null ? oldVals[i] : oldVals[oldVals.length - 1] || rDef.sec
+        );
+
+        const setDiffs = [];
+        for (let i = 0; i < en.sets.length; i++) {
+          const s = en.sets[i];
+          if (!s.completed) continue;
+          const oldSpd = nextSpeeds[i];
+          const newSpd = Number(s.speedKph ?? oldSpd);
+          const oldInc = isTread ? nextInclines[i] : 0;
+          const newInc = isTread ? Number(s.inclinePct ?? oldInc) : 0;
+          const oldV = nextVals[i];
+          const newV = Number(s.durationSec) || 0;
+
+          const spdChanged = Math.abs(newSpd - oldSpd) >= 0.05;
+          const incChanged = isTread && Math.abs(newInc - oldInc) >= 0.1;
+          const vChanged = newV > 0 && newV !== oldV;
+
+          if (spdChanged || incChanged || vChanged) {
+            if (spdChanged) nextSpeeds[i] = newSpd;
+            if (incChanged) nextInclines[i] = newInc;
+            if (vChanged) nextVals[i] = newV;
+            setDiffs.push({
+              setNum: i + 1,
+              oldSpd,
+              newSpd,
+              spdChanged,
+              oldInc,
+              newInc,
+              incChanged,
+              oldV,
+              newV,
+              vChanged,
+            });
+          }
+        }
+        if (setDiffs.length) {
+          changes.push({
+            cfg,
+            isRun: true,
+            isTread,
+            isTimer: true,
+            name: ex ? ex.name : en.exerciseId,
+            setDiffs,
+            nextSpeeds,
+            nextInclines,
+            nextVals,
+            newSetsCount: totalSetsCount,
+          });
+        }
+        return;
+      }
 
       const oldWeights = Array.isArray(cfg.setWeights) && cfg.setWeights.length
         ? cfg.setWeights.map((w) => Number(w) || 0)
@@ -7928,9 +8117,10 @@
       }
 
       if (setDiffs.length) {
-        const ex = getExerciseById(en.exerciseId);
         changes.push({
           cfg,
+          isRun: false,
+          isTread: false,
           isTimer,
           name: ex ? ex.name : en.exerciseId,
           setDiffs,
@@ -7957,6 +8147,14 @@
       const vHtml = vHi ? `<span class="diff-hi">${esc(vText)}</span>` : `<span>${esc(vText)}</span>`;
       return isTimer ? `${wtHtml} <span class="dim">•</span> ${vHtml}` : `${wtHtml} <span class="dim">×</span> ${vHtml}`;
     };
+    const fmtRunPair = (spd, inc, sec, isTread, spdHi, incHi, vHi) => {
+      const spdHtml = spdHi ? `<span class="diff-hi">${esc(`${spd} kph`)}</span>` : `<span>${esc(`${spd} kph`)}</span>`;
+      const incPart = isTread
+        ? ` <span class="dim">•</span> ${incHi ? `<span class="diff-hi">${esc(`${inc}%`)}</span>` : `<span>${esc(`${inc}%`)}</span>`}`
+        : "";
+      const vHtml = vHi ? `<span class="diff-hi">${esc(Storage.formatSecs(sec))}</span>` : `<span>${esc(Storage.formatSecs(sec))}</span>`;
+      return `${spdHtml}${incPart} <span class="dim">•</span> ${vHtml}`;
+    };
 
     const diffHtml = changes
       .map(
@@ -7978,8 +8176,8 @@
                 (d) => `
               <div class="wt-diff-tr">
                 <span class="wt-diff-set">Set ${d.setNum}</span>
-                <span class="wt-diff-old">${fmtPair(d.oldW, d.oldV, c.isTimer, false, false)}</span>
-                <span class="wt-diff-new">${fmtPair(d.newW, d.newV, c.isTimer, d.wChanged, d.vChanged)}</span>
+                <span class="wt-diff-old">${c.isRun ? fmtRunPair(d.oldSpd, d.oldInc, d.oldV, c.isTread, false, false, false) : fmtPair(d.oldW, d.oldV, c.isTimer, false, false)}</span>
+                <span class="wt-diff-new">${c.isRun ? fmtRunPair(d.newSpd, d.newInc, d.newV, c.isTread, d.spdChanged, d.incChanged, d.vChanged) : fmtPair(d.newW, d.newV, c.isTimer, d.wChanged, d.vChanged)}</span>
               </div>`
               )
               .join("")}
@@ -7993,7 +8191,7 @@
       <div class="modal-header">
         <div>
           <h3 class="modal-title">Update Session Targets?</h3>
-          <div class="small muted">Save your new weights &amp; reps to "${esc(wo.sessionName)}" for next time.</div>
+          <div class="small muted">Save your updated targets to "${esc(wo.sessionName)}" for next time.</div>
         </div>
         <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
       </div>
@@ -8016,14 +8214,25 @@
             if (!chk.checked) return;
             const c = changes[Number(chk.dataset.diffIdx)];
             if (!c) return;
-            c.cfg.setWeights = c.nextWeights.slice();
-            c.cfg.targetWeight = c.nextWeights[0] || 0;
-            if (c.isTimer) {
+            if (c.isRun) {
+              c.cfg.setSpeeds = c.nextSpeeds.slice();
+              c.cfg.targetSpeedKph = c.nextSpeeds[0];
+              if (c.isTread) {
+                c.cfg.setInclines = c.nextInclines.slice();
+                c.cfg.targetInclinePct = c.nextInclines[0];
+              }
               c.cfg.setSecs = c.nextVals.slice();
-              c.cfg.targetSec = c.nextVals[0] || 45;
+              c.cfg.targetSec = c.nextVals[0] || 60;
             } else {
-              c.cfg.setReps = c.nextVals.slice();
-              c.cfg.targetReps = c.nextVals[0] || 10;
+              c.cfg.setWeights = c.nextWeights.slice();
+              c.cfg.targetWeight = c.nextWeights[0] || 0;
+              if (c.isTimer) {
+                c.cfg.setSecs = c.nextVals.slice();
+                c.cfg.targetSec = c.nextVals[0] || 45;
+              } else {
+                c.cfg.setReps = c.nextVals.slice();
+                c.cfg.targetReps = c.nextVals[0] || 10;
+              }
             }
             if (c.newSetsCount > (c.cfg.sets || 0)) c.cfg.sets = c.newSetsCount;
             updatedCount += 1;
@@ -8109,6 +8318,67 @@
     updateActiveBanner();
     if (state.settings.soundEnabled) Audio.playWorkoutDone();
 
+    let cardioSec = 0;
+    let cardioKm = 0;
+    (wo.entries || []).forEach((en) => {
+      const ex = getExerciseById(en.exerciseId);
+      if (!isRunningEx(ex)) return;
+      (en.sets || []).forEach((s) => {
+        if (!s.completed || s.tag === "W") return;
+        const sec = Number(s.durationSec) || 0;
+        const spd = Number(s.speedKph) || 0;
+        if (sec > 0) {
+          cardioSec += sec;
+          if (spd > 0) cardioKm += (spd * sec) / 3600;
+        }
+      });
+    });
+    const avgKph = cardioSec > 0 && cardioKm > 0 ? (cardioKm / cardioSec) * 3600 : 0;
+    const pureCardio = totalVolume <= 0 && cardioSec > 0;
+    const summaryKpis = pureCardio
+      ? `<div class="kpi-grid-3" style="margin-top:8px">
+           <div class="kpi-card">
+             <div class="kpi-label">Duration</div>
+             <div class="kpi-value">${Storage.formatDuration(durationSec)}</div>
+           </div>
+           <div class="kpi-card">
+             <div class="kpi-label">Distance</div>
+             <div class="kpi-value">${formatKm(cardioKm)}</div>
+           </div>
+           <div class="kpi-card">
+             <div class="kpi-label">Avg Pace</div>
+             <div class="kpi-value">${formatPaceFromKph(avgKph)}</div>
+           </div>
+         </div>`
+      : `<div class="kpi-grid-2" style="margin-top:8px">
+           <div class="kpi-card">
+             <div class="kpi-label">Duration</div>
+             <div class="kpi-value">${Storage.formatDuration(durationSec)}</div>
+           </div>
+           <div class="kpi-card">
+             <div class="kpi-label">Volume</div>
+             <div class="kpi-value">${Storage.formatWeight(totalVolume, state.settings.unit, 0)}</div>
+           </div>
+         </div>
+         ${
+           cardioSec > 0
+             ? `<div class="kpi-grid-3" style="margin-top:8px">
+                  <div class="kpi-card">
+                    <div class="kpi-label">Run / Cardio</div>
+                    <div class="kpi-value">${Storage.formatDuration(cardioSec)}</div>
+                  </div>
+                  <div class="kpi-card">
+                    <div class="kpi-label">Est. Distance</div>
+                    <div class="kpi-value">${formatKm(cardioKm)}</div>
+                  </div>
+                  <div class="kpi-card">
+                    <div class="kpi-label">Avg Pace</div>
+                    <div class="kpi-value">${formatPaceFromKph(avgKph)}</div>
+                  </div>
+                </div>`
+             : ""
+         }`;
+
     openModal(
       `
       <div class="modal-header">
@@ -8116,19 +8386,10 @@
         <button class="icon-btn" data-close-modal>✕</button>
       </div>
       <div class="modal-body" style="text-align:center">
-        <div style="font-size:44px;line-height:1">💪</div>
+        <div style="font-size:44px;line-height:1">${pureCardio ? "🏃" : "💪"}</div>
         <h2 style="margin:4px 0 0">${esc(wo.sessionName)}</h2>
-        <div class="kpi-grid-2" style="margin-top:8px">
-          <div class="kpi-card">
-            <div class="kpi-label">Duration</div>
-            <div class="kpi-value">${Storage.formatDuration(durationSec)}</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Volume</div>
-            <div class="kpi-value">${Storage.formatWeight(totalVolume, state.settings.unit, 0)}</div>
-          </div>
-        </div>
-        <div class="small muted">${totalSets} completed sets saved to your Exercise Records &amp; Body Map.</div>
+        ${summaryKpis}
+        <div class="small muted">${totalSets} completed ${totalSets === 1 ? "set" : "sets"} saved to your Exercise Records &amp; Body Map.</div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-close-modal>Close</button>
@@ -8448,8 +8709,36 @@
       if (!document.hidden && getThemeMode() === "auto") applyTheme();
     });
     document.getElementById("btn-settings").onclick = openSettingsModal;
+    const openSyncModal = () => {
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">${esc(tr("sync.title") || "Google Cloud Sync")}</h3>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          ${renderSyncCardHtml()}
+        </div>
+        `,
+        (root) => {
+          const signInBtn = root.querySelector("#sync-signin-btn");
+          if (signInBtn && window.FitFirebaseSync) signInBtn.onclick = () => window.FitFirebaseSync.signInGoogle();
+          const signOutBtn = root.querySelector("#sync-signout-btn");
+          if (signOutBtn && window.FitFirebaseSync) signOutBtn.onclick = () => window.FitFirebaseSync.signOutGoogle();
+          const pushBtn = root.querySelector("#sync-push-btn");
+          if (pushBtn && window.FitFirebaseSync) {
+            pushBtn.onclick = async () => {
+              await window.FitFirebaseSync.pushNow();
+              toast("Pushed latest data to Google Cloud");
+            };
+          }
+          const pullBtn = root.querySelector("#sync-pull-btn");
+          if (pullBtn && window.FitFirebaseSync) pullBtn.onclick = () => window.FitFirebaseSync.pullNow();
+        }
+      );
+    };
     const syncHeaderBtn = document.getElementById("btn-sync-status");
-    if (syncHeaderBtn) syncHeaderBtn.onclick = openSettingsModal;
+    if (syncHeaderBtn) syncHeaderBtn.onclick = openSyncModal;
 
     // Initialize Firebase Google Auth + Firestore sync (lazy, offline-safe)
     if (window.FitFirebaseSync) {

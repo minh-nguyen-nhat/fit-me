@@ -67,6 +67,7 @@
 
       // Settings Modal
       "settings.title": "Settings & Backup",
+      "sync.title": "Google Cloud Sync",
       "settings.language": "Language",
       "settings.languageDesc": "Auto follows your device language ({lang})",
       "settings.langAuto": "Auto",
@@ -292,6 +293,7 @@
 
       // Settings Modal
       "settings.title": "Cài đặt & Sao lưu",
+      "sync.title": "Đồng bộ Google Cloud",
       "settings.language": "Ngôn ngữ",
       "settings.languageDesc": "Tự động theo ngôn ngữ máy ({lang})",
       "settings.langAuto": "Theo máy",
@@ -884,8 +886,9 @@
       "Chọn Dễ / Vừa / Khó & tạo lại bài tập cân đối",
     "Build workouts tailored to your goals & equipment":
       "Tạo buổi tập phù hợp mục tiêu & thiết bị của bạn",
+    "Sun → Sat • Daily active minutes": "CN → T7 • Số phút tập mỗi ngày",
     "Sun → Sat (starting with Sunday through Monday & Saturday)":
-      "CN → T7 (từ Chủ nhật đến Thứ Bảy)",
+      "CN → T7 • Số phút tập mỗi ngày",
     "Search exercise, muscle, cardio...": "Tìm bài tập, nhóm cơ, cardio...",
     "Search name, muscle, cardio, treadmill...": "Tìm tên bài, nhóm cơ, chạy bộ...",
     "Filter by session or exercise name...": "Lọc theo tên buổi tập hoặc bài tập...",

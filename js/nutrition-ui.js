@@ -68,7 +68,12 @@
   }
 
   function openSuggestedExerciseActionModal(ctx, exId, exName) {
-    const sessions = typeof ctx.getSessions === "function" ? ctx.getSessions() : [];
+    const rawSessions =
+      typeof ctx.getSessions === "function"
+        ? ctx.getSessions()
+        : (ctx.getState && ctx.getState().sessions) || [];
+    // Show custom sessions first (alongside default sessions) so user-built hybrid sessions are always easy to pick
+    const sessions = [...rawSessions].sort((a, b) => Number(Boolean(a && a.isDefault)) - Number(Boolean(b && b.isDefault)));
     const exObj =
       typeof ctx.getAllExercises === "function"
         ? (ctx.getAllExercises() || []).find((e) => e && e.id === exId)
@@ -79,9 +84,10 @@
       ? sessions
           .map((s) => {
             const exists = Array.isArray(s.exercises) && s.exercises.some((x) => x && x.exerciseId === exId);
+            const customTag = !s.isDefault ? ` <span class="badge badge-custom" style="font-size:9px;padding:1px 5px">${isVi() ? "Tự tạo" : "Custom"}</span>` : "";
             return `
           <button type="button" class="btn ${exists ? "btn-ghost" : "btn-secondary"} btn-sm btn-block" data-add-to-sess="${esc(s.id)}" ${exists ? "disabled" : ""} style="justify-content:space-between;margin-top:6px;${exists ? "opacity:0.65;cursor:default" : ""}">
-            <span>${esc(s.name)}</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}${customTag}</span>
             <span class="small ${exists ? "" : "dim"}" style="${exists ? "color:#22c55e;font-weight:700" : ""}">${exists ? esc(tr("ib.alreadyInSession")) : `${(s.exercises || []).length} ex +`}</span>
           </button>`;
           })
@@ -1203,7 +1209,7 @@
             </select>
           </div>
           <div class="form-group"><label class="form-label">${esc(tr("setup.pbf"))}</label><input type="text" inputmode="none" readonly id="ns-pbf" class="text-input numpad-field" placeholder="17.2" value="${p.body_fat_pct ?? ""}"/></div>
-          <div class="form-group">
+          <div class="form-group" style="grid-column:1/-1">
             <label class="form-label">${esc(tr("setup.activity"))}</label>
             <select id="ns-activity" class="select-input">
               ${N.ACTIVITY_LEVELS.map((lv) => `<option value="${lv.value}" ${Number(p.activity_level) === lv.value ? "selected" : ""}>${esc(N.getActivityLabel(lv))}</option>`).join("")}
@@ -1730,41 +1736,47 @@
       const bodyEl = root.querySelector("#ib-scan-body");
 
       bodyEl.innerHTML = `
-        <div class="form-group">
-          <label class="form-label">${esc(tr("ib.step1"))}</label>
-          <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
-          <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
-          <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
-            ${
-              compressed
-                ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
-                   <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
-                : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
-            }
-          </div>
-          <div class="ib-photo-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
-          </div>
-        </div>
         ${
           hasAnyKey
-            ? ""
-            : `<div class="card-flat small muted">${esc(tr("ib.keyMissingHint"))}</div>`
+            ? `<div class="form-group">
+                 <label class="form-label">${esc(tr("ib.step1"))}</label>
+                 <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
+                 <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
+                 <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
+                   ${
+                     compressed
+                       ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
+                          <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
+                       : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
+                   }
+                 </div>
+                 <div class="ib-photo-actions">
+                   <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
+                 </div>
+               </div>
+               ${
+                 hasSync
+                   ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
+                        <input type="checkbox" id="ib-upload-drive" checked/>
+                        <span>${esc(tr("ib.saveDrive"))}</span>
+                      </label>`
+                   : ""
+               }
+               ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
+               <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>`
+            : `<div class="card-flat" style="display:flex;flex-direction:column;gap:8px">
+                 <div class="small bold">${isVi() ? "Cần Gemini API Key miễn phí để quét ảnh InBody tự động" : "Free Gemini API key needed for automatic photo scanning"}</div>
+                 <div class="small muted">${isVi() ? "Bạn có thể kết nối API key (miễn phí từ Google AI Studio), nhập tay chỉ số phiếu InBody, hoặc xem thử phiếu mẫu." : "Connect your free Google AI Studio key to scan photos, enter metrics manually, or explore a sample scan."}</div>
+                 <button type="button" class="btn btn-primary btn-block" id="ib-connect-key-btn">🔑 ${isVi() ? "Kết nối Gemini API Key" : "Connect Free Gemini API Key"}</button>
+               </div>`
         }
-        ${
-          hasSync
-            ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
-                 <input type="checkbox" id="ib-upload-drive" checked/>
-                 <span>${esc(tr("ib.saveDrive"))}</span>
-               </label>`
-            : ""
-        }
-        ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
-        <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>
-        <button type="button" class="btn btn-ghost btn-sm btn-block" id="ib-demo-btn">${esc(tr("ib.demoLink"))}</button>
+        <div class="flex-row" style="gap:8px;margin-top:4px">
+          <button type="button" class="btn btn-secondary btn-sm" id="ib-manual-btn" style="flex:1">✎ ${isVi() ? "Nhập tay chỉ số" : "Enter Manually"}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="ib-demo-btn" style="flex:1">📊 ${isVi() ? "Dùng phiếu mẫu" : "Sample Scan"}</button>
+        </div>
 
-        <details class="ib-advanced-details"${hasAnyKey ? "" : ""}>
+        <details class="ib-advanced-details">
           <summary class="small muted">${esc(tr("ib.advancedTitle"))}</summary>
           <div class="ib-advanced-body">
             ${
@@ -1801,23 +1813,49 @@
         }
       };
 
+      const connectKeyBtn = bodyEl.querySelector("#ib-connect-key-btn");
+      if (connectKeyBtn) {
+        connectKeyBtn.onclick = () => {
+          openGeminiKeyGuideModal(ctx, () => openInBodyScanModal(ctx, onDone));
+        };
+      }
+      const manualBtn = bodyEl.querySelector("#ib-manual-btn");
+      if (manualBtn) {
+        manualBtn.onclick = () => {
+          const st = ctx.getState();
+          const prof = (st.nutrition && st.nutrition.profile) || {};
+          const blank = I.normalizeScanRecord({
+            scan_date: Storage.todayIsoDate(),
+            weight_kg: prof.weight_kg || null,
+            pbf_pct: prof.body_fat_pct || null,
+          });
+          ctx.closeModal();
+          openInBodyReviewModal(ctx, blank, null, onDone);
+        };
+      }
+
       const libInput = bodyEl.querySelector("#ib-file-library");
       const camInput = bodyEl.querySelector("#ib-file-camera");
-      libInput.onchange = (e) => handleFile(e.target.files[0]);
-      camInput.onchange = (e) => handleFile(e.target.files[0]);
+      if (libInput) libInput.onchange = (e) => handleFile(e.target.files[0]);
+      if (camInput) camInput.onchange = (e) => handleFile(e.target.files[0]);
 
-      bodyEl.querySelector("#ib-dropzone").onclick = () => libInput.click();
-      bodyEl.querySelector("#ib-pick-library").onclick = () => libInput.click();
-      bodyEl.querySelector("#ib-take-photo").onclick = () => camInput.click();
+      const dropzone = bodyEl.querySelector("#ib-dropzone");
+      if (dropzone && libInput) dropzone.onclick = () => libInput.click();
+      const pickLib = bodyEl.querySelector("#ib-pick-library");
+      if (pickLib && libInput) pickLib.onclick = () => libInput.click();
+      const takePic = bodyEl.querySelector("#ib-take-photo");
+      if (takePic && camInput) takePic.onclick = () => camInput.click();
 
       const keyInput = bodyEl.querySelector("#ib-api-key");
       if (keyInput) {
         keyInput.onchange = () => {
           Gemini.setApiKey(keyInput.value.trim());
+          renderBody(root);
         };
       }
 
-      bodyEl.querySelector("#ib-analyze-btn").onclick = async () => {
+      const analyzeBtn = bodyEl.querySelector("#ib-analyze-btn");
+      if (analyzeBtn) analyzeBtn.onclick = async () => {
         if (!compressed) return;
         const overrideKey = keyInput ? keyInput.value.trim() : "";
         if (keyInput) Gemini.setApiKey(overrideKey);
@@ -1983,6 +2021,30 @@
           ${numField("ibr-sf-ll", tr("ib.leftLeg"), sf.left_leg, "0.1")}
           ${numField("ibr-sf-rl", tr("ib.rightLeg"), sf.right_leg, "0.1")}
         </div>
+        ${(() => {
+          const stPrev = ctx.getState();
+          const nutPrev = ensureNutritionState(stPrev);
+          const recGoal = I.recommendGoalFromInBody(wc);
+          const existingGoal = nutPrev.target && nutPrev.target.goal;
+          const diffGoal = Boolean(existingGoal && existingGoal !== recGoal);
+          const checkedAttr = diffGoal ? "" : "checked";
+          return `
+            <label class="card-flat flex-row small" style="gap:8px;margin-top:6px;cursor:pointer;align-items:flex-start">
+              <input type="checkbox" id="ibr-apply-goal" ${checkedAttr} style="margin-top:2px"/>
+              <span>
+                ${
+                  diffGoal
+                    ? isVi()
+                      ? `Chuyển mục tiêu dinh dưỡng sang gợi ý InBody (<strong>${esc(N.getGoalLabel(recGoal))}</strong>) — bỏ chọn để giữ nguyên <strong>${esc(N.getGoalLabel(existingGoal))}</strong>`
+                      : `Switch nutrition goal to InBody recommendation (<strong>${esc(N.getGoalLabel(recGoal))}</strong>) — leave unchecked to keep <strong>${esc(N.getGoalLabel(existingGoal))}</strong>`
+                    : isVi()
+                      ? `Áp dụng mục tiêu dinh dưỡng từ InBody (<strong>${esc(N.getGoalLabel(recGoal))}</strong>)`
+                      : `Apply InBody nutrition goal (<strong>${esc(N.getGoalLabel(recGoal))}</strong>)`
+                }
+              </span>
+            </label>
+          `;
+        })()}
         <button type="button" class="btn btn-primary btn-block" id="ibr-save-apply" style="margin-top:8px">${esc(tr("ib.saveApply"))}</button>
       </div>
       `,
@@ -2045,13 +2107,18 @@
           const analysis = I.analyzeInBodyScan(finalScan, nut.profile || {}, prevScan);
           finalScan.ai_insights = analysis.alerts;
           const summary = I.buildLatestSummary(finalScan, analysis, finalScan.id);
-          const newTarget = N.calculateNutritionTarget(nut.profile, analysis.suggested_goal, {
-            inbodyBmr: finalScan.metrics.bmr_kcal,
-          });
+          const applyGoalChk = root.querySelector("#ibr-apply-goal");
+          const shouldApplySuggestedGoal = !nut.target || Boolean(applyGoalChk && applyGoalChk.checked);
+          const activeGoalId = shouldApplySuggestedGoal ? analysis.suggested_goal : nut.target.goal;
+          const newTarget = shouldApplySuggestedGoal
+            ? N.calculateNutritionTarget(nut.profile, activeGoalId, {
+                inbodyBmr: finalScan.metrics.bmr_kcal,
+              })
+            : nut.target;
 
           state.inbodyScans.unshift(finalScan);
           nut.latestInbodySummary = summary;
-          nut.target = newTarget;
+          if (shouldApplySuggestedGoal) nut.target = newTarget;
           if (finalScan.metrics.weight_kg && Array.isArray(state.weightLog)) {
             state.weightLog.unshift({
               id: Storage.uid("wt"),
@@ -2067,7 +2134,7 @@
               scanId: finalScan.id,
               scanDoc: finalScan,
               profile: nut.profile,
-              nutritionTarget: newTarget,
+              nutritionTarget: nut.target,
               latestSummary: summary,
             });
           }
@@ -2076,11 +2143,15 @@
           uiState.subTab = "inbody";
           if (onDone) onDone();
           ctx.toast(
-            tr("ib.toastSaved", {
-              goal: N.getGoalLabel(analysis.suggested_goal),
-              kcal: newTarget.daily_calorie_target,
-              count: analysis.alerts.length,
-            })
+            shouldApplySuggestedGoal
+              ? tr("ib.toastSaved", {
+                  goal: N.getGoalLabel(activeGoalId),
+                  kcal: newTarget.daily_calorie_target,
+                  count: analysis.alerts.length,
+                })
+              : isVi()
+                ? `Đã lưu InBody • Giữ mục tiêu ${N.getGoalLabel(activeGoalId)} (${nut.target.daily_calorie_target} kcal) • ${analysis.alerts.length} lưu ý`
+                : `Saved InBody • Kept ${N.getGoalLabel(activeGoalId)} (${nut.target.daily_calorie_target} kcal) • ${analysis.alerts.length} alert(s)`
           );
         };
       }
@@ -2106,6 +2177,17 @@
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
         <div class="modal-body">
+          ${
+            !Gemini.getApiKey()
+              ? `<div class="card-flat flex-between" style="gap:10px;margin-bottom:10px;align-items:center;border-color:rgba(245,158,11,0.4)">
+                   <div class="small">
+                     <strong>${isVi() ? "Cần Gemini API Key (miễn phí)" : "Free Gemini API Key required"}</strong>
+                     <div class="muted">${isVi() ? "Kết nối 1 lần để AI ước tính calo & macro." : "Connect once to enable AI macro estimates."}</div>
+                   </div>
+                   <button type="button" class="btn btn-primary btn-sm" id="aql-connect-key" style="flex-shrink:0">${isVi() ? "Kết nối" : "Connect"}</button>
+                 </div>`
+              : ""
+          }
           <div class="form-group">
             <label class="form-label">${isVi() ? "Bữa ăn" : "Meal"}</label>
             <select id="aql-slot" class="select-input">
@@ -2129,6 +2211,10 @@
       (root) => {
         if (typeof ctx.enhanceSelects === "function") ctx.enhanceSelects(root);
         const slotSel = root.querySelector("#aql-slot");
+        const connectKeyBtn = root.querySelector("#aql-connect-key");
+        if (connectKeyBtn) {
+          connectKeyBtn.onclick = () => openGeminiKeyGuideModal(ctx, () => openAiQuickLogModal(ctx, dateStr, onDone));
+        }
         const photoInput = root.querySelector("#aql-photo");
         const photoPreview = root.querySelector("#aql-photo-preview");
         const resultEl = root.querySelector("#aql-result");
