@@ -161,6 +161,9 @@
     return Boolean(
       (st.workoutHistory && st.workoutHistory.length > 0) ||
         (st.weightLog && st.weightLog.length > 0) ||
+        (st.bodyMeasurements && st.bodyMeasurements.length > 0) ||
+        (st.runningShoes && st.runningShoes.length > 0) ||
+        (st.healthLogs && Object.keys(st.healthLogs).length > 0) ||
         (st.customExercises && st.customExercises.length > 0) ||
         (st.sessions && st.sessions.some((s) => !s.isDefault)) ||
         (st.plans && st.plans.length > 1) ||
@@ -193,14 +196,20 @@
     (localState.sessions || []).forEach((s) => sessionMap.set(s.id, s));
     (remoteState.sessions || []).forEach((s) => sessionMap.set(s.id, s));
 
-    // Preserve sharded local/remote nutrition dailyLogs, customFoods, and inbodyScans
+    // Preserve sharded local/remote nutrition dailyLogs, customFoods, savedMeals, inbodyScans, and P2 health hub logs
     const localNut = localState.nutrition || {};
     const remoteNut = remoteState.nutrition || {};
     const mergedDailyLogs = { ...(remoteNut.dailyLogs || {}), ...(localNut.dailyLogs || {}) };
     const mergedCustomFoods = mergeById(localNut.customFoods || [], remoteNut.customFoods || []);
+    const mergedSavedMeals = mergeById(localNut.savedMeals || [], remoteNut.savedMeals || []);
     const mergedScans = mergeById(localState.inbodyScans || [], remoteState.inbodyScans || []).sort((a, b) =>
       String(b.scan_date).localeCompare(String(a.scan_date))
     );
+    const mergedHealthLogs = { ...(remoteState.healthLogs || {}), ...(localState.healthLogs || {}) };
+    const mergedMeasurements = mergeById(localState.bodyMeasurements || [], remoteState.bodyMeasurements || []).sort(
+      (a, b) => String(b.date).localeCompare(String(a.date))
+    );
+    const mergedShoes = mergeById(localState.runningShoes || [], remoteState.runningShoes || []);
 
     return {
       ...localState,
@@ -212,12 +221,16 @@
       sessions: Array.from(sessionMap.values()),
       workoutHistory: mergedHistory,
       weightLog: mergedWeights,
+      healthLogs: mergedHealthLogs,
+      bodyMeasurements: mergedMeasurements,
+      runningShoes: mergedShoes,
       activeWorkout: localState.activeWorkout || remoteState.activeWorkout || null,
       nutrition: {
         ...localNut,
         ...remoteNut,
         profile: { ...(localNut.profile || {}), ...(remoteNut.profile || {}) },
         customFoods: mergedCustomFoods,
+        savedMeals: mergedSavedMeals,
         dailyLogs: mergedDailyLogs,
         latestInbodySummary: remoteNut.latestInbodySummary || localNut.latestInbodySummary || null,
       },

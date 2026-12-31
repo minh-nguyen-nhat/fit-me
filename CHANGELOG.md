@@ -2,6 +2,11 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v142 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Changed
+- **Firestore Security Rules (`firestore.rules`)**: extended strict `hasOnly` validators for all P1 & P2 synced fields — `fitnessProfile.run5kMin`, `settings.{showEco, onboardingDone, trainingStyle}`, `payload.{healthLogs, bodyMeasurements, runningShoes}`, and `workout_sync.{source, detail}` — while preserving owner-only isolation, immutability, size/enum bounds, and default-deny access control.
+- **Multi-Device Cloud Sync Merge (`js/firebase-sync.js`)**: updated `hasMeaningfulLocalData()` and `mergeStates()` to preserve and merge `healthLogs`, `bodyMeasurements`, `runningShoes`, and `nutrition.savedMeals` across devices; bumped PWA cache to `v142`.
+
 ## v141 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
 ### Added
 - **Daily Hydration & Morning Readiness Check-In (`js/health-hub.js`)**: added a 1-tap Hydration & Readiness card on `Plan` (`+250ml`, `+500ml`, `−250ml` undo with weight-based daily ml target) plus a fast check-in modal for sleep hours, readiness scale (`1–5`), joint/muscle soreness chips, and recovery notes.
