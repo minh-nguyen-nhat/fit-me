@@ -581,12 +581,306 @@
       is_custom: false,
       created_by: "system",
     },
+    // Everyday athlete snacks, fruits, hydration & popular VN staples (Phase P2)
+    {
+      id: "food-peanut-butter",
+      name: "Bơ đậu phộng (không đường)",
+      name_en: "Peanut Butter (Unsweetened)",
+      aliases: ["bo dau phong", "peanut butter", "pb"],
+      category: "plant_protein",
+      per_100g: { kcal: 588, p: 25.0, c: 20.0, f: 50.0, fiber: 6.0, co2e: 0.29 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-almonds",
+      name: "Hạt hạnh nhân (rang)",
+      name_en: "Roasted Almonds",
+      aliases: ["hanh nhan", "almonds", "nuts"],
+      category: "plant_protein",
+      per_100g: { kcal: 579, p: 21.2, c: 21.6, f: 49.9, fiber: 12.5, co2e: 0.23 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-chia-seeds",
+      name: "Hạt chia",
+      name_en: "Chia Seeds",
+      aliases: ["hat chia", "chia"],
+      category: "plant_protein",
+      per_100g: { kcal: 486, p: 16.5, c: 42.1, f: 30.7, fiber: 34.4, co2e: 0.12 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-protein-bar",
+      name: "Thanh Protein Bar",
+      name_en: "Protein Bar",
+      aliases: ["protein bar", "thanh protein", "energy bar"],
+      category: "supplement",
+      per_100g: { kcal: 365, p: 33.0, c: 36.0, f: 11.0, fiber: 8.0, co2e: 0.42 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-coconut-water",
+      name: "Nước dừa tươi",
+      name_en: "Fresh Coconut Water",
+      aliases: ["nuoc dua", "coconut water", "electrolyte"],
+      category: "veg_fruit",
+      per_100g: { kcal: 19, p: 0.7, c: 3.7, f: 0.2, fiber: 1.1, co2e: 0.04 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-apple",
+      name: "Táo tươi",
+      name_en: "Fresh Apple",
+      aliases: ["tao", "apple"],
+      category: "veg_fruit",
+      per_100g: { kcal: 52, p: 0.3, c: 13.8, f: 0.2, fiber: 2.4, co2e: 0.04 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-orange",
+      name: "Cam tươi",
+      name_en: "Fresh Orange",
+      aliases: ["cam", "orange"],
+      category: "veg_fruit",
+      per_100g: { kcal: 47, p: 0.9, c: 11.8, f: 0.1, fiber: 2.4, co2e: 0.04 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-watermelon",
+      name: "Dưa hấu",
+      name_en: "Watermelon",
+      aliases: ["dua hau", "watermelon"],
+      category: "veg_fruit",
+      per_100g: { kcal: 30, p: 0.6, c: 7.6, f: 0.2, fiber: 0.4, co2e: 0.04 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-potato-boiled",
+      name: "Khoai tây luộc",
+      name_en: "Boiled Potato",
+      aliases: ["khoai tay", "potato"],
+      category: "carb",
+      per_100g: { kcal: 87, p: 1.9, c: 20.1, f: 0.1, fiber: 1.8, co2e: 0.05 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-plain-yogurt",
+      name: "Sữa chua không đường",
+      name_en: "Plain Unsweetened Yogurt",
+      aliases: ["sua chua", "yogurt"],
+      category: "dairy",
+      per_100g: { kcal: 61, p: 3.5, c: 4.7, f: 3.3, fiber: 0.0, co2e: 0.22 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "vn-xoi-ga",
+      name: "Xôi gà xé",
+      name_en: "Sticky Rice w/ Shredded Chicken",
+      aliases: ["xoi ga", "xoi", "sticky rice"],
+      category: "carb",
+      per_100g: { kcal: 195, p: 9.8, c: 28.5, f: 4.5, fiber: 1.0, co2e: 0.38 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "vn-banh-cuon",
+      name: "Bánh cuốn chả lụa",
+      name_en: "Steamed Rice Rolls (Banh Cuon)",
+      aliases: ["banh cuon", "rice rolls"],
+      category: "carb",
+      per_100g: { kcal: 142, p: 6.8, c: 20.4, f: 3.6, fiber: 0.8, co2e: 0.35 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "vn-trung-vit-lon",
+      name: "Trứng vịt lộn",
+      name_en: "Balut (Fertilized Duck Egg)",
+      aliases: ["trung vit lon", "hot vit lon", "balut"],
+      category: "meat_white",
+      per_100g: { kcal: 182, p: 13.6, c: 1.5, f: 12.4, fiber: 0.0, co2e: 0.52 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-sardines",
+      name: "Cá mòi / Cá trích",
+      name_en: "Sardines",
+      aliases: ["ca moi", "ca trich", "sardines"],
+      category: "seafood",
+      per_100g: { kcal: 208, p: 24.6, c: 0.0, f: 11.5, fiber: 0.0, co2e: 0.34 },
+      is_custom: false,
+      created_by: "system",
+    },
+    {
+      id: "food-energy-gel",
+      name: "Gel năng lượng chạy bộ",
+      name_en: "Running Energy Gel",
+      aliases: ["energy gel", "gel chay bo", "gu gel"],
+      category: "supplement",
+      per_100g: { kcal: 312, p: 0.0, c: 78.0, f: 0.0, fiber: 0.0, co2e: 0.15 },
+      is_custom: false,
+      created_by: "system",
+    },
   ];
+
+  // Everyday serving presets so users can tap "1 egg", "1 bowl", "1 scoop", "1 bowl pho" instead of guessing grams
+  const FOOD_SERVINGS = {
+    "food-egg": [
+      { vi: "1 quả", en: "1 egg", g: 55 },
+      { vi: "2 quả", en: "2 eggs", g: 110 },
+      { vi: "3 quả", en: "3 eggs", g: 165 },
+    ],
+    "food-egg-white": [
+      { vi: "2 lòng trắng", en: "2 whites", g: 66 },
+      { vi: "4 lòng trắng", en: "4 whites", g: 132 },
+      { vi: "200g", en: "200g", g: 200 },
+    ],
+    "food-whey-protein": [
+      { vi: "1 muỗng", en: "1 scoop", g: 32 },
+      { vi: "1.5 muỗng", en: "1.5 scoops", g: 48 },
+      { vi: "2 muỗng", en: "2 scoops", g: 64 },
+    ],
+    "food-white-rice": [
+      { vi: "1 chén", en: "1 bowl", g: 150 },
+      { vi: "1.5 chén", en: "1.5 bowls", g: 225 },
+      { vi: "2 chén", en: "2 bowls", g: 300 },
+    ],
+    "food-brown-rice": [
+      { vi: "1 chén", en: "1 bowl", g: 150 },
+      { vi: "1.5 chén", en: "1.5 bowls", g: 225 },
+      { vi: "2 chén", en: "2 bowls", g: 300 },
+    ],
+    "food-sweet-potato": [
+      { vi: "1 củ nhỏ", en: "1 small", g: 120 },
+      { vi: "1 củ vừa", en: "1 medium", g: 180 },
+      { vi: "1 củ lớn", en: "1 large", g: 250 },
+    ],
+    "food-banana": [
+      { vi: "1 quả", en: "1 banana", g: 110 },
+      { vi: "2 quả", en: "2 bananas", g: 220 },
+    ],
+    "food-oats": [
+      { vi: "½ chén", en: "½ cup", g: 40 },
+      { vi: "1 chén", en: "1 cup", g: 80 },
+      { vi: "100g", en: "100g", g: 100 },
+    ],
+    "food-whole-wheat-bread": [
+      { vi: "1 lát", en: "1 slice", g: 35 },
+      { vi: "2 lát", en: "2 slices", g: 70 },
+      { vi: "3 lát", en: "3 slices", g: 105 },
+    ],
+    "food-avocado": [
+      { vi: "½ quả", en: "½ avocado", g: 75 },
+      { vi: "1 quả", en: "1 avocado", g: 150 },
+    ],
+    "food-greek-yogurt": [
+      { vi: "1 hộp nhỏ", en: "1 cup", g: 150 },
+      { vi: "200g", en: "200g", g: 200 },
+    ],
+    "food-soy-milk": [
+      { vi: "1 hộp/ly", en: "1 glass", g: 200 },
+      { vi: "300ml", en: "300ml", g: 300 },
+    ],
+    "food-fresh-milk": [
+      { vi: "1 hộp/ly", en: "1 glass", g: 220 },
+      { vi: "300ml", en: "300ml", g: 300 },
+    ],
+    "food-cheese-cheddar": [
+      { vi: "1 lát", en: "1 slice", g: 20 },
+      { vi: "2 lát", en: "2 slices", g: 40 },
+    ],
+    "food-tofu-firm": [
+      { vi: "1 miếng", en: "1 block", g: 120 },
+      { vi: "2 miếng", en: "2 blocks", g: 240 },
+    ],
+    "food-peanut-butter": [
+      { vi: "1 muỗng canh", en: "1 tbsp", g: 16 },
+      { vi: "2 muỗng canh", en: "2 tbsp", g: 32 },
+    ],
+    "food-almonds": [
+      { vi: "1 nắm nhỏ", en: "1 handful", g: 28 },
+      { vi: "50g", en: "50g", g: 50 },
+    ],
+    "food-chia-seeds": [
+      { vi: "1 muỗng canh", en: "1 tbsp", g: 12 },
+      { vi: "2 muỗng canh", en: "2 tbsp", g: 24 },
+    ],
+    "food-protein-bar": [
+      { vi: "1 thanh", en: "1 bar", g: 60 },
+    ],
+    "food-energy-gel": [
+      { vi: "1 gói", en: "1 packet", g: 32 },
+      { vi: "2 gói", en: "2 packets", g: 64 },
+    ],
+    "food-coconut-water": [
+      { vi: "1 trái / ly", en: "1 cup/coconut", g: 300 },
+      { vi: "500ml", en: "500ml", g: 500 },
+    ],
+    "food-apple": [
+      { vi: "1 quả vừa", en: "1 medium", g: 180 },
+    ],
+    "food-orange": [
+      { vi: "1 quả vừa", en: "1 medium", g: 150 },
+    ],
+    "food-plain-yogurt": [
+      { vi: "1 hộp", en: "1 cup", g: 100 },
+      { vi: "2 hộp", en: "2 cups", g: 200 },
+    ],
+    "vn-trung-vit-lon": [
+      { vi: "1 quả", en: "1 egg", g: 75 },
+      { vi: "2 quả", en: "2 eggs", g: 150 },
+    ],
+  };
+
+  function getServingsForFood(food) {
+    if (!food) return [];
+    const isVi = root.FitI18n ? root.FitI18n.isVi() : true;
+    const toList = (arr) => arr.map((s) => ({ label: isVi ? s.vi : s.en, g: s.g }));
+    if (FOOD_SERVINGS[food.id]) return toList(FOOD_SERVINGS[food.id]);
+    const id = String(food.id || "");
+    if (id.startsWith("vn-banh-mi")) {
+      return toList([{ vi: "1 ổ", en: "1 sandwich", g: 180 }, { vi: "½ ổ", en: "½ sandwich", g: 90 }]);
+    }
+    if (id.startsWith("vn-")) {
+      return toList([
+        { vi: "Nửa phần", en: "Half", g: 220 },
+        { vi: "1 phần/tô", en: "1 bowl/plate", g: 420 },
+        { vi: "Phần lớn", en: "Large", g: 550 },
+      ]);
+    }
+    if (food.category === "supplement") {
+      return toList([{ vi: "1 muỗng", en: "1 scoop", g: 32 }, { vi: "2 muỗng", en: "2 scoops", g: 64 }]);
+    }
+    if (food.category === "meat_red" || food.category === "meat_white" || food.category === "seafood") {
+      return toList([
+        { vi: "100g", en: "100g", g: 100 },
+        { vi: "1 miếng (150g)", en: "1 fillet (150g)", g: 150 },
+        { vi: "200g", en: "200g", g: 200 },
+      ]);
+    }
+    return toList([
+      { vi: "100g", en: "100g", g: 100 },
+      { vi: "150g", en: "150g", g: 150 },
+      { vi: "200g", en: "200g", g: 200 },
+    ]);
+  }
 
   root.FitFoodsSeed = {
     FOOD_CATEGORIES,
     SEED_FOODS,
     getCategoryLabel,
     getFoodName,
+    getServingsForFood,
   };
 })(typeof window !== "undefined" ? window : globalThis);

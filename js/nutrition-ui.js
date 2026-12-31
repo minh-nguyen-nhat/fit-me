@@ -68,7 +68,12 @@
   }
 
   function openSuggestedExerciseActionModal(ctx, exId, exName) {
-    const sessions = typeof ctx.getSessions === "function" ? ctx.getSessions() : [];
+    const rawSessions =
+      typeof ctx.getSessions === "function"
+        ? ctx.getSessions()
+        : (ctx.getState && ctx.getState().sessions) || [];
+    // Show custom sessions first (alongside default sessions) so user-built hybrid sessions are always easy to pick
+    const sessions = [...rawSessions].sort((a, b) => Number(Boolean(a && a.isDefault)) - Number(Boolean(b && b.isDefault)));
     const exObj =
       typeof ctx.getAllExercises === "function"
         ? (ctx.getAllExercises() || []).find((e) => e && e.id === exId)
@@ -79,9 +84,10 @@
       ? sessions
           .map((s) => {
             const exists = Array.isArray(s.exercises) && s.exercises.some((x) => x && x.exerciseId === exId);
+            const customTag = !s.isDefault ? ` <span class="badge badge-custom" style="font-size:9px;padding:1px 5px">${isVi() ? "Tự tạo" : "Custom"}</span>` : "";
             return `
           <button type="button" class="btn ${exists ? "btn-ghost" : "btn-secondary"} btn-sm btn-block" data-add-to-sess="${esc(s.id)}" ${exists ? "disabled" : ""} style="justify-content:space-between;margin-top:6px;${exists ? "opacity:0.65;cursor:default" : ""}">
-            <span>${esc(s.name)}</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}${customTag}</span>
             <span class="small ${exists ? "" : "dim"}" style="${exists ? "color:#22c55e;font-weight:700" : ""}">${exists ? esc(tr("ib.alreadyInSession")) : `${(s.exercises || []).length} ex +`}</span>
           </button>`;
           })
@@ -266,6 +272,24 @@
     return [...scans].sort((a, b) => String(b.scan_date || "").localeCompare(String(a.scan_date || "")))[0];
   }
 
+  function isEcoEnabled(state) {
+    return Boolean(state && state.settings && state.settings.showEco === true);
+  }
+
+  function toLocalIsoDate(dateVal) {
+    const dt = new Date(dateVal);
+    if (isNaN(dt.getTime())) return "";
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function getActualWorkoutsForDate(state, isoDate) {
+    if (!state || !Array.isArray(state.workoutHistory)) return [];
+    return state.workoutHistory.filter((w) => w && !w.isDemo && toLocalIsoDate(w.date) === isoDate);
+  }
+
   function ensureNutritionState(state) {
     if (!state.nutrition) {
       state.nutrition = {
@@ -273,11 +297,13 @@
         target: null,
         reduceOnRest: false,
         customFoods: [],
+        savedMeals: [],
         dailyLogs: {},
         latestInbodySummary: null,
       };
     }
     if (!Array.isArray(state.nutrition.customFoods)) state.nutrition.customFoods = [];
+    if (!Array.isArray(state.nutrition.savedMeals)) state.nutrition.savedMeals = [];
     if (!state.nutrition.dailyLogs) state.nutrition.dailyLogs = {};
     if (!Array.isArray(state.inbodyScans)) state.inbodyScans = [];
     if (!state.nutrition.latestInbodySummary && state.inbodyScans.length && I && typeof I.analyzeInBodyScan === "function") {
@@ -335,7 +361,12 @@
     }
     const log = nut.dailyLogs[isoDate];
     const sessions = getScheduledSessionsForDate(ctx, isoDate);
-    log.workout_sync = N.evaluateWorkoutSync(sessions, { reduceOnRest: Boolean(nut.reduceOnRest) });
+    const actualWorkouts = getActualWorkoutsForDate(state, isoDate);
+    log.workout_sync = N.evaluateWorkoutSync(sessions, {
+      reduceOnRest: Boolean(nut.reduceOnRest),
+      actualWorkouts,
+      weightKg: nut.profile && nut.profile.weight_kg,
+    });
     log.totals = N.calculateDailyTotals(log.meals);
     return log;
   }
@@ -469,7 +500,7 @@
     return `
       <div class="card nutrition-home-widget compact-plan-card">
         <div class="flex-between" style="gap:10px;align-items:center">
-          <div style="min-width:0;flex:1">
+          <button type="button" class="home-nut-clickable" id="home-open-nutrition" title="${esc(isVi() ? "Mở chi tiết dinh dưỡng" : "Open full nutrition log")}">
             <div class="flex-row" style="gap:6px;align-items:center;flex-wrap:wrap">
               <strong class="small">${esc(tr("home.nutTitle"))}</strong>
               <span class="nut-goal-chip">${esc(goalLabel)}</span>
@@ -486,8 +517,11 @@
               <div class="progress-track"><div class="progress-fill" style="width:${pPct}%;background:#38bdf8"></div></div>
               <div class="progress-track"><div class="progress-fill" style="width:${cPct}%;background:#eab308"></div></div>
             </div>
+          </button>
+          <div class="flex-row" style="gap:6px;flex-shrink:0">
+            <button type="button" class="btn btn-secondary btn-sm" id="home-quick-ai-meal" title="${esc(tr("nut.aiQuickLogTitle"))}">✨ AI</button>
+            <button type="button" class="btn btn-primary btn-sm" id="home-quick-log-meal">${esc(isVi() ? "+ Ghi bữa" : "+ Log")}</button>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="home-open-nutrition" style="flex-shrink:0">${esc(tr("home.nutOpen"))}</button>
         </div>
         ${
           alertCount > 0
@@ -500,6 +534,15 @@
         }
       </div>
     `;
+  }
+
+  function guessCurrentMealSlotId() {
+    const h = new Date().getHours();
+    if (h < 10) return "breakfast";
+    if (h < 14) return "lunch";
+    if (h < 17) return "snack";
+    if (h < 21) return "dinner";
+    return "snack";
   }
 
   // =========================================================================
@@ -594,6 +637,7 @@
     const prevLog = nut.dailyLogs[prevDate] || null;
     const effective = N.applyDynamicMacroSync(nut.target, log.workout_sync);
     const totals = log.totals;
+    const showEco = isEcoEnabled(state);
     const eco = N.getEcoStatus(totals.co2e_kg);
     const goalInfo = N.GOALS[nut.target.goal] || N.GOALS.recomp;
     const goalLabel = N.getGoalLabel(nut.target.goal);
@@ -614,6 +658,10 @@
       `;
     };
 
+    const isActualSync = log.workout_sync.source === "actual";
+    const rawDetail = log.workout_sync.detail || "";
+    const detailAlreadyInTitle = rawDetail && String(log.workout_sync.workout_title || "").includes("km") && rawDetail.includes("km") && !rawDetail.includes("•");
+    const actualDetail = rawDetail && !detailAlreadyInTitle ? ` (${rawDetail})` : "";
     const syncBanner =
       log.workout_sync.intensity === "rest"
         ? `<div class="workout-sync-banner is-rest">
@@ -629,15 +677,15 @@
           </div>`
         : log.workout_sync.extra_kcal !== 0
           ? `<div class="workout-sync-banner is-boost">
-              <span>🔥</span>
+              <span>${isActualSync ? "⚡" : "🔥"}</span>
               <div style="flex:1;min-width:0">
-                <strong class="small">${esc(log.workout_sync.workout_title)}</strong>
+                <strong class="small">${isActualSync ? (isVi() ? "Đã tập: " : "Logged: ") : ""}${esc(log.workout_sync.workout_title)}${esc(actualDetail)}</strong>
                 <span class="small"> → +${log.workout_sync.extra_kcal} kcal Carbs (+${log.workout_sync.extra_carbs_g}g)</span>
               </div>
             </div>`
           : `<div class="workout-sync-banner is-neutral">
-              <span>📅</span>
-              <span class="small">${esc(log.workout_sync.workout_title)} • ${esc(tr("nut.targetBase", { goal: goalLabel }))}</span>
+              <span>${isActualSync ? "✓" : "📅"}</span>
+              <span class="small">${isActualSync ? (isVi() ? "Đã tập: " : "Logged: ") : ""}${esc(log.workout_sync.workout_title)}${esc(actualDetail)} • ${esc(tr("nut.targetBase", { goal: goalLabel }))}</span>
             </div>`;
 
     const ecoPct = Math.min(100, Math.round((totals.co2e_kg / 7.5) * 100));
@@ -653,19 +701,21 @@
         ? items
             .map((it, idx) => {
               const foodObj = foodMap.get(it.food_id);
-              const swaps = foodObj ? N.findSmartSwaps(foodObj, it.weight_g, foods, 1) : [];
+              const swaps = showEco && foodObj ? N.findSmartSwaps(foodObj, it.weight_g, foods, 1) : [];
               const swap = swaps[0];
               const itemEco = N.getEcoStatus(it.co2e);
               const dispName = loggedItemName(it, foodMap);
               return `
                 <div class="meal-item-row">
                   <div style="min-width:0;flex:1">
-                    <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
-                      <strong class="small">${esc(dispName)}</strong>
-                      <span class="small dim">${it.weight_g}g</span>
-                      <span class="eco-dot eco-${itemEco.status}" title="${it.co2e} kg CO₂e"></span>
-                    </div>
-                    <div class="small muted">${it.kcal} kcal • P ${it.p}g • C ${it.c}g • F ${it.f}g • <span style="color:${itemEco.color}">${Number(it.co2e).toFixed(2)} kg CO₂e</span></div>
+                    <button type="button" class="meal-item-edit-btn" data-edit-meal="${slot.id}:${idx}" title="${esc(isVi() ? "Chạm để sửa khối lượng (g)" : "Tap to edit portion weight")}">
+                      <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
+                        <strong class="small">${esc(dispName)}</strong>
+                        <span class="meal-gram-pill">${it.weight_g}g ✎</span>
+                        ${showEco ? `<span class="eco-dot eco-${itemEco.status}" title="${it.co2e} kg CO₂e"></span>` : ""}
+                      </div>
+                      <div class="small muted">${it.kcal} kcal • P ${it.p}g • C ${it.c}g • F ${it.f}g${showEco ? ` • <span style="color:${itemEco.color}">${Number(it.co2e).toFixed(2)} kg CO₂e</span>` : ""}</div>
+                    </button>
                     ${
                       swap
                         ? `<button type="button" class="smart-swap-chip" data-swap-meal="${slot.id}:${idx}:${esc(swap.food.id)}:${swap.weight_g}">
@@ -686,9 +736,10 @@
           <div class="flex-between" style="margin-bottom:8px;gap:8px;align-items:flex-start">
             <div style="min-width:0;flex:1">
               <strong class="small" style="display:block">${slot.icon} ${esc(slotLabel)}</strong>
-              <span class="small dim" style="display:block;margin-top:1px">${slotKcal} kcal${slotCo2 > 0 ? ` • ${slotCo2} kg CO₂e` : ""}</span>
+              <span class="small dim" style="display:block;margin-top:1px">${slotKcal} kcal${showEco && slotCo2 > 0 ? ` • ${slotCo2} kg CO₂e` : ""}</span>
             </div>
-            <div class="flex-row" style="gap:6px;flex-shrink:0">
+            <div class="flex-row" style="gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+              ${items.length > 0 ? `<button type="button" class="btn btn-ghost btn-sm" data-save-combo="${slot.id}" title="${isVi() ? "Lưu thành combo bữa ăn" : "Save as reusable meal combo"}">★ ${isVi() ? "Lưu" : "Save"}</button>` : ""}
               ${canCopy ? `<button type="button" class="btn btn-ghost btn-sm" data-copy-meal="${slot.id}">${esc(tr("nut.copyYesterday"))}</button>` : ""}
               <button type="button" class="btn btn-secondary btn-sm" data-add-meal="${slot.id}">${esc(tr("nut.addFood"))}</button>
             </div>
@@ -713,7 +764,7 @@
           <div class="macro-bars-col">
             <div class="flex-between" style="margin-bottom:6px">
               <span class="badge" style="color:${goalInfo.color};border-color:${goalInfo.color}44">${esc(goalLabel)}</span>
-              <button type="button" class="inline-rest-link" id="nut-quick-scan">📸 ${esc(tr("nut.quickScan"))}</button>
+              <span class="small dim">${totals.calories} / ${effective.daily_calorie_target} kcal</span>
             </div>
             ${macroBar("Protein", totals.protein_g, effective.protein_g, "#38bdf8")}
             ${macroBar("Carbs", totals.carbs_g, effective.carbs_g, "#eab308")}
@@ -740,6 +791,7 @@
   // REPORT TAB: Carbon Footprint & Eco-Score Card
   // =========================================================================
   function renderEcoReportCardHtml(state) {
+    if (!isEcoEnabled(state)) return "";
     const nut = ensureNutritionState(state);
     const today = Storage.todayIsoDate();
     const logs = nut.dailyLogs || {};
@@ -832,6 +884,59 @@
     container.querySelectorAll("[data-add-meal]").forEach((btn) => {
       btn.onclick = () => openAddFoodModal(ctx, btn.dataset.addMeal, dateStr, () => renderNutritionView(container, ctx));
     });
+    container.querySelectorAll("[data-save-combo]").forEach((btn) => {
+      btn.onclick = () => {
+        const slotId = btn.dataset.saveCombo;
+        const items = Array.isArray(log.meals[slotId]) ? log.meals[slotId] : [];
+        if (!items.length) return;
+        const slotObj = N.MEAL_SLOTS.find((s) => s.id === slotId);
+        const defName = `${slotObj ? N.getMealSlotLabel(slotObj) : "Meal"} Combo`;
+        ctx.openModal(
+          `
+          <div class="modal-header">
+            <h3 class="modal-title">★ ${isVi() ? "Lưu Combo bữa ăn" : "Save Meal Combo"}</h3>
+            <button type="button" class="icon-btn" data-close-modal>✕</button>
+          </div>
+          <div class="modal-body" style="gap:10px">
+            <div class="small muted">${isVi() ? `Lưu ${items.length} món để thêm nhanh 1 chạm vào các ngày sau.` : `Save ${items.length} item(s) for 1-tap logging on future days.`}</div>
+            <div class="form-group">
+              <label class="form-label">${isVi() ? "Tên combo" : "Combo Name"}</label>
+              <input type="text" id="sc-name" class="text-input" value="${esc(defName)}" placeholder="${isVi() ? "VD: Bữa sáng chuẩn" : "e.g., High-Protein Breakfast"}"/>
+            </div>
+          </div>
+          <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button type="button" class="btn btn-secondary" data-close-modal>${isVi() ? "Hủy" : "Cancel"}</button>
+            <button type="button" class="btn btn-primary" id="sc-save">${isVi() ? "Lưu combo" : "Save Combo"}</button>
+          </div>
+          `,
+          (root) => {
+            const nameIn = root.querySelector("#sc-name");
+            root.querySelector("#sc-save").onclick = () => {
+              const name = (nameIn && nameIn.value.trim()) || defName;
+              const nut = ensureNutritionState(state);
+              nut.savedMeals.unshift({
+                id: Storage.uid("combo"),
+                name,
+                items: items.map((it) => ({
+                  food_id: it.food_id,
+                  name: it.name,
+                  weight_g: it.weight_g,
+                  kcal: it.kcal,
+                  p: it.p,
+                  c: it.c,
+                  f: it.f,
+                  co2e: it.co2e || 0,
+                })),
+              });
+              ctx.save();
+              ctx.closeModal();
+              ctx.toast(isVi() ? `Đã lưu combo "${name}"` : `Saved combo "${name}"`);
+            };
+          },
+          { isDialog: true }
+        );
+      };
+    });
     container.querySelectorAll("[data-copy-meal]").forEach((btn) => {
       btn.onclick = () => {
         const slotId = btn.dataset.copyMeal;
@@ -842,6 +947,12 @@
         persistDailyLog(ctx, dateStr, log);
         renderNutritionView(container, ctx);
         ctx.toast(tr("nut.toastCopied", { count: copied.length }));
+      };
+    });
+    container.querySelectorAll("[data-edit-meal]").forEach((btn) => {
+      btn.onclick = () => {
+        const [slotId, idxStr] = btn.dataset.editMeal.split(":");
+        openEditMealItemModal(ctx, slotId, Number(idxStr), dateStr, () => renderNutritionView(container, ctx));
       };
     });
     container.querySelectorAll("[data-del-meal]").forEach((btn) => {
@@ -869,12 +980,140 @@
   }
 
   // -------------------------------------------------------------------------
+  // MODAL: Edit Logged Food Portion (1-tap gram & serving adjustment)
+  // -------------------------------------------------------------------------
+  function openEditMealItemModal(ctx, slotId, idx, dateStr, onDone) {
+    const state = ctx.getState();
+    const log = getOrCreateDailyLog(ctx, dateStr);
+    const items = Array.isArray(log.meals[slotId]) ? log.meals[slotId] : [];
+    const item = items[idx];
+    if (!item) return;
+
+    const foods = getAllFoods(state);
+    const foodMap = new Map(foods.map((f) => [f.id, f]));
+    const foodObj = foodMap.get(item.food_id) || null;
+    const dispName = loggedItemName(item, foodMap);
+    const servings = foodObj && Seed && typeof Seed.getServingsForFood === "function" ? Seed.getServingsForFood(foodObj) : [];
+    const baseW = Math.max(1, Number(item.weight_g) || 100);
+    let weightG = baseW;
+
+    const computeForWeight = (w) => {
+      const safeW = Math.max(1, Math.round(Number(w) || 1));
+      if (foodObj) return N.calculateFoodItem(foodObj, safeW);
+      const ratio = safeW / baseW;
+      return {
+        food_id: item.food_id,
+        name: item.name,
+        weight_g: safeW,
+        kcal: Math.round((Number(item.kcal) || 0) * ratio),
+        p: Math.round((Number(item.p) || 0) * ratio * 10) / 10,
+        c: Math.round((Number(item.c) || 0) * ratio * 10) / 10,
+        f: Math.round((Number(item.f) || 0) * ratio * 10) / 10,
+        co2e: Math.round((Number(item.co2e) || 0) * ratio * 100) / 100,
+      };
+    };
+
+    const initialCalc = computeForWeight(weightG);
+
+    ctx.openModal(
+      `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">${esc(isVi() ? "Chỉnh sửa khẩu phần" : "Edit Portion")}</h3>
+            <p class="small muted" style="margin:2px 0 0">${esc(dispName)}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="card-flat" id="em-macro-preview" style="text-align:center">
+            <strong style="font-size:18px;color:var(--accent)">${initialCalc.kcal} kcal</strong>
+            <div class="small muted" style="margin-top:3px">P ${initialCalc.p}g • C ${initialCalc.c}g • F ${initialCalc.f}g</div>
+          </div>
+          ${
+            servings.length
+              ? `<div class="chip-scroll">
+                   ${servings
+                     .map(
+                       (sv) =>
+                         `<button type="button" class="filter-chip ${Number(weightG) === Number(sv.g) ? "active" : ""}" data-em-serv="${sv.g}">${esc(sv.label)} (${sv.g}g)</button>`
+                     )
+                     .join("")}
+                 </div>`
+              : ""
+          }
+          <div class="form-group">
+            <label class="form-label">${esc(tr("nut.weightLabel"))}</label>
+            <input type="text" inputmode="none" readonly id="em-weight" class="text-input numpad-field" style="text-align:center;font-weight:700;font-size:16px" value="${weightG}"/>
+          </div>
+        </div>
+        <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button type="button" class="btn btn-secondary" data-close-modal>${esc(isVi() ? "Hủy" : "Cancel")}</button>
+          <button type="button" class="btn btn-primary" id="em-save">${esc(isVi() ? "Cập nhật" : "Update")}</button>
+        </div>
+      `,
+      (root) => {
+        const wtIn = root.querySelector("#em-weight");
+        const previewEl = root.querySelector("#em-macro-preview");
+        const refreshPreview = (nextW) => {
+          weightG = Math.max(1, Math.min(5000, Math.round(Number(nextW) || 1)));
+          wtIn.value = String(weightG);
+          const calc = computeForWeight(weightG);
+          previewEl.innerHTML = `
+            <strong style="font-size:18px;color:var(--accent)">${calc.kcal} kcal</strong>
+            <div class="small muted" style="margin-top:3px">P ${calc.p}g • C ${calc.c}g • F ${calc.f}g</div>
+          `;
+          root.querySelectorAll("[data-em-serv]").forEach((b) => {
+            b.classList.toggle("active", Number(b.dataset.emServ) === weightG);
+          });
+        };
+
+        root.querySelectorAll("[data-em-serv]").forEach((b) => {
+          b.onclick = () => refreshPreview(Number(b.dataset.emServ));
+        });
+
+        if (typeof ctx.openNumpad === "function") {
+          wtIn.onclick = () =>
+            ctx.openNumpad({
+              label: tr("nut.weightLabel").replace(":", ""),
+              value: String(weightG),
+              unitSuffix: "g",
+              allowDecimal: false,
+              step: 10,
+              inputEl: wtIn,
+              onDone: (n) => refreshPreview(n),
+            });
+        } else {
+          wtIn.removeAttribute("readonly");
+          wtIn.setAttribute("type", "number");
+          wtIn.oninput = () => refreshPreview(wtIn.value);
+        }
+
+        root.querySelector("#em-save").onclick = () => {
+          const updated = computeForWeight(wtIn.value || weightG);
+          log.meals[slotId][idx] = {
+            item_id: item.item_id || Storage.uid("meal"),
+            ...updated,
+          };
+          persistDailyLog(ctx, dateStr, log);
+          ctx.closeModal();
+          if (onDone) onDone();
+          ctx.toast(isVi() ? `Đã cập nhật ${dispName} (${updated.weight_g}g)` : `Updated ${dispName} (${updated.weight_g}g)`);
+        };
+      },
+      { isDialog: true }
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // MODAL: Add Food (Instant Cache Search + Live Smart Swap)
   // -------------------------------------------------------------------------
   function openAddFoodModal(ctx, slotId, dateStr, onDone) {
     const state = ctx.getState();
-    const slot = N.MEAL_SLOTS.find((s) => s.id === slotId) || N.MEAL_SLOTS[0];
-    const slotLabel = N.getMealSlotLabel(slot);
+    const nut = ensureNutritionState(state);
+    const showEco = isEcoEnabled(state);
+    let activeSlotId = slotId || guessCurrentMealSlotId();
+    const getActiveSlot = () => N.MEAL_SLOTS.find((s) => s.id === activeSlotId) || N.MEAL_SLOTS[0];
+    const getActiveSlotLabel = () => N.getMealSlotLabel(getActiveSlot());
     const foods = getAllFoods(state);
     let selectedFood = null;
     let weightG = 150;
@@ -882,7 +1121,7 @@
     let cat = "all";
 
     const buildSwapBoxHtml = (swaps) => {
-      if (!swaps.length) return "";
+      if (!showEco || !swaps.length) return "";
       return `
         <div class="small bold" style="color:#22c55e;margin-bottom:4px">${esc(tr("nut.swapModalTitle"))}</div>
         ${swaps
@@ -906,6 +1145,55 @@
     const renderContent = (root) => {
       const listEl = root.querySelector("#af-list");
       const previewEl = root.querySelector("#af-preview");
+
+      if (cat === "saved_combos") {
+        const combos = nut.savedMeals || [];
+        listEl.innerHTML = combos.length
+          ? combos
+              .map((cb) => {
+                const cKcal = Math.round((cb.items || []).reduce((s, x) => s + (Number(x.kcal) || 0), 0));
+                const cP = Math.round((cb.items || []).reduce((s, x) => s + (Number(x.p) || 0), 0));
+                const summary = (cb.items || []).map((x) => `${x.name} (${x.weight_g}g)`).join(", ");
+                return `
+                  <div class="food-pick-row" style="justify-content:space-between;cursor:default">
+                    <div style="min-width:0;flex:1;text-align:left">
+                      <strong class="small">★ ${esc(cb.name)}</strong>
+                      <div class="small muted">${cKcal} kcal • P ${cP}g • ${(cb.items || []).length} ${isVi() ? "món" : "items"}</div>
+                      <div class="small dim" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(summary)}</div>
+                    </div>
+                    <div class="flex-row" style="gap:4px;flex-shrink:0">
+                      <button type="button" class="btn btn-primary btn-sm" data-use-combo="${esc(cb.id)}">+ ${isVi() ? "Thêm" : "Add"}</button>
+                      <button type="button" class="btn btn-ghost btn-sm" data-del-combo="${esc(cb.id)}" aria-label="Delete combo">✕</button>
+                    </div>
+                  </div>`;
+              })
+              .join("")
+          : `<div class="empty-inline small muted">${isVi() ? "Chưa có combo nào. Bấm ★ Lưu trên một bữa đã nhập để tạo combo dùng lại!" : "No saved combos yet. Tap ★ Save on any logged meal to reuse it in 1 tap!"}</div>`;
+
+        listEl.querySelectorAll("[data-use-combo]").forEach((b) => {
+          b.onclick = () => {
+            const cb = (nut.savedMeals || []).find((x) => x.id === b.dataset.useCombo);
+            if (!cb) return;
+            const log = getOrCreateDailyLog(ctx, dateStr);
+            const cloned = (cb.items || []).map((it) => ({ ...it, item_id: Storage.uid("meal") }));
+            log.meals[activeSlotId] = [...(log.meals[activeSlotId] || []), ...cloned];
+            persistDailyLog(ctx, dateStr, log);
+            ctx.closeModal();
+            if (onDone) onDone();
+            ctx.toast(isVi() ? `Đã thêm combo "${cb.name}"` : `Added combo "${cb.name}"`);
+          };
+        });
+        listEl.querySelectorAll("[data-del-combo]").forEach((b) => {
+          b.onclick = () => {
+            nut.savedMeals = (nut.savedMeals || []).filter((x) => x.id !== b.dataset.delCombo);
+            ctx.save();
+            renderContent(root);
+          };
+        });
+        previewEl.innerHTML = "";
+        return;
+      }
+
       const filtered = N.searchFoods(foods, searchQ, cat);
 
       listEl.innerHTML = filtered.length
@@ -918,10 +1206,10 @@
                   <div style="min-width:0;flex:1;text-align:left">
                     <div class="flex-row" style="gap:6px;align-items:center">
                       <strong class="small">${esc(foodDisplayName(f))}</strong>
-                      <span class="eco-dot eco-${eco.status}"></span>
+                      ${showEco ? `<span class="eco-dot eco-${eco.status}"></span>` : ""}
                       ${f.is_custom ? `<span class="badge" style="font-size:9px">${esc(tr("nut.customBadge"))}</span>` : ""}
                     </div>
-                    <div class="small dim">${f.per_100g.kcal} kcal • P ${f.per_100g.p} • C ${f.per_100g.c} • F ${f.per_100g.f} • ${f.per_100g.co2e} kg CO₂e/100g</div>
+                    <div class="small dim">${f.per_100g.kcal} kcal • P ${f.per_100g.p} • C ${f.per_100g.c} • F ${f.per_100g.f}${showEco ? ` • ${f.per_100g.co2e} kg CO₂e/100g` : " /100g"}</div>
                   </div>
                   <span class="small bold" style="color:var(--accent)">${isSel ? "✓" : "+"}</span>
                 </button>
@@ -933,6 +1221,10 @@
       listEl.querySelectorAll("[data-pick-food]").forEach((b) => {
         b.onclick = () => {
           selectedFood = foods.find((f) => f.id === b.dataset.pickFood) || null;
+          if (selectedFood && Seed && typeof Seed.getServingsForFood === "function") {
+            const presets = Seed.getServingsForFood(selectedFood);
+            if (presets.length) weightG = presets[0].g;
+          }
           renderContent(root);
         };
       });
@@ -944,7 +1236,8 @@
 
       const calc = N.calculateFoodItem(selectedFood, weightG);
       const eco = N.getEcoStatus(calc.co2e);
-      const swaps = N.findSmartSwaps(selectedFood, weightG, foods, 2);
+      const swaps = showEco ? N.findSmartSwaps(selectedFood, weightG, foods, 2) : [];
+      const servings = Seed && typeof Seed.getServingsForFood === "function" ? Seed.getServingsForFood(selectedFood) : [];
 
       previewEl.innerHTML = `
         <div class="af-selected-box">
@@ -953,12 +1246,24 @@
               <strong class="small">${esc(foodDisplayName(selectedFood))}</strong>
               <div class="small muted">${calc.kcal} kcal • P ${calc.p}g • C ${calc.c}g • F ${calc.f}g</div>
             </div>
-            <span class="eco-pill eco-${eco.status}">${calc.co2e.toFixed(2)} kg CO₂e</span>
+            ${showEco ? `<span class="eco-pill eco-${eco.status}">${calc.co2e.toFixed(2)} kg CO₂e</span>` : ""}
           </div>
+          ${
+            servings.length
+              ? `<div class="chip-scroll" style="margin-bottom:8px">
+                   ${servings
+                     .map(
+                       (sv) =>
+                         `<button type="button" class="filter-chip ${Number(weightG) === Number(sv.g) ? "active" : ""}" data-af-serv="${sv.g}">${esc(sv.label)} (${sv.g}g)</button>`
+                     )
+                     .join("")}
+                 </div>`
+              : ""
+          }
           <div class="flex-row" style="gap:8px;align-items:center">
             <label class="small bold" for="af-weight-in">${esc(tr("nut.weightLabel"))}</label>
             <input type="text" inputmode="none" readonly id="af-weight-in" class="text-input numpad-field" style="width:88px;padding:7px 10px;text-align:center" value="${weightG}"/>
-            <button type="button" class="btn btn-primary btn-sm" id="af-confirm-add" style="flex:1">${esc(tr("nut.addToSlot", { slot: slotLabel }))}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="af-confirm-add" style="flex:1">${esc(tr("nut.addToSlot", { slot: getActiveSlotLabel() }))}</button>
           </div>
           ${swaps.length ? `<div class="af-swap-box">${buildSwapBoxHtml(swaps)}</div>` : ""}
         </div>
@@ -994,7 +1299,14 @@
         if (swapBox) {
           if (html) {
             swapBox.innerHTML = html;
-            bindSwapButtons();
+            previewEl.querySelectorAll("[data-af-serv]").forEach((sb) => {
+        sb.onclick = () => {
+          const g = Number(sb.dataset.afServ) || weightG;
+          updateLivePreview(g);
+          previewEl.querySelectorAll("[data-af-serv]").forEach((x) => x.classList.toggle("active", Number(x.dataset.afServ) === g));
+        };
+      });
+      bindSwapButtons();
           } else {
             swapBox.remove();
           }
@@ -1003,7 +1315,14 @@
           newBox.className = "af-swap-box";
           newBox.innerHTML = html;
           previewEl.querySelector(".af-selected-box").appendChild(newBox);
-          bindSwapButtons();
+          previewEl.querySelectorAll("[data-af-serv]").forEach((sb) => {
+        sb.onclick = () => {
+          const g = Number(sb.dataset.afServ) || weightG;
+          updateLivePreview(g);
+          previewEl.querySelectorAll("[data-af-serv]").forEach((x) => x.classList.toggle("active", Number(x.dataset.afServ) === g));
+        };
+      });
+      bindSwapButtons();
         }
       };
       if (typeof ctx.openNumpad === "function") {
@@ -1025,12 +1344,20 @@
         wtIn.setAttribute("type", "number");
         wtIn.oninput = () => updateLivePreview(wtIn.value);
       }
+      previewEl.querySelectorAll("[data-af-serv]").forEach((sb) => {
+        sb.onclick = () => {
+          const g = Number(sb.dataset.afServ) || weightG;
+          updateLivePreview(g);
+          previewEl.querySelectorAll("[data-af-serv]").forEach((x) => x.classList.toggle("active", Number(x.dataset.afServ) === g));
+        };
+      });
       bindSwapButtons();
 
       previewEl.querySelector("#af-confirm-add").onclick = () => {
         const finalCalc = N.calculateFoodItem(selectedFood, Number(wtIn.value) || weightG);
         const log = getOrCreateDailyLog(ctx, dateStr);
-        log.meals[slotId].push({ item_id: Storage.uid("meal"), ...finalCalc });
+        if (!Array.isArray(log.meals[activeSlotId])) log.meals[activeSlotId] = [];
+        log.meals[activeSlotId].push({ item_id: Storage.uid("meal"), ...finalCalc });
         persistDailyLog(ctx, dateStr, log);
         ctx.closeModal();
         if (onDone) onDone();
@@ -1039,16 +1366,24 @@
     };
 
     const cats = Object.values((Seed && Seed.FOOD_CATEGORIES) || {});
+    const initSlot = getActiveSlot();
     ctx.openModal(
       `
       <div class="modal-header">
-        <h3 class="modal-title">${slot.icon} ${esc(tr("nut.addToSlot", { slot: slotLabel }))}</h3>
+        <h3 class="modal-title" id="af-modal-title">${initSlot.icon} ${esc(tr("nut.addToSlot", { slot: getActiveSlotLabel() }))}</h3>
         <button class="icon-btn" data-close-modal>✕</button>
       </div>
       <div class="modal-body" style="gap:10px">
+        <div class="chip-scroll" id="af-slot-bar" aria-label="${esc(isVi() ? "Chọn bữa ăn" : "Select meal slot")}">
+          ${N.MEAL_SLOTS.map(
+            (s) =>
+              `<button type="button" class="filter-chip ${s.id === activeSlotId ? "active" : ""}" data-af-slot="${esc(s.id)}">${s.icon} ${esc(N.getMealSlotLabel(s))}</button>`
+          ).join("")}
+        </div>
         <input type="search" id="af-search" class="text-input" placeholder="${esc(tr("nut.searchPlaceholder"))}"/>
         <div class="chip-scroll">
           <button type="button" class="filter-chip active" data-af-cat="all">${esc(tr("nut.allCats"))}</button>
+          <button type="button" class="filter-chip" data-af-cat="saved_combos">★ ${isVi() ? "Combo" : "Combos"} (${(nut.savedMeals || []).length})</button>
           ${cats.map((c) => `<button type="button" class="filter-chip" data-af-cat="${esc(c.id)}">${esc(catLabel(c))}</button>`).join("")}
         </div>
         <div id="af-list" class="food-pick-list"></div>
@@ -1056,6 +1391,17 @@
       </div>
       `,
       (root) => {
+        root.querySelectorAll("[data-af-slot]").forEach((sb) => {
+          sb.onclick = () => {
+            activeSlotId = sb.dataset.afSlot;
+            root.querySelectorAll("[data-af-slot]").forEach((x) => x.classList.toggle("active", x === sb));
+            const s = getActiveSlot();
+            const titleEl = root.querySelector("#af-modal-title");
+            if (titleEl) titleEl.textContent = `${s.icon} ${tr("nut.addToSlot", { slot: getActiveSlotLabel() })}`;
+            const confirmBtn = root.querySelector("#af-confirm-add");
+            if (confirmBtn) confirmBtn.textContent = tr("nut.addToSlot", { slot: getActiveSlotLabel() });
+          };
+        });
         root.querySelector("#af-search").oninput = (e) => {
           searchQ = e.target.value;
           renderContent(root);
@@ -1203,7 +1549,7 @@
             </select>
           </div>
           <div class="form-group"><label class="form-label">${esc(tr("setup.pbf"))}</label><input type="text" inputmode="none" readonly id="ns-pbf" class="text-input numpad-field" placeholder="17.2" value="${p.body_fat_pct ?? ""}"/></div>
-          <div class="form-group">
+          <div class="form-group" style="grid-column:1/-1">
             <label class="form-label">${esc(tr("setup.activity"))}</label>
             <select id="ns-activity" class="select-input">
               ${N.ACTIVITY_LEVELS.map((lv) => `<option value="${lv.value}" ${Number(p.activity_level) === lv.value ? "selected" : ""}>${esc(N.getActivityLabel(lv))}</option>`).join("")}
@@ -1244,11 +1590,11 @@
           <strong class="small">${esc(tr("setup.previewTitle"))}</strong>
           <span class="badge">${esc(methodNames[preview.bmr_method] || preview.bmr_method)}</span>
         </div>
-        <div class="mini-stat-grid-4">
+        <div class="mini-stat-grid-${isEcoEnabled(state) ? "4" : "3"}">
           <div class="mini-stat"><div class="mini-stat-label">BMR</div><div class="mini-stat-val">${preview.bmr_kcal}</div></div>
           <div class="mini-stat"><div class="mini-stat-label">TDEE</div><div class="mini-stat-val">${preview.tdee_kcal}</div></div>
           <div class="mini-stat"><div class="mini-stat-label">${esc(tr("setup.targetLabel"))}</div><div class="mini-stat-val" style="color:var(--accent)">${preview.daily_calorie_target}</div></div>
-          <div class="mini-stat"><div class="mini-stat-label">${esc(tr("setup.ecoGreen"))}</div><div class="mini-stat-val" style="color:#22c55e">&lt; ${preview.co2e_green_target_kg}</div></div>
+          ${isEcoEnabled(state) ? `<div class="mini-stat"><div class="mini-stat-label">${esc(tr("setup.ecoGreen"))}</div><div class="mini-stat-val" style="color:#22c55e">&lt; ${preview.co2e_green_target_kg}</div></div>` : ""}
         </div>
         <div class="macro-pill-row" style="margin-top:10px">
           <span class="macro-pill p">Protein <strong>${preview.protein_g}g</strong></span>
@@ -1257,6 +1603,29 @@
         </div>
         <button type="button" class="btn btn-primary btn-block" id="ns-save-btn" style="margin-top:12px">${esc(tr("setup.saveBtn"))}</button>
       </div>
+
+      ${(() => {
+        const bwLogs = [...(state.bodyWeightLogs || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        const measLogs = [...(state.bodyMeasurements || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        const latestBw = bwLogs[0] ? `${bwLogs[0].weight} kg` : (p.weight_kg ? `${p.weight_kg} kg` : "—");
+        const latestWaist = measLogs[0] && measLogs[0].waist ? `${measLogs[0].waist} cm` : "—";
+        return `
+          <div class="card compact-plan-card" style="margin-top:12px">
+            <div class="flex-between" style="gap:10px;align-items:center">
+              <div style="min-width:0;flex:1">
+                <strong class="small">📏 ${esc(isVi() ? "Cân nặng & Số đo cơ thể" : "Weight & Body Measurements")}</strong>
+                <div class="small muted" style="margin-top:3px">
+                  ${esc(isVi() ? "Cân nặng:" : "Weight:")} <strong>${esc(latestBw)}</strong> • ${esc(isVi() ? "Eo:" : "Waist:")} <strong>${esc(latestWaist)}</strong>
+                </div>
+              </div>
+              <div class="flex-row" style="gap:6px;flex-shrink:0">
+                <button type="button" class="btn btn-secondary btn-sm" id="ns-open-measure">${esc(isVi() ? "+ Đo" : "+ Measure")}</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="ns-open-report">${esc(isVi() ? "Biểu đồ →" : "Charts →")}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })()}
     `;
   }
 
@@ -1403,6 +1772,15 @@
       uiState.subTab = "dashboard";
       renderNutritionView(container, ctx);
     };
+
+    const measureBtn = container.querySelector("#ns-open-measure");
+    if (measureBtn && typeof ctx.openBodyMeasurements === "function") {
+      measureBtn.onclick = () => ctx.openBodyMeasurements(() => renderNutritionView(container, ctx));
+    }
+    const reportBtn = container.querySelector("#ns-open-report");
+    if (reportBtn && typeof ctx.openReportOverview === "function") {
+      reportBtn.onclick = () => ctx.openReportOverview();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1730,41 +2108,47 @@
       const bodyEl = root.querySelector("#ib-scan-body");
 
       bodyEl.innerHTML = `
-        <div class="form-group">
-          <label class="form-label">${esc(tr("ib.step1"))}</label>
-          <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
-          <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
-          <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
-            ${
-              compressed
-                ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
-                   <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
-                : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
-            }
-          </div>
-          <div class="ib-photo-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
-          </div>
-        </div>
         ${
           hasAnyKey
-            ? ""
-            : `<div class="card-flat small muted">${esc(tr("ib.keyMissingHint"))}</div>`
+            ? `<div class="form-group">
+                 <label class="form-label">${esc(tr("ib.step1"))}</label>
+                 <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
+                 <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
+                 <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
+                   ${
+                     compressed
+                       ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
+                          <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
+                       : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
+                   }
+                 </div>
+                 <div class="ib-photo-actions">
+                   <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
+                 </div>
+               </div>
+               ${
+                 hasSync
+                   ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
+                        <input type="checkbox" id="ib-upload-drive" checked/>
+                        <span>${esc(tr("ib.saveDrive"))}</span>
+                      </label>`
+                   : ""
+               }
+               ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
+               <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>`
+            : `<div class="card-flat" style="display:flex;flex-direction:column;gap:8px">
+                 <div class="small bold">${isVi() ? "Cần Gemini API Key miễn phí để quét ảnh InBody tự động" : "Free Gemini API key needed for automatic photo scanning"}</div>
+                 <div class="small muted">${isVi() ? "Bạn có thể kết nối API key (miễn phí từ Google AI Studio), nhập tay chỉ số phiếu InBody, hoặc xem thử phiếu mẫu." : "Connect your free Google AI Studio key to scan photos, enter metrics manually, or explore a sample scan."}</div>
+                 <button type="button" class="btn btn-primary btn-block" id="ib-connect-key-btn">🔑 ${isVi() ? "Kết nối Gemini API Key" : "Connect Free Gemini API Key"}</button>
+               </div>`
         }
-        ${
-          hasSync
-            ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
-                 <input type="checkbox" id="ib-upload-drive" checked/>
-                 <span>${esc(tr("ib.saveDrive"))}</span>
-               </label>`
-            : ""
-        }
-        ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
-        <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>
-        <button type="button" class="btn btn-ghost btn-sm btn-block" id="ib-demo-btn">${esc(tr("ib.demoLink"))}</button>
+        <div class="flex-row" style="gap:8px;margin-top:4px">
+          <button type="button" class="btn btn-secondary btn-sm" id="ib-manual-btn" style="flex:1">✎ ${isVi() ? "Nhập tay chỉ số" : "Enter Manually"}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="ib-demo-btn" style="flex:1">📊 ${isVi() ? "Dùng phiếu mẫu" : "Sample Scan"}</button>
+        </div>
 
-        <details class="ib-advanced-details"${hasAnyKey ? "" : ""}>
+        <details class="ib-advanced-details">
           <summary class="small muted">${esc(tr("ib.advancedTitle"))}</summary>
           <div class="ib-advanced-body">
             ${
@@ -1801,23 +2185,49 @@
         }
       };
 
+      const connectKeyBtn = bodyEl.querySelector("#ib-connect-key-btn");
+      if (connectKeyBtn) {
+        connectKeyBtn.onclick = () => {
+          openGeminiKeyGuideModal(ctx, () => openInBodyScanModal(ctx, onDone));
+        };
+      }
+      const manualBtn = bodyEl.querySelector("#ib-manual-btn");
+      if (manualBtn) {
+        manualBtn.onclick = () => {
+          const st = ctx.getState();
+          const prof = (st.nutrition && st.nutrition.profile) || {};
+          const blank = I.normalizeScanRecord({
+            scan_date: Storage.todayIsoDate(),
+            weight_kg: prof.weight_kg || null,
+            pbf_pct: prof.body_fat_pct || null,
+          });
+          ctx.closeModal();
+          openInBodyReviewModal(ctx, blank, null, onDone);
+        };
+      }
+
       const libInput = bodyEl.querySelector("#ib-file-library");
       const camInput = bodyEl.querySelector("#ib-file-camera");
-      libInput.onchange = (e) => handleFile(e.target.files[0]);
-      camInput.onchange = (e) => handleFile(e.target.files[0]);
+      if (libInput) libInput.onchange = (e) => handleFile(e.target.files[0]);
+      if (camInput) camInput.onchange = (e) => handleFile(e.target.files[0]);
 
-      bodyEl.querySelector("#ib-dropzone").onclick = () => libInput.click();
-      bodyEl.querySelector("#ib-pick-library").onclick = () => libInput.click();
-      bodyEl.querySelector("#ib-take-photo").onclick = () => camInput.click();
+      const dropzone = bodyEl.querySelector("#ib-dropzone");
+      if (dropzone && libInput) dropzone.onclick = () => libInput.click();
+      const pickLib = bodyEl.querySelector("#ib-pick-library");
+      if (pickLib && libInput) pickLib.onclick = () => libInput.click();
+      const takePic = bodyEl.querySelector("#ib-take-photo");
+      if (takePic && camInput) takePic.onclick = () => camInput.click();
 
       const keyInput = bodyEl.querySelector("#ib-api-key");
       if (keyInput) {
         keyInput.onchange = () => {
           Gemini.setApiKey(keyInput.value.trim());
+          renderBody(root);
         };
       }
 
-      bodyEl.querySelector("#ib-analyze-btn").onclick = async () => {
+      const analyzeBtn = bodyEl.querySelector("#ib-analyze-btn");
+      if (analyzeBtn) analyzeBtn.onclick = async () => {
         if (!compressed) return;
         const overrideKey = keyInput ? keyInput.value.trim() : "";
         if (keyInput) Gemini.setApiKey(overrideKey);
@@ -1983,6 +2393,30 @@
           ${numField("ibr-sf-ll", tr("ib.leftLeg"), sf.left_leg, "0.1")}
           ${numField("ibr-sf-rl", tr("ib.rightLeg"), sf.right_leg, "0.1")}
         </div>
+        ${(() => {
+          const stPrev = ctx.getState();
+          const nutPrev = ensureNutritionState(stPrev);
+          const recGoal = I.recommendGoalFromInBody(wc);
+          const existingGoal = nutPrev.target && nutPrev.target.goal;
+          const diffGoal = Boolean(existingGoal && existingGoal !== recGoal);
+          const checkedAttr = diffGoal ? "" : "checked";
+          return `
+            <label class="card-flat flex-row small" style="gap:8px;margin-top:6px;cursor:pointer;align-items:flex-start">
+              <input type="checkbox" id="ibr-apply-goal" ${checkedAttr} style="margin-top:2px"/>
+              <span>
+                ${
+                  diffGoal
+                    ? isVi()
+                      ? `Chuyển mục tiêu dinh dưỡng sang gợi ý InBody (<strong>${esc(N.getGoalLabel(recGoal))}</strong>) — bỏ chọn để giữ nguyên <strong>${esc(N.getGoalLabel(existingGoal))}</strong>`
+                      : `Switch nutrition goal to InBody recommendation (<strong>${esc(N.getGoalLabel(recGoal))}</strong>) — leave unchecked to keep <strong>${esc(N.getGoalLabel(existingGoal))}</strong>`
+                    : isVi()
+                      ? `Áp dụng mục tiêu dinh dưỡng từ InBody (<strong>${esc(N.getGoalLabel(recGoal))}</strong>)`
+                      : `Apply InBody nutrition goal (<strong>${esc(N.getGoalLabel(recGoal))}</strong>)`
+                }
+              </span>
+            </label>
+          `;
+        })()}
         <button type="button" class="btn btn-primary btn-block" id="ibr-save-apply" style="margin-top:8px">${esc(tr("ib.saveApply"))}</button>
       </div>
       `,
@@ -2045,13 +2479,18 @@
           const analysis = I.analyzeInBodyScan(finalScan, nut.profile || {}, prevScan);
           finalScan.ai_insights = analysis.alerts;
           const summary = I.buildLatestSummary(finalScan, analysis, finalScan.id);
-          const newTarget = N.calculateNutritionTarget(nut.profile, analysis.suggested_goal, {
-            inbodyBmr: finalScan.metrics.bmr_kcal,
-          });
+          const applyGoalChk = root.querySelector("#ibr-apply-goal");
+          const shouldApplySuggestedGoal = !nut.target || Boolean(applyGoalChk && applyGoalChk.checked);
+          const activeGoalId = shouldApplySuggestedGoal ? analysis.suggested_goal : nut.target.goal;
+          const newTarget = shouldApplySuggestedGoal
+            ? N.calculateNutritionTarget(nut.profile, activeGoalId, {
+                inbodyBmr: finalScan.metrics.bmr_kcal,
+              })
+            : nut.target;
 
           state.inbodyScans.unshift(finalScan);
           nut.latestInbodySummary = summary;
-          nut.target = newTarget;
+          if (shouldApplySuggestedGoal) nut.target = newTarget;
           if (finalScan.metrics.weight_kg && Array.isArray(state.weightLog)) {
             state.weightLog.unshift({
               id: Storage.uid("wt"),
@@ -2067,7 +2506,7 @@
               scanId: finalScan.id,
               scanDoc: finalScan,
               profile: nut.profile,
-              nutritionTarget: newTarget,
+              nutritionTarget: nut.target,
               latestSummary: summary,
             });
           }
@@ -2076,11 +2515,15 @@
           uiState.subTab = "inbody";
           if (onDone) onDone();
           ctx.toast(
-            tr("ib.toastSaved", {
-              goal: N.getGoalLabel(analysis.suggested_goal),
-              kcal: newTarget.daily_calorie_target,
-              count: analysis.alerts.length,
-            })
+            shouldApplySuggestedGoal
+              ? tr("ib.toastSaved", {
+                  goal: N.getGoalLabel(activeGoalId),
+                  kcal: newTarget.daily_calorie_target,
+                  count: analysis.alerts.length,
+                })
+              : isVi()
+                ? `Đã lưu InBody • Giữ mục tiêu ${N.getGoalLabel(activeGoalId)} (${nut.target.daily_calorie_target} kcal) • ${analysis.alerts.length} lưu ý`
+                : `Saved InBody • Kept ${N.getGoalLabel(activeGoalId)} (${nut.target.daily_calorie_target} kcal) • ${analysis.alerts.length} alert(s)`
           );
         };
       }
@@ -2094,7 +2537,7 @@
     let imgData = null;
     let estimate = null;
     const slots = N.MEAL_SLOTS || [];
-    let selectedSlot = "lunch";
+    let selectedSlot = guessCurrentMealSlotId();
 
     ctx.openModal(
       `
@@ -2106,6 +2549,17 @@
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
         <div class="modal-body">
+          ${
+            !Gemini.getApiKey()
+              ? `<div class="card-flat flex-between" style="gap:10px;margin-bottom:10px;align-items:center;border-color:rgba(245,158,11,0.4)">
+                   <div class="small">
+                     <strong>${isVi() ? "Cần Gemini API Key (miễn phí)" : "Free Gemini API Key required"}</strong>
+                     <div class="muted">${isVi() ? "Kết nối 1 lần để AI ước tính calo & macro." : "Connect once to enable AI macro estimates."}</div>
+                   </div>
+                   <button type="button" class="btn btn-primary btn-sm" id="aql-connect-key" style="flex-shrink:0">${isVi() ? "Kết nối" : "Connect"}</button>
+                 </div>`
+              : ""
+          }
           <div class="form-group">
             <label class="form-label">${isVi() ? "Bữa ăn" : "Meal"}</label>
             <select id="aql-slot" class="select-input">
@@ -2129,6 +2583,10 @@
       (root) => {
         if (typeof ctx.enhanceSelects === "function") ctx.enhanceSelects(root);
         const slotSel = root.querySelector("#aql-slot");
+        const connectKeyBtn = root.querySelector("#aql-connect-key");
+        if (connectKeyBtn) {
+          connectKeyBtn.onclick = () => openGeminiKeyGuideModal(ctx, () => openAiQuickLogModal(ctx, dateStr, onDone));
+        }
         const photoInput = root.querySelector("#aql-photo");
         const photoPreview = root.querySelector("#aql-photo-preview");
         const resultEl = root.querySelector("#aql-result");
@@ -2263,6 +2721,8 @@
     openInBodyScanModal,
     openInBodyAlertsSheet,
     openAiQuickLogModal,
+    openAddFoodModal,
+    guessCurrentMealSlotId,
     setSubTab: (t, opts = {}) => {
       uiState.subTab = t;
       uiState.scrollToAlerts = Boolean(opts && opts.scrollToAlerts);

@@ -127,9 +127,9 @@
         const pct = round1(trunkFatRatio * 100);
         const visceralSafeNote =
           visceralFat != null && visceralFat < 10
-            ? `Mỡ dưới da an toàn (Mỡ nội tạng Level ${visceralFat} < 10).`
+            ? `Mỡ dưới da an toàn (Mỡ nội tạng Mức ${visceralFat} < 10).`
             : visceralFat != null
-              ? `Lưu ý mỡ nội tạng cao (Level ${visceralFat} ≥ 10).`
+              ? `Lưu ý mỡ nội tạng cao (Mức ${visceralFat} ≥ 10).`
               : "Kiểm tra thêm chỉ số mỡ nội tạng định kỳ.";
         const visceralSafeNoteEn =
           visceralFat != null && visceralFat < 10
@@ -149,7 +149,7 @@
           rule_text_en: "Keep Interval Run (Zone 5), 15 min incline walk, and prioritize weighted core work.",
           note_badge: visceralFat != null && visceralFat < 10 ? "Mỡ dưới da an toàn" : null,
           note_badge_en: visceralFat != null && visceralFat < 10 ? "Safe subcutaneous" : null,
-          suggested_exercises: ["Interval Run (Zone 5)", "Incline Treadmill Walk (15p)", "Hanging Leg Raise", "Cable Crunch", "L-Sit"],
+          suggested_exercises: ["Interval Run (Zone 5)", "Incline Treadmill Walk (15m)", "Hanging Leg Raise", "Cable Crunch", "L-Sit"],
           suggested_exercise_ids: ["treadmill-sprint-intervals", "treadmill-incline-walk", "hanging-leg-raise", "cable-kneeling-crunch", "parallel-bar-l-sit-hold"],
           workout_tags: ["core", "abs", "cardio", "run", "upper", "lower", "full"],
           applied: true,
@@ -266,9 +266,9 @@
         id: "alert-visceral-fat",
         type: "visceral_fat",
         severity: "high",
-        title: `Mỡ nội tạng cao (Level ${visceralFat})`,
+        title: `Mỡ nội tạng cao (Mức ${visceralFat})`,
         title_en: `Elevated Visceral Fat (Level ${visceralFat})`,
-        message: `Mỡ nội tạng đạt Level ${visceralFat} (ngưỡng an toàn < 10).`,
+        message: `Mỡ nội tạng đạt Mức ${visceralFat} (ngưỡng an toàn < 10).`,
         message_en: `Visceral fat is Level ${visceralFat} (healthy target < 10).`,
         rule_text: "Ưu tiên đi bộ dốc / Cardio Zone 2–5 đều đặn 3–4 buổi/tuần và giảm đường tinh luyện.",
         rule_text_en: "Prioritize brisk incline walking / Zone 2–5 cardio 3–4x weekly and cut refined sugars.",

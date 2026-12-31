@@ -64,14 +64,19 @@ rules_version = '2';
 //       - settings: map (optional) with allowed keys:
 //           - unit: string ('kg' | 'lb')
 //           - theme: string ('dark' | 'light')
+//           - language: string ('auto' | 'en' | 'vi')
 //           - targetWeight: number (> 0, <= 1000) or null
 //           - soundEnabled: bool
+//           - showEco: bool
+//           - onboardingDone: bool
+//           - trainingStyle: string ('gym' | 'hybrid' | 'calisthenics' | 'running')
 //           - barbellWeightKg: number (0..500)
 //           - dumbbellHandleKg: number (0..200)
 //           - fitnessProfile: map with allowed keys:
-//               - deadliftKg: string (max 32 chars)
-//               - pushups: string (max 32 chars)
-//               - pullups: string (max 32 chars)
+//               - deadliftKg: string (0..32 chars)
+//               - pushups: string (0..32 chars)
+//               - pullups: string (0..32 chars)
+//               - run5kMin: string (0..32 chars)
 //           - activePlanId: string (max 128 chars) or null
 //           - guidedRestSec: number (0..600)
 //           - level: string ('easy' | 'medium' | 'hard')
@@ -81,8 +86,11 @@ rules_version = '2';
 //       - plans: list (optional, max 100 entries)
 //       - workoutHistory: list (optional, max 5000 entries)
 //       - weightLog: list (optional, max 5000 entries)
+//       - healthLogs: map (optional, max 1500 entries, keyed by YYYY-MM-DD storing hydration/sleep/readiness/soreness)
+//       - bodyMeasurements: list (optional, max 2000 entries of { id, date, waistCm, chestCm, armCm, thighCm, note })
+//       - runningShoes: list (optional, max 100 entries of { id, name, initialKm, maxKm, active })
 //       - activeWorkout: map (optional, max 50 keys) or null
-//       - nutrition: map (optional, max 20 keys)
+//       - nutrition: map (optional, max 20 keys; includes profile, target, reduceOnRest, customFoods, savedMeals, latestInbodySummary)
 //       - inbodyScans: list (optional, max 500 entries)
 //
 // Collection: users/{userId}/workout_months
@@ -102,6 +110,8 @@ rules_version = '2';
 //       - intensity: string ('rest' | 'light' | 'moderate' | 'heavy')
 //       - extra_kcal: number (-2000..5000)
 //       - extra_carbs_g: number (-500..1500)
+//       - source: string (optional, 'actual' | 'scheduled')
+//       - detail: string (optional, 0..200 chars)
 //   - totals: map (optional) with allowed keys:
 //       - calories: number (0..30000)
 //       - protein_g: number (0..2000)
@@ -160,7 +170,8 @@ rules_version = '2';
 // Notes / Known Boundaries:
 //   - Firestore Security Rules (CEL) cannot iterate dynamically sized lists/maps,
 //     so nested entries inside customExercises, sessions, plans, workoutHistory,
-//     workout_months.workouts, weightLog, exerciseNotes, activeWorkout, nutrition,
+//     workout_months.workouts, weightLog, healthLogs, bodyMeasurements, runningShoes,
+//     exerciseNotes, activeWorkout, nutrition (including savedMeals/customFoods),
 //     inbodyScans, meals.*, active_alerts, ai_insights, and aliases are bounded by
 //     container size limits plus Firestore's 1 MiB document size limit rather than
 //     per-element schemas.
@@ -305,10 +316,11 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidFitnessProfile(profile) {
-      return isValidMap(profile, ['deadliftKg', 'pushups', 'pullups']) &&
+      return isValidMap(profile, ['deadliftKg', 'pushups', 'pullups', 'run5kMin']) &&
         isValidOptionalString(profile, 'deadliftKg', 0, 32) &&
         isValidOptionalString(profile, 'pushups', 0, 32) &&
-        isValidOptionalString(profile, 'pullups', 0, 32);
+        isValidOptionalString(profile, 'pullups', 0, 32) &&
+        isValidOptionalString(profile, 'run5kMin', 0, 32);
     }
 
     function isValidSettings(settings) {
@@ -318,6 +330,9 @@ service cloud.firestore {
           'language',
           'targetWeight',
           'soundEnabled',
+          'showEco',
+          'onboardingDone',
+          'trainingStyle',
           'barbellWeightKg',
           'dumbbellHandleKg',
           'fitnessProfile',
@@ -332,6 +347,11 @@ service cloud.firestore {
           settings.targetWeight == null ||
           (settings.targetWeight is number && settings.targetWeight > 0 && settings.targetWeight <= 1000)) &&
         (!('soundEnabled' in settings) || settings.soundEnabled is bool) &&
+        (!('showEco' in settings) || settings.showEco is bool) &&
+        (!('onboardingDone' in settings) || settings.onboardingDone is bool) &&
+        (!('trainingStyle' in settings) ||
+          (settings.trainingStyle is string &&
+           settings.trainingStyle in ['gym', 'hybrid', 'calisthenics', 'running'])) &&
         (!('barbellWeightKg' in settings) ||
           (settings.barbellWeightKg is number && settings.barbellWeightKg >= 0 && settings.barbellWeightKg <= 500)) &&
         (!('dumbbellHandleKg' in settings) ||
@@ -354,6 +374,9 @@ service cloud.firestore {
           'plans',
           'workoutHistory',
           'weightLog',
+          'healthLogs',
+          'bodyMeasurements',
+          'runningShoes',
           'activeWorkout',
           'nutrition',
           'inbodyScans'
@@ -368,6 +391,10 @@ service cloud.firestore {
         (!('plans' in payload) || isValidList(payload.plans, 100)) &&
         (!('workoutHistory' in payload) || isValidList(payload.workoutHistory, 5000)) &&
         (!('weightLog' in payload) || isValidList(payload.weightLog, 5000)) &&
+        (!('healthLogs' in payload) ||
+          (payload.healthLogs is map && payload.healthLogs.size() <= 1500)) &&
+        (!('bodyMeasurements' in payload) || isValidList(payload.bodyMeasurements, 2000)) &&
+        (!('runningShoes' in payload) || isValidList(payload.runningShoes, 100)) &&
         (!('activeWorkout' in payload) ||
           payload.activeWorkout == null ||
           (payload.activeWorkout is map && payload.activeWorkout.size() <= 50)) &&
@@ -389,11 +416,14 @@ service cloud.firestore {
 
     function isValidWorkoutSync(sync) {
       return sync == null ||
-        (isValidMap(sync, ['workout_title', 'intensity', 'extra_kcal', 'extra_carbs_g']) &&
+        (isValidMap(sync, ['workout_title', 'intensity', 'extra_kcal', 'extra_carbs_g', 'source', 'detail']) &&
          isValidOptionalString(sync, 'workout_title', 0, 200) &&
          (!('intensity' in sync) || sync.intensity in ['rest', 'light', 'moderate', 'heavy']) &&
          isValidOptionalNumberRange(sync, 'extra_kcal', -2000, 5000) &&
-         isValidOptionalNumberRange(sync, 'extra_carbs_g', -500, 1500));
+         isValidOptionalNumberRange(sync, 'extra_carbs_g', -500, 1500) &&
+         (!('source' in sync) ||
+           (sync.source is string && sync.source in ['actual', 'scheduled'])) &&
+         isValidOptionalString(sync, 'detail', 0, 200));
     }
 
     function isValidUserProfile(profile) {

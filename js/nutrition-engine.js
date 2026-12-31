@@ -67,7 +67,7 @@
   };
 
   const MEAL_SLOTS = [
-    { id: "pre_workout", label: "Pre-workout", enLabel: "Pre-workout", icon: "⚡" },
+    { id: "pre_workout", label: "Trước tập", enLabel: "Pre-workout", icon: "⚡" },
     { id: "breakfast", label: "Bữa sáng", enLabel: "Breakfast", icon: "🌅" },
     { id: "lunch", label: "Bữa trưa", enLabel: "Lunch", icon: "☀️" },
     { id: "dinner", label: "Bữa tối", enLabel: "Dinner", icon: "🌙" },
@@ -206,10 +206,64 @@
   }
 
   /**
-   * Detect workout intensity from a Fit Me session object or label.
-   * Returns { workout_title, intensity: "rest"|"light"|"moderate"|"heavy", extra_kcal, extra_carbs_g }
+   * Detect workout intensity from actual logged workouts on the date (preferred)
+   * or fallback to scheduled Fit Me session metadata.
+   * Returns { workout_title, intensity: "rest"|"light"|"moderate"|"heavy", extra_kcal, extra_carbs_g, source, detail }
    */
   function evaluateWorkoutSync(sessions = [], options = {}) {
+    const actualWorkouts = (Array.isArray(options.actualWorkouts) ? options.actualWorkouts : []).filter(Boolean);
+    const weightKg = Math.max(40, Number(options.weightKg) || 70);
+
+    if (actualWorkouts.length > 0) {
+      let cardioKm = 0;
+      let cardioSec = 0;
+      let strengthSets = 0;
+      let totalDurationSec = 0;
+
+      actualWorkouts.forEach((wo) => {
+        totalDurationSec += Number(wo.durationSec) || 0;
+        (wo.entries || []).forEach((en) => {
+          (en.sets || []).forEach((st) => {
+            if (st.completed === false || st.tag === "W") return;
+            const spd = Number(st.speedKph) || 0;
+            const sec = Number(st.durationSec) || 0;
+            if (spd > 0 && sec > 0) {
+              cardioSec += sec;
+              cardioKm += (spd * sec) / 3600;
+            } else {
+              strengthSets += 1;
+            }
+          });
+        });
+      });
+
+      // Practical athlete carb-refuel scaling from real logged output
+      const cardioBurn = cardioKm * weightKg * 0.95;
+      const strengthBurn = strengthSets * 8;
+      const rawBurn = cardioBurn + strengthBurn;
+      // Add extra refueling carbs once actual output exceeds a light baseline (~120 kcal)
+      let extraKcal = 0;
+      if (rawBurn >= 120) {
+        extraKcal = Math.min(650, Math.max(100, roundTo(rawBurn * 0.75, 50)));
+      }
+      const intensity = extraKcal >= 250 ? "heavy" : extraKcal > 0 ? "moderate" : "light";
+      const titles = actualWorkouts.map((w) => w.sessionName || "Workout").join(" + ");
+      const parts = [];
+      const vi = isViMode();
+      if (cardioKm >= 0.1) parts.push(`${cardioKm < 10 ? cardioKm.toFixed(2) : cardioKm.toFixed(1)} km`);
+      if (strengthSets > 0) parts.push(vi ? `${strengthSets} hiệp` : `${strengthSets} ${strengthSets === 1 ? "set" : "sets"}`);
+      if (!parts.length && totalDurationSec > 0) parts.push(`${Math.max(1, Math.round(totalDurationSec / 60))}${vi ? " phút" : "m"}`);
+
+      return {
+        workout_title: titles,
+        intensity,
+        extra_kcal: extraKcal,
+        extra_carbs_g: Math.round(extraKcal / 4),
+        source: "actual",
+        detail: parts.join(" • "),
+      };
+    }
+
     const validSessions = (Array.isArray(sessions) ? sessions : []).filter(Boolean);
     if (!validSessions.length) {
       const restReduce = options.reduceOnRest ? -100 : 0;
@@ -218,6 +272,8 @@
         intensity: "rest",
         extra_kcal: restReduce,
         extra_carbs_g: Math.round(restReduce / 4),
+        source: "scheduled",
+        detail: "",
       };
     }
 
@@ -226,10 +282,10 @@
       .map((s) => `${s.name || ""} ${s.focus || ""} ${(s.focusAreas || []).join(" ")}`.toLowerCase())
       .join(" ");
 
-    const isLongRun = /long\s*run|half\s*marathon|marathon|chạy\s*dài|10k|endurance/.test(lowerText);
+    const isLongRun = /long\s*run|half\s*marathon|marathon|chạy\s*dài|10k|endurance|zone\s*2|tempo/.test(lowerText);
     const isHeavyLegs = /leg|lower\s*body|quad|hamstring|glute|squat|deadlift|chân/.test(lowerText);
     const isHardDiff = validSessions.some((s) => s.difficulty === "hard");
-    const isIntervalCardio = /interval|hiit|zone\s*5|sprint/.test(lowerText);
+    const isIntervalCardio = /interval|hiit|zone\s*5|sprint|hybrid/.test(lowerText);
 
     let extraKcal = 0;
     let intensity = "moderate";
@@ -253,6 +309,8 @@
       intensity,
       extra_kcal: extraKcal,
       extra_carbs_g: Math.round(extraKcal / 4),
+      source: "scheduled",
+      detail: "",
     };
   }
 
@@ -309,7 +367,7 @@
     if (val < ECO_THRESHOLDS.greenMax) {
       return {
         status: "green",
-        label: vi ? "Xanh — Low Impact" : "Green — Low Impact",
+        label: vi ? "Xanh — Tác động thấp" : "Green — Low Impact",
         short: vi ? "Xanh" : "Green",
         color: "#22c55e",
       };
@@ -317,14 +375,14 @@
     if (val <= ECO_THRESHOLDS.yellowMax) {
       return {
         status: "yellow",
-        label: vi ? "Vàng — Moderate" : "Yellow — Moderate",
+        label: vi ? "Vàng — Trung bình" : "Yellow — Moderate",
         short: vi ? "Vàng" : "Yellow",
         color: "#eab308",
       };
     }
     return {
       status: "red",
-      label: vi ? "Đỏ — High Impact" : "Red — High Impact",
+      label: vi ? "Đỏ — Tác động cao" : "Red — High Impact",
       short: vi ? "Đỏ" : "Red",
       color: "#f43f5e",
     };

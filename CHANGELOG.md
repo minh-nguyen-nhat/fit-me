@@ -2,6 +2,65 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v142 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Changed
+- **Firestore Security Rules (`firestore.rules`)**: extended strict `hasOnly` validators for all P1 & P2 synced fields — `fitnessProfile.run5kMin`, `settings.{showEco, onboardingDone, trainingStyle}`, `payload.{healthLogs, bodyMeasurements, runningShoes}`, and `workout_sync.{source, detail}` — while preserving owner-only isolation, immutability, size/enum bounds, and default-deny access control.
+- **Multi-Device Cloud Sync Merge (`js/firebase-sync.js`)**: updated `hasMeaningfulLocalData()` and `mergeStates()` to preserve and merge `healthLogs`, `bodyMeasurements`, `runningShoes`, and `nutrition.savedMeals` across devices; bumped PWA cache to `v142`.
+
+## v141 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **Daily Hydration & Morning Readiness Check-In (`js/health-hub.js`)**: added a 1-tap Hydration & Readiness card on `Plan` (`+250ml`, `+500ml`, `−250ml` undo with weight-based daily ml target) plus a fast check-in modal for sleep hours, readiness scale (`1–5`), joint/muscle soreness chips, and recovery notes.
+- **Smart Pain & Low-Readiness Live Workout Alert**: automatically displays a safety banner at the top of the Live Workout Runner when today's check-in flags joint/muscle soreness or low readiness (`≤ 2/5`).
+- **Outdoor Run Quick-Log, `.GPX` Import & Running Shoe Tracker**: added `🏃 Log Run` modal on `Training` and `Report` with Run Type presets (`Easy Zone 2`, `Long Run`, `Tempo`, `Intervals`, `Race`), Distance + Duration auto-calculating live Pace (`m:ss/km`) & Speed (`kph`), HR Zone (`Z1–Z5`), RPE (`6–10`), pure client-side `.gpx` XML/Haversine track import (Strava/Garmin/Apple Watch), and Running Shoe mileage tracking with wear warnings (`≥ 85%`).
+- **Report Pro Analytics — Running Mileage, Weekly Volume Zones & Deload Check**: added `Running Mileage & Shoes` card (weekly/monthly km, avg month pace, shoe wear bars), `10–20 sets/muscle` Weekly Hypertrophy MAV badges (`Low` / `Optimal` / `High`) in `Training Frequency` (`Week` mode), and a `Deload / Fatigue Check` warning when weekly volume (`≥ 80` working sets) or average RPE (`≥ 9.0`) is elevated.
+- **Body Measurements Tracker (`cm`)**: added `Body Measurements` card in `Report` tracking Waist, Chest, Arm, and Thigh circumferences with start-to-latest deltas and history management.
+- **Calisthenics Skill Progression Trees**: added `🤸 Skill Trees` modal (accessible from `Training` and `Exercises → Calis`) with 5 progression ladders (`Pull-Up → Bar Muscle-Up`, `Push-Up → Handstand Push-Up`, `Dip Mastery`, `Core → L-Sit`, `Single-Leg → Pistol Squat`) showing logged achievements and linking directly to exercise form guides.
+- **Expanded Everyday Food Library**: added 15 athlete & Vietnamese snack/hydration staples (`Peanut Butter`, `Almonds`, `Chia Seeds`, `Protein Bar`, `Running Energy Gel`, `Coconut Water`, `Apple`, `Orange`, `Watermelon`, `Boiled Potato`, `Plain Yogurt`, `Xôi gà`, `Bánh cuốn`, `Trứng vịt lộn`, `Sardines`) with everyday serving presets (~78 built-in foods total).
+
+### Changed
+- **Exercise Detail Personal Notes Placeholder**: kept `Personal Notes` placeholder generic (`"Seat height, grip cue, pain-free angle, tempo..."`) so it no longer repeats the `Coach cue:` line below.
+- **Layout & VI Localization Polish**: widened `.mb-row` right column (`auto`) with `Low/Optimal/High` badges cleanly beside set counts to avoid overlapping long muscle names, prevented duplicate `km` suffixes in the Nutrition actual-workout sync banner, and localized `+ Ghi chạy` and `Mốc lý tưởng/tuần` in `VI` mode.
+- **PWA Cache (`v141`)**: precached `js/health-hub.js` in `sw.js` and updated cache query versions in `index.html`.
+
+## v139 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **3-Step First-Run Onboarding Wizard**: guides brand-new users through (1) Body Profile (gender, age, height, weight, activity level + initial weight log), (2) Nutrition Goal with live BMR/TDEE/Macro preview, and (3) Training Style (`Hybrid`, `Gym`, `Calisthenics`, `Running`) that automatically activates a matching weekly plan and templates; can also be re-run anytime from `Settings → Setup Wizard`.
+- **Hybrid, Running & Calisthenics Session Templates**: added 4 curated templates (`Calisthenics Upper & Skill`, `Zone 2 Easy Run & Strides`, `Threshold Tempo & Core`, `Hybrid Conditioning & Core`) alongside the 5 default Gym splits in `⊞ Templates`.
+- **5K Run Benchmark & Difficulty Preview in `◎ Level Guide`**: added optional 5K Run Time (min) input and an explicit `Changes applied` preview explaining what Easy / Medium / Hard adjusts.
+- **1-Tap Set RPE (`6–10`)**: added color-coded RPE cycling right on every set row in Live Workout Runner, saved and displayed (`• RPE X`) in Workout History.
+- **Calisthenics `+Weighted / -Assisted` Load & Bodyweight-Inclusive Volume**: added `±` sign toggle on the custom Numpad for calisthenics exercises (`+KG` header, `BW` / `+10` / `-15` display) and bodyweight-adjusted load calculation (`Bodyweight + AddedKg`) for Volume and Estimated 1RM.
+- **Edit Workout History (`Edit Workout Log`)**: added an `Edit` action on completed sessions in `Report → History` to edit session name, date, duration, weights/reps/speed/incline/RPE and automatically recalculate `totalSets` & `totalVolume`.
+- **Everyday Food Servings & Saved Meal Combos**: added quick-tap serving presets (`1 egg 55g`, `1 bowl 150g`, `1 scoop 32g`, `1 bowl pho`, etc.) across all foods and `★ Save` / `★ Combos` 1-tap meal logging in `Body → Nutrition`.
+- **Opt-In Carbon Footprint & Eco-Score Toggle**: added `Carbon Footprint & Eco-Score` setting (`settings.showEco`, off by default for a focused training/nutrition UI) controlling meal CO₂e badges, Smart Swap eco chips, and the Report Eco card.
+
+### Changed
+- **Actual-Workout Nutrition Sync**: `evaluateWorkoutSync()` now prioritizes real completed workouts logged on that date (cardio km + strength working sets) to calculate dynamic carb refueling calories, falling back to scheduled sessions only when no workout is logged yet.
+- **Cleaner Calorie Ring Card**: removed the redundant `📸 Scan InBody` button from the daily macro card (already accessible via the `InBody` sub-tab).
+- **Vietnamese (`VI`) Localization Cleanup**: fixed mixed EN/VI strings across Settings (`Tiếng Anh`), Training (`★ Yêu thích`, pinned subtext, favorite toasts), Body (`Mục tiêu cơ bản`, `Trước tập`, `Mỡ nội tạng Mức X`, `1 hiệp`, `Incline Treadmill Walk (15m)`), Report (`DẤU CHÂN CARBON & ĐIỂM XANH`, `Xanh — Tác động thấp`, `3T/6T/1N/2N`, `buổi tập`, `hiệp`, `TB ... km/h`, localized `Sẵn sàng tập` muscle names & `chưa tập`, `MẶT TRƯỚC`/`MẶT SAU`), and Live Workout modals/Rest Timer.
+
+## v137 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **Cardio / Running Category & Custom Exercise Support**: added a `Cardio` filter pill in the `Exercises` tab and `Pace / Run` (`Count By`) + `Cardio / Running` (`Category`) options in `+ Custom Exercise`.
+- **Standard Olympic Plates (`25 kg` & `15 kg`)**: added `25 kg` (red) and `15 kg` (yellow) plates to the Barbell Plate Calculator while keeping Dumbbell Plate Loader scoped to `10 / 5 / 2.5 / 1.25 kg`.
+- **Dedicated Cloud Sync Modal**: separated the header Cloud Sync icon into its own `Google Cloud Sync` / `Đồng bộ Google Cloud` modal instead of duplicating `Settings & Backup`.
+- **InBody Manual Entry & Opt-In Goal Switch**: added a direct `Enter Manually` option in `Scan InBody` and an explicit checkbox in `Review InBody Metrics` so saving an InBody scan never silently overwrites the user's chosen nutrition goal.
+- **Upfront AI Key Notice**: added a clear banner at the top of `AI Quick Log` when no Gemini API key is connected yet.
+
+### Changed
+- **Smart Search & Exercise Picker Ranking**: searching (e.g., `"run"`) now ranks word-boundary/name matches ahead of mid-word substrings (like `"Crunch"`), and `Recommended for Full Body` prioritizes compound lifts over alphabetical ordering.
+- **Exercise Detail Personal Notes**: kept the `Personal Notes` textarea blank by default and surfaced the system tip separately as a `Coach cue` / placeholder.
+- **InBody Suggested Exercise Picker**: shows all user custom sessions (with a `Custom` badge prioritized at the top) alongside default sessions, and initializes running exercises with proper speed/incline/duration defaults when added.
+- **Header, Buttons & Copy Polish**: prevented 2-line wrapping of header subtitles on `390px`, updated the `Auto` theme icon to a half-contrast sun/moon symbol (distinct from a clock), added consistent borders to `Duplicate`, `Reorder`, and `Clear plates`, made `Activity Level` full-width in `Body → Goals` to prevent truncation, fixed `"1 set"` singular/plural formatting, and simplified `This Week` subtitle to `Sun → Sat • Daily active minutes`.
+
+### Fixed
+- **Outdoor Running Recognition**: added `tempo-run` and `easy-recovery-run` to `RUNNING_DEFAULTS` so they use speed/pace/duration controls instead of falling back to bodyweight strength (`0 kg`).
+- **Treadmill Progressive Overload & Workout Summary**: `Update Session Targets?` now displays and persists updated `speedKph`, `inclinePct`, and `durationSec` back to session templates, and `Workout Complete!` displays cardio Distance (`km`) and Avg Pace (`min/km`) alongside Strength Volume.
+- **Minimized Active Workout Banner**: pinned `.active-banner` cleanly above the bottom nav bar (`position: fixed`) with ellipsis truncation so it never scrolls offscreen or overflows `390px`.
+- **Toast & Rest Timer Overlays**: moved `.toast-root` above the bottom nav so toasts never cover modal titles or Live Workout toolbars; made `.rest-overlay` 100% solid opaque (`#070b13`) with hidden underlying workout layers to eliminate text bleed-through.
+- **Weight Log Numpad Accessibility**: made `.numpad-root` non-blocking outside the keypad sheet, auto-scrolled focused inputs above the keypad, and auto-committed/closed the keypad when tapping `Optional note...` or `Log`.
+- **Session & Exercise Result Counters**: fixed `Default Sessions (N)` / `Custom Sessions (N)` counts after favoriting and bound `#ex-results-count` explicitly so searching with open filter panels updates the results count without corrupting the `Equipment (All)` header.
+- **Scan InBody Copy Contradiction**: replaced the disabled `Scan Photo` CTA when no Gemini API key is configured with clear `Connect Free Gemini API Key`, `Enter Manually`, and `Sample Scan` actions.
+
 ## v84 — 2026-12-25 (`feat/pr-notes-recovery-cardio`)
 ### Added
 - **PR Detection, Progressive Overload Hints & Exercise Progress Chart**: highlights new personal records (`🏆`), suggests next target weight/reps/speed, and renders an SVG progress chart inside `Exercise Detail → History`.
