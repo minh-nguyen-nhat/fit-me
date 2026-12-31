@@ -2162,6 +2162,18 @@
   // =========================================================================
   // 1. PLAN VIEW (Create plan + Weekly schedule Sun -> Sat)
   // =========================================================================
+  function getHealthCtx() {
+    return {
+      getState: () => state,
+      save,
+      openModal,
+      closeModal,
+      toast,
+      getExerciseById,
+      openExerciseDetail,
+    };
+  }
+
   function renderPlanView(container) {
     const plan = getActivePlan();
     const todayIdx = new Date().getDay();
@@ -2291,6 +2303,12 @@
             : ""
         }
 
+        ${
+          window.FitHealthHub
+            ? window.FitHealthHub.renderDailyHealthCardHtml(state)
+            : ""
+        }
+
         <div class="card compact-plan-card">
           <div class="flex-between" style="margin-bottom:8px;gap:8px">
             <h3 class="section-title" style="margin:0">Training Plans</h3>
@@ -2318,6 +2336,9 @@
     container.querySelectorAll("[data-go-tab]").forEach((b) => {
       b.onclick = () => switchTab(b.dataset.goTab);
     });
+    if (window.FitHealthHub) {
+      window.FitHealthHub.bindDailyHealthEvents(container, getHealthCtx(), Storage.todayIsoDate(), () => render());
+    }
     const openNutBtn = container.querySelector("#home-open-nutrition");
     if (openNutBtn) openNutBtn.onclick = () => {
       if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) window.FitNutritionUI.setSubTab("dashboard");
@@ -2622,6 +2643,8 @@
             <p class="section-sub">${favoriteSessions.length ? "Your pinned sessions (default &amp; custom) stay right on top" : "Choose Easy / Medium / Hard &amp; regenerate balanced workouts"}</p>
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
+            <button class="btn btn-primary btn-sm" id="btn-quick-log-run">🏃 Log Run</button>
+            <button class="btn btn-secondary btn-sm" id="btn-skill-trees">🤸 Skill Trees</button>
             <button class="btn btn-secondary btn-sm" id="btn-session-templates">⊞ Templates</button>
             <button class="btn btn-secondary btn-sm" id="btn-level-guide">◎ Level Guide</button>
           </div>
@@ -2667,6 +2690,14 @@
     document.getElementById("btn-new-session").onclick = openNew;
     const tplBtn = document.getElementById("btn-session-templates");
     if (tplBtn) tplBtn.onclick = () => openSessionTemplatesModal();
+    const qRunBtn = document.getElementById("btn-quick-log-run");
+    if (qRunBtn && window.FitHealthHub) {
+      qRunBtn.onclick = () => window.FitHealthHub.openOutdoorRunModal(getHealthCtx(), () => render());
+    }
+    const skBtn = document.getElementById("btn-skill-trees");
+    if (skBtn && window.FitHealthHub) {
+      skBtn.onclick = () => window.FitHealthHub.openSkillTreesModal(getHealthCtx());
+    }
     const guideBtn = document.getElementById("btn-level-guide");
     if (guideBtn) {
       guideBtn.onclick = () =>
@@ -4083,7 +4114,10 @@
 
         <div class="flex-between">
           <span class="small muted" id="ex-results-count">Showing <strong>${visible.length}</strong> of <strong>${filtered.length}</strong> exercises</span>
-          ${ui.exSearch || ui.exAreas.length || ui.exEquips.length || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
+          <div class="flex-row" style="gap:6px">
+            ${ui.exCategory === "calisthenics" && window.FitHealthHub ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-ex-skill-trees">🤸 Skill Trees</button>` : ""}
+            ${ui.exSearch || ui.exAreas.length || ui.exEquips.length || ui.exCategory !== "all" || ui.exCountType !== "all" ? `<button class="btn btn-ghost btn-sm" id="btn-clear-filters">Reset filters</button>` : ""}
+          </div>
         </div>
 
         <div class="ex-list" id="ex-list-grid">
@@ -4176,6 +4210,10 @@
     }
 
     document.getElementById("btn-add-custom-ex").onclick = () => openCustomExerciseModal();
+    const exSkillBtn = document.getElementById("btn-ex-skill-trees");
+    if (exSkillBtn && window.FitHealthHub) {
+      exSkillBtn.onclick = () => window.FitHealthHub.openSkillTreesModal(getHealthCtx());
+    }
     const emptyAdd = document.getElementById("btn-empty-custom");
     if (emptyAdd) emptyAdd.onclick = () => openCustomExerciseModal();
 
@@ -4279,7 +4317,7 @@
         }
         <div class="card-flat note-top-card">
           <label class="form-label" for="ex-note-in" style="color:var(--accent);margin-bottom:6px;display:block">✎ Personal Notes (auto-saved)</label>
-          <textarea class="textarea-input" id="ex-note-in" placeholder="${esc(defaultNoteDisplay || "Seat height, grip cue, pain-free angle, tempo...")}">${esc(userNote)}</textarea>
+          <textarea class="textarea-input" id="ex-note-in" placeholder="Seat height, grip cue, pain-free angle, tempo...">${esc(userNote)}</textarea>
           ${defaultNoteDisplay && !userNote ? `<div class="small dim" style="margin-top:5px">Coach cue: ${esc(defaultNoteDisplay)}</div>` : ""}
         </div>
         <div class="card-flat">
@@ -5193,7 +5231,14 @@
           }
         </div>
 
-        <!-- 1b. CARBON FOOTPRINT & ECO-SCORE (placed right below Totals for visibility) -->
+        <!-- 1b. RUNNING MILEAGE & SHOES -->
+        ${
+          window.FitHealthHub && typeof window.FitHealthHub.renderRunningMileageCardHtml === "function"
+            ? window.FitHealthHub.renderRunningMileageCardHtml(state)
+            : ""
+        }
+
+        <!-- 1c. CARBON FOOTPRINT & ECO-SCORE (opt-in in Settings) -->
         ${
           window.FitNutritionUI && typeof window.FitNutritionUI.renderEcoReportCardHtml === "function"
             ? window.FitNutritionUI.renderEcoReportCardHtml(state)
@@ -5298,21 +5343,60 @@
 
           ${
             sortedMuscles.length
-              ? `<div class="muscle-breakdown">
-                  ${sortedMuscles
-                    .map(([m, val]) => {
-                      const pct = Math.round((val / topSets) * 100);
-                      const col = BodyMap.getHeatColor(val / topSets, true);
-                      return `
-                        <div class="mb-row">
-                          <span class="bold">${esc(m)}</span>
-                          <div class="mb-track"><div class="mb-fill" style="width:${pct}%;background:${col}"></div></div>
-                          <span class="small muted" style="text-align:right">${val} ${val === 1 ? "set" : "sets"}</span>
-                        </div>
-                      `;
-                    })
-                    .join("")}
-                 </div>`
+              ? (() => {
+                  const isWeekMode = ui.reportPeriod === "week";
+                  let rpeSum = 0;
+                  let rpeCount = 0;
+                  let wkSetsTotal = 0;
+                  if (isWeekMode) {
+                    freqWo.forEach((wo) => {
+                      (wo.entries || []).forEach((en) => {
+                        (en.sets || []).forEach((s) => {
+                          if (s.completed === false || s.tag === "W") return;
+                          wkSetsTotal += 1;
+                          if (Number(s.rpe) > 0) {
+                            rpeSum += Number(s.rpe);
+                            rpeCount += 1;
+                          }
+                        });
+                      });
+                    });
+                  }
+                  const avgRpe = rpeCount > 0 ? Math.round((rpeSum / rpeCount) * 10) / 10 : 0;
+                  const needDeload = isWeekMode && (wkSetsTotal >= 80 || (rpeCount >= 5 && avgRpe >= 9.0));
+                  const viMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+                  const deloadHtml = needDeload
+                    ? `<div class="health-wo-alert" style="margin-top:10px">
+                         <div class="small">⚠️ <strong>${viMode ? "Cảnh báo quá tải / Deload:" : "Deload / Fatigue Check:"}</strong> ${viMode ? `${wkSetsTotal} hiệp tuần này${avgRpe ? ` • RPE TB ${avgRpe}` : ""}. Cân nhắc giảm 30–40% khối lượng tuần tới để phục hồi hệ thần kinh.` : `${wkSetsTotal} working sets this week${avgRpe ? ` • avg RPE ${avgRpe}` : ""}. Consider reducing volume 30–40% next week to recover CNS.`}</div>
+                       </div>`
+                    : "";
+                  return `
+                    ${isWeekMode ? `<div class="small dim" style="margin-top:8px">${viMode ? "Mốc lý tưởng/tuần: <strong>10–20 hiệp/nhóm cơ</strong> (Tăng cơ tối ưu)" : "Weekly target zone: <strong>10–20 sets/muscle</strong> (Hypertrophy MAV)"}</div>` : ""}
+                    <div class="muscle-breakdown">
+                      ${sortedMuscles
+                        .map(([m, val]) => {
+                          const pct = Math.round((val / topSets) * 100);
+                          const col = BodyMap.getHeatColor(val / topSets, true);
+                          const zoneBadge = isWeekMode
+                            ? val >= 20
+                              ? `<span class="vol-zone-tag vol-zone-high">${viMode ? "Cao" : "High"}</span>`
+                              : val >= 10
+                                ? `<span class="vol-zone-tag vol-zone-opt">${viMode ? "Tối ưu" : "Optimal"}</span>`
+                                : `<span class="vol-zone-tag vol-zone-low">${viMode ? "Thấp" : "Low"}</span>`
+                            : "";
+                          return `
+                            <div class="mb-row">
+                              <span class="bold">${esc(m)}</span>
+                              <div class="mb-track"><div class="mb-fill" style="width:${pct}%;background:${col}"></div></div>
+                              <span class="small muted" style="text-align:right;white-space:nowrap">${val} ${val === 1 ? "set" : "sets"}${zoneBadge}</span>
+                            </div>
+                          `;
+                        })
+                        .join("")}
+                    </div>
+                    ${deloadHtml}
+                  `;
+                })()
               : ""
           }
         </div>
@@ -5374,8 +5458,20 @@
             }
           </div>
         </div>
+
+        <!-- 5. BODY MEASUREMENTS -->
+        ${
+          window.FitHealthHub && typeof window.FitHealthHub.renderBodyMeasurementsCardHtml === "function"
+            ? window.FitHealthHub.renderBodyMeasurementsCardHtml(state)
+            : ""
+        }
       </section>
     `;
+
+    if (window.FitHealthHub) {
+      window.FitHealthHub.bindRunningMileageEvents(container, getHealthCtx(), () => render());
+      window.FitHealthHub.bindBodyMeasurementsEvents(container, getHealthCtx(), () => render());
+    }
 
     container.querySelectorAll("[data-rep-tab]").forEach((b) => {
       b.onclick = () => {
@@ -7370,6 +7466,11 @@
             <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
           </div>
         </div>
+        ${
+          window.FitHealthHub
+            ? window.FitHealthHub.renderWorkoutReadinessBannerHtml(state)
+            : ""
+        }
         ${
           window.FitNutritionUI
             ? window.FitNutritionUI.renderWorkoutAlertsBannerHtml(state, getSessionById(wo.sessionId) || { name: wo.sessionName })

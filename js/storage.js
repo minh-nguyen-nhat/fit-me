@@ -26,6 +26,9 @@
       plans: JSON.parse(JSON.stringify(defaults.DEFAULT_PLANS)),
       workoutHistory: [], // [{ id, sessionId, sessionName, date, durationSec, totalVolume, totalSets, entries }]
       weightLog: [], // [{ id, date: 'YYYY-MM-DD', weight: number (in kg), note }]
+      healthLogs: {}, // { [YYYY-MM-DD]: { waterMl, waterGoalMl, sleepHours, readiness, soreness: [], painNote } }
+      bodyMeasurements: [], // [{ id, date: 'YYYY-MM-DD', waistCm, chestCm, armCm, thighCm, note }]
+      runningShoes: [], // [{ id, name, maxKm, initialKm, active }]
       activeWorkout: null, // persisted live workout so reloads / mobile switches keep progress
       nutrition: {
         profile: {
@@ -108,6 +111,12 @@
         plans: Array.isArray(parsed.plans) && parsed.plans.length ? parsed.plans : base.plans,
         workoutHistory: Array.isArray(parsed.workoutHistory) ? parsed.workoutHistory : [],
         weightLog: Array.isArray(parsed.weightLog) ? parsed.weightLog : [],
+        healthLogs:
+          parsed.healthLogs && typeof parsed.healthLogs === "object" && !Array.isArray(parsed.healthLogs)
+            ? parsed.healthLogs
+            : {},
+        bodyMeasurements: Array.isArray(parsed.bodyMeasurements) ? parsed.bodyMeasurements : [],
+        runningShoes: Array.isArray(parsed.runningShoes) ? parsed.runningShoes : [],
         activeWorkout: parsed.activeWorkout || null,
         nutrition: {
           ...base.nutrition,

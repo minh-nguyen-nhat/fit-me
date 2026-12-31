@@ -1092,10 +1092,80 @@
     return { workouts, weights };
   }
 
+  // Calisthenics Skill Progression Ladders
+  const CALIS_SKILL_TREES = [
+    {
+      id: "tree-pull",
+      title: "Pull-Up → Bar Muscle-Up",
+      title_vi: "Kéo xà → Bar Muscle-Up",
+      icon: "🏋️",
+      color: "#38bdf8",
+      steps: [
+        { exerciseId: "negative-pull-up", goal: "3×5 slow eccentrics" },
+        { exerciseId: "pull-up", goal: "3×8 strict" },
+        { exerciseId: "chin-up", goal: "3×10 strict" },
+        { exerciseId: "neutral-grip-pull-up", goal: "3×10 chest-to-bar" },
+        { exerciseId: "bar-muscle-up", goal: "Clean transition" },
+      ],
+    },
+    {
+      id: "tree-push",
+      title: "Push-Up → Handstand Push-Up",
+      title_vi: "Chống đẩy → Handstand Push-Up",
+      icon: "🤸",
+      color: "#f97316",
+      steps: [
+        { exerciseId: "incline-push-up", goal: "3×15 clean" },
+        { exerciseId: "standard-push-up", goal: "3×20 full ROM" },
+        { exerciseId: "diamond-push-up", goal: "3×12 strict" },
+        { exerciseId: "pike-push-up", goal: "3×10 deep" },
+        { exerciseId: "wall-assisted-handstand-push-up", goal: "3×5 controlled" },
+      ],
+    },
+    {
+      id: "tree-dip",
+      title: "Dip Strength Mastery",
+      title_vi: "Lộ trình Xà kép (Dip)",
+      icon: "💪",
+      color: "#a855f7",
+      steps: [
+        { exerciseId: "bench-dip", goal: "3×15 clean" },
+        { exerciseId: "parallel-bar-tricep-dip", goal: "3×10 full depth" },
+        { exerciseId: "chest-dip", goal: "3×12 or +10 kg" },
+      ],
+    },
+    {
+      id: "tree-core",
+      title: "Core → Parallel Bar L-Sit",
+      title_vi: "Core → Giữ L-Sit trên xà",
+      icon: "🔥",
+      color: "#22c55e",
+      steps: [
+        { exerciseId: "forearm-plank", goal: "60s hollow" },
+        { exerciseId: "hanging-knee-raise", goal: "3×15 controlled" },
+        { exerciseId: "hanging-leg-raise", goal: "3×10 toes-to-bar" },
+        { exerciseId: "parallel-bar-l-sit-hold", goal: "20s straight legs" },
+      ],
+    },
+    {
+      id: "tree-leg",
+      title: "Single-Leg → Pistol Squat",
+      title_vi: "Chân đơn → Pistol Squat",
+      icon: "🦵",
+      color: "#eab308",
+      steps: [
+        { exerciseId: "bodyweight-walking-lunge", goal: "3×16/leg" },
+        { exerciseId: "bulgarian-split-squat-dumbbell", goal: "3×10/leg" },
+        { exerciseId: "pistol-squat", goal: "3×5/leg unassisted" },
+      ],
+    },
+  ];
+
   window.FitDefaults = {
     DEFAULT_SESSIONS,
     HYBRID_TEMPLATES,
     PLAN_PRESETS,
+    CALIS_SKILL_TREES,
     DIFF_PROFILES,
     DEFAULT_PLANS,
     ALL_WARMUPS,

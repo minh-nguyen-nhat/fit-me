@@ -647,7 +647,9 @@
     };
 
     const isActualSync = log.workout_sync.source === "actual";
-    const actualDetail = log.workout_sync.detail ? ` (${log.workout_sync.detail})` : "";
+    const rawDetail = log.workout_sync.detail || "";
+    const detailAlreadyInTitle = rawDetail && String(log.workout_sync.workout_title || "").includes("km") && rawDetail.includes("km") && !rawDetail.includes("•");
+    const actualDetail = rawDetail && !detailAlreadyInTitle ? ` (${rawDetail})` : "";
     const syncBanner =
       log.workout_sync.intensity === "rest"
         ? `<div class="workout-sync-banner is-rest">

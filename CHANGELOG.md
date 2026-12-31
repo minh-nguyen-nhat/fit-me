@@ -2,6 +2,21 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v141 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **Daily Hydration & Morning Readiness Check-In (`js/health-hub.js`)**: added a 1-tap Hydration & Readiness card on `Plan` (`+250ml`, `+500ml`, `−250ml` undo with weight-based daily ml target) plus a fast check-in modal for sleep hours, readiness scale (`1–5`), joint/muscle soreness chips, and recovery notes.
+- **Smart Pain & Low-Readiness Live Workout Alert**: automatically displays a safety banner at the top of the Live Workout Runner when today's check-in flags joint/muscle soreness or low readiness (`≤ 2/5`).
+- **Outdoor Run Quick-Log, `.GPX` Import & Running Shoe Tracker**: added `🏃 Log Run` modal on `Training` and `Report` with Run Type presets (`Easy Zone 2`, `Long Run`, `Tempo`, `Intervals`, `Race`), Distance + Duration auto-calculating live Pace (`m:ss/km`) & Speed (`kph`), HR Zone (`Z1–Z5`), RPE (`6–10`), pure client-side `.gpx` XML/Haversine track import (Strava/Garmin/Apple Watch), and Running Shoe mileage tracking with wear warnings (`≥ 85%`).
+- **Report Pro Analytics — Running Mileage, Weekly Volume Zones & Deload Check**: added `Running Mileage & Shoes` card (weekly/monthly km, avg month pace, shoe wear bars), `10–20 sets/muscle` Weekly Hypertrophy MAV badges (`Low` / `Optimal` / `High`) in `Training Frequency` (`Week` mode), and a `Deload / Fatigue Check` warning when weekly volume (`≥ 80` working sets) or average RPE (`≥ 9.0`) is elevated.
+- **Body Measurements Tracker (`cm`)**: added `Body Measurements` card in `Report` tracking Waist, Chest, Arm, and Thigh circumferences with start-to-latest deltas and history management.
+- **Calisthenics Skill Progression Trees**: added `🤸 Skill Trees` modal (accessible from `Training` and `Exercises → Calis`) with 5 progression ladders (`Pull-Up → Bar Muscle-Up`, `Push-Up → Handstand Push-Up`, `Dip Mastery`, `Core → L-Sit`, `Single-Leg → Pistol Squat`) showing logged achievements and linking directly to exercise form guides.
+- **Expanded Everyday Food Library**: added 15 athlete & Vietnamese snack/hydration staples (`Peanut Butter`, `Almonds`, `Chia Seeds`, `Protein Bar`, `Running Energy Gel`, `Coconut Water`, `Apple`, `Orange`, `Watermelon`, `Boiled Potato`, `Plain Yogurt`, `Xôi gà`, `Bánh cuốn`, `Trứng vịt lộn`, `Sardines`) with everyday serving presets (~78 built-in foods total).
+
+### Changed
+- **Exercise Detail Personal Notes Placeholder**: kept `Personal Notes` placeholder generic (`"Seat height, grip cue, pain-free angle, tempo..."`) so it no longer repeats the `Coach cue:` line below.
+- **Layout & VI Localization Polish**: widened `.mb-row` right column (`auto`) with `Low/Optimal/High` badges cleanly beside set counts to avoid overlapping long muscle names, prevented duplicate `km` suffixes in the Nutrition actual-workout sync banner, and localized `+ Ghi chạy` and `Mốc lý tưởng/tuần` in `VI` mode.
+- **PWA Cache (`v141`)**: precached `js/health-hub.js` in `sw.js` and updated cache query versions in `index.html`.
+
 ## v139 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
 ### Added
 - **3-Step First-Run Onboarding Wizard**: guides brand-new users through (1) Body Profile (gender, age, height, weight, activity level + initial weight log), (2) Nutrition Goal with live BMR/TDEE/Macro preview, and (3) Training Style (`Hybrid`, `Gym`, `Calisthenics`, `Running`) that automatically activates a matching weekly plan and templates; can also be re-run anytime from `Settings → Setup Wizard`.
