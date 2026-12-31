@@ -12,9 +12,12 @@
         language: "auto", // "auto" | "en" | "vi"
         targetWeight: null,
         soundEnabled: true,
+        showEco: false,
+        onboardingDone: false,
+        trainingStyle: "hybrid",
         barbellWeightKg: 20,
         dumbbellHandleKg: 0,
-        fitnessProfile: { deadliftKg: "", pushups: "", pullups: "" },
+        fitnessProfile: { deadliftKg: "", pushups: "", pullups: "", run5kMin: "" },
         activePlanId: defaults.DEFAULT_PLANS[0].id,
       },
       customExercises: [],
@@ -36,6 +39,7 @@
         target: null, // calculated by FitNutritionEngine.calculateNutritionTarget
         reduceOnRest: false,
         customFoods: [], // user-created foods merged with FitFoodsSeed.SEED_FOODS
+        savedMeals: [], // [{ id, name, items: [{ food_id, name, weight_g, kcal, p, c, f, co2e }] }]
         dailyLogs: {}, // { [YYYY-MM-DD]: { date, workout_sync, totals, meals } }
         latestInbodySummary: null, // compact summary + active_alerts
       },
@@ -86,10 +90,18 @@
         if (!s.difficulty) s.difficulty = "medium";
         if (s.restBetweenExSec == null) s.restBetweenExSec = 90;
       });
+      const mergedSettings = { ...base.settings, ...(parsed.settings || {}) };
+      if (parsed.settings && parsed.settings.onboardingDone == null) {
+        // Existing users who already logged workouts or configured a nutrition target skip first-run onboarding
+        const hasExistingData =
+          (Array.isArray(parsed.workoutHistory) && parsed.workoutHistory.length > 0) ||
+          Boolean(parsed.nutrition && parsed.nutrition.target);
+        mergedSettings.onboardingDone = hasExistingData;
+      }
       return {
         ...base,
         ...parsed,
-        settings: { ...base.settings, ...(parsed.settings || {}) },
+        settings: mergedSettings,
         customExercises: Array.isArray(parsed.customExercises) ? parsed.customExercises : [],
         exerciseNotes: parsed.exerciseNotes || {},
         sessions,
@@ -106,6 +118,9 @@
           },
           customFoods: Array.isArray(parsed.nutrition && parsed.nutrition.customFoods)
             ? parsed.nutrition.customFoods
+            : [],
+          savedMeals: Array.isArray(parsed.nutrition && parsed.nutrition.savedMeals)
+            ? parsed.nutrition.savedMeals
             : [],
           dailyLogs:
             parsed.nutrition && parsed.nutrition.dailyLogs && typeof parsed.nutrition.dailyLogs === "object"

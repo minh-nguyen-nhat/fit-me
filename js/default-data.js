@@ -846,7 +846,7 @@
     };
   }
 
-  function suggestDifficulty({ deadliftKg = 0, pushups = 0, pullups = 0 }) {
+  function suggestDifficulty({ deadliftKg = 0, pushups = 0, pullups = 0, run5kMin = 0 }) {
     const scores = [];
     const reasons = [];
 
@@ -866,6 +866,12 @@
       else if (p >= 5) { scores.push(2); reasons.push(`${p} pull-ups → Medium`); }
       else { scores.push(1); reasons.push(`${p} pull-ups → Easy`); }
     }
+    if (run5kMin > 0) {
+      const r5 = Number(run5kMin);
+      if (r5 <= 22) { scores.push(3); reasons.push(`5K ${r5}m → Hard`); }
+      else if (r5 <= 29) { scores.push(2); reasons.push(`5K ${r5}m → Medium`); }
+      else { scores.push(1); reasons.push(`5K ${r5}m → Easy`); }
+    }
 
     if (!scores.length) {
       return { level: "medium", reason: "Enter at least one benchmark to get a personalized suggestion." };
@@ -874,6 +880,126 @@
     const level = avg >= 2.4 ? "hard" : avg >= 1.55 ? "medium" : "easy";
     return { level, reason: reasons.join(" • ") };
   }
+
+  // Hybrid, Running & Calisthenics Session Templates (selectable in Templates & Onboarding)
+  const HYBRID_TEMPLATES = [
+    {
+      id: "tpl-calis-upper",
+      name: "Calisthenics Upper & Skill",
+      description: "Bodyweight pulling, dips, vertical push & core isometric control (supports +kg / assisted).",
+      focus: "Upper Body",
+      focusAreas: ["Back", "Chest", "Shoulders", "Core"],
+      color: "#06b6d4",
+      difficulty: "medium",
+      restBetweenExSec: 90,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Back", "Chest", "Shoulders", "Core"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Back", "Chest", "Shoulders", "Core"], "cooldown"),
+      exercises: [
+        { exerciseId: "pull-up", sets: 4, targetReps: 8, targetWeight: 0, restSec: 90 },
+        { exerciseId: "chest-dip", sets: 4, targetReps: 10, targetWeight: 0, restSec: 90 },
+        { exerciseId: "pike-push-up", sets: 3, targetReps: 10, targetWeight: 0, restSec: 75 },
+        { exerciseId: "chin-up", sets: 3, targetReps: 8, targetWeight: 0, restSec: 75 },
+        { exerciseId: "diamond-push-up", sets: 3, targetReps: 12, targetWeight: 0, restSec: 60 },
+        { exerciseId: "parallel-bar-l-sit-hold", sets: 3, targetSec: 25, targetWeight: 0, restSec: 60 },
+      ],
+    },
+    {
+      id: "tpl-zone2-run",
+      name: "Zone 2 Easy Run & Strides",
+      description: "Aerobic base building plus 4 short neuromuscular strides and bar decompression.",
+      focus: "Full Body",
+      focusAreas: ["Quads", "Hamstrings", "Calves"],
+      color: "#22c55e",
+      difficulty: "medium",
+      restBetweenExSec: 60,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Quads", "Hamstrings", "Calves"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Quads", "Hamstrings", "Calves"], "cooldown"),
+      exercises: [
+        { exerciseId: "easy-recovery-run", sets: 1, targetSec: 1800, targetSpeedKph: 9.0, restSec: 60 },
+        { exerciseId: "running-strides", sets: 4, targetSec: 20, targetSpeedKph: 15.0, restSec: 60 },
+        { exerciseId: "dead-hang", sets: 2, targetSec: 45, targetWeight: 0, restSec: 45 },
+      ],
+    },
+    {
+      id: "tpl-tempo-run",
+      name: "Threshold Tempo & Core",
+      description: "Lactate-threshold tempo run paired with incline recovery walk and weighted/hanging core.",
+      focus: "Full Body",
+      focusAreas: ["Quads", "Calves", "Core"],
+      color: "#eab308",
+      difficulty: "hard",
+      restBetweenExSec: 90,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Quads", "Calves", "Core"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Quads", "Calves", "Core"], "cooldown"),
+      exercises: [
+        { exerciseId: "tempo-run", sets: 1, targetSec: 1200, targetSpeedKph: 11.5, restSec: 90 },
+        { exerciseId: "treadmill-incline-walk", sets: 1, targetSec: 600, targetSpeedKph: 5.0, targetInclinePct: 8, restSec: 60 },
+        { exerciseId: "hanging-knee-raise", sets: 3, targetReps: 12, targetWeight: 0, restSec: 60 },
+      ],
+    },
+    {
+      id: "tpl-hybrid-cond",
+      name: "Hybrid Conditioning & Core",
+      description: "Athletic engine builder mixing kettlebell hinge power, HIIT sprints, burpees & heavy core.",
+      focus: "Full Body",
+      focusAreas: ["Full Body", "Core", "Glutes"],
+      color: "#f43f5e",
+      difficulty: "hard",
+      restBetweenExSec: 75,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Full Body", "Core"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Full Body", "Core"], "cooldown"),
+      exercises: [
+        { exerciseId: "kettlebell-swing", sets: 4, targetReps: 15, targetWeight: 16, restSec: 60 },
+        { exerciseId: "treadmill-sprint-intervals", sets: 6, targetSec: 30, targetSpeedKph: 14.0, targetInclinePct: 1, restSec: 60 },
+        { exerciseId: "burpee", sets: 3, targetReps: 12, targetWeight: 0, restSec: 60 },
+        { exerciseId: "hanging-leg-raise", sets: 3, targetReps: 10, targetWeight: 0, restSec: 60 },
+        { exerciseId: "forearm-plank", sets: 3, targetSec: 60, targetWeight: 0, restSec: 45 },
+      ],
+    },
+  ];
+
+  const PLAN_PRESETS = {
+    gym: {
+      name: "Balanced 5-Day Gym Split",
+      name_vi: "Lịch Gym 5 buổi cân bằng",
+      goal: "Build strength & muscle across all major groups",
+      requiredTemplates: [],
+      schedule: { 0: [], 1: ["sess-chest"], 2: ["sess-back"], 3: ["sess-lower"], 4: ["sess-shoulders"], 5: ["sess-upper"], 6: [] },
+    },
+    hybrid: {
+      name: "Hybrid Athlete (Gym + Run + Calis)",
+      name_vi: "Lịch Hybrid (Gym + Chạy bộ + Calis)",
+      goal: "Combine heavy strength, calisthenics skill & aerobic/threshold running",
+      requiredTemplates: ["tpl-zone2-run", "tpl-calis-upper", "tpl-tempo-run"],
+      schedule: { 0: [], 1: ["sess-upper"], 2: ["tpl-zone2-run"], 3: ["sess-lower"], 4: ["tpl-calis-upper"], 5: ["tpl-tempo-run"], 6: [] },
+    },
+    calisthenics: {
+      name: "Calisthenics & Lower Strength",
+      name_vi: "Calisthenics & Thân dưới",
+      goal: "Master bodyweight strength, dips, pull-ups & explosive legs",
+      requiredTemplates: ["tpl-calis-upper", "tpl-hybrid-cond"],
+      schedule: { 0: [], 1: ["tpl-calis-upper"], 2: ["sess-lower"], 3: [], 4: ["tpl-calis-upper"], 5: ["tpl-hybrid-cond"], 6: [] },
+    },
+    running: {
+      name: "Runner Strength & Mileage",
+      name_vi: "Chạy bộ & Bổ trợ sức mạnh",
+      goal: "Build running pace, Zone 2 endurance & injury-proof legs/core",
+      requiredTemplates: ["tpl-zone2-run", "tpl-tempo-run", "tpl-hybrid-cond"],
+      schedule: { 0: [], 1: ["tpl-zone2-run"], 2: ["sess-lower"], 3: ["tpl-tempo-run"], 4: ["sess-upper"], 5: [], 6: ["tpl-zone2-run"] },
+    },
+  };
 
   const DEFAULT_PLANS = [
     {
@@ -968,6 +1094,9 @@
 
   window.FitDefaults = {
     DEFAULT_SESSIONS,
+    HYBRID_TEMPLATES,
+    PLAN_PRESETS,
+    DIFF_PROFILES,
     DEFAULT_PLANS,
     ALL_WARMUPS,
     ALL_STRETCHES,

@@ -1362,6 +1362,79 @@ html[data-theme="light"] select option {
   background: #ef4444;
 }
 
+.edit-wo-set-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edit-wo-in {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.edit-wo-set-row .wo-rpe-btn {
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.ob-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ob-dot {
+  width: 22px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  transition: background 0.2s ease, width 0.2s ease;
+}
+
+.ob-dot.done {
+  background: rgba(163, 230, 53, 0.55);
+}
+
+.ob-dot.active {
+  width: 34px;
+  background: var(--accent);
+}
+
+.ob-style-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.ob-style-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--surface-2) 86%, var(--accent) 14%);
+}
+
+.ob-style-icon {
+  font-size: 22px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--surface-3);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
 /* Modal / Sheet */
 .modal-root {
   position: fixed;
@@ -1890,9 +1963,40 @@ html[data-theme="light"] select option {
 
 .wo-set-header, .wo-set-row {
   display: grid;
-  grid-template-columns: 28px 64px 1fr 1fr 46px;
-  gap: 6px;
+  grid-template-columns: 26px 54px 1fr 1fr 36px 40px;
+  gap: 5px;
   align-items: center;
+}
+
+.wo-rpe-btn {
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.wo-rpe-btn.rpe-6,
+.wo-rpe-btn.rpe-7 {
+  color: #22c55e;
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.12);
+}
+.wo-rpe-btn.rpe-8 {
+  color: #eab308;
+  border-color: rgba(234, 179, 8, 0.45);
+  background: rgba(234, 179, 8, 0.12);
+}
+.wo-rpe-btn.rpe-9,
+.wo-rpe-btn.rpe-10 {
+  color: #f43f5e;
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.14);
 }
 
 .wo-set-header {
@@ -4519,6 +4623,12 @@ html[data-theme="light"] .nut-home-alert-pill {
 .mini-stat-grid-4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mini-stat-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 @media (max-width: 420px) {

@@ -272,6 +272,24 @@
     return [...scans].sort((a, b) => String(b.scan_date || "").localeCompare(String(a.scan_date || "")))[0];
   }
 
+  function isEcoEnabled(state) {
+    return Boolean(state && state.settings && state.settings.showEco === true);
+  }
+
+  function toLocalIsoDate(dateVal) {
+    const dt = new Date(dateVal);
+    if (isNaN(dt.getTime())) return "";
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function getActualWorkoutsForDate(state, isoDate) {
+    if (!state || !Array.isArray(state.workoutHistory)) return [];
+    return state.workoutHistory.filter((w) => w && !w.isDemo && toLocalIsoDate(w.date) === isoDate);
+  }
+
   function ensureNutritionState(state) {
     if (!state.nutrition) {
       state.nutrition = {
@@ -279,11 +297,13 @@
         target: null,
         reduceOnRest: false,
         customFoods: [],
+        savedMeals: [],
         dailyLogs: {},
         latestInbodySummary: null,
       };
     }
     if (!Array.isArray(state.nutrition.customFoods)) state.nutrition.customFoods = [];
+    if (!Array.isArray(state.nutrition.savedMeals)) state.nutrition.savedMeals = [];
     if (!state.nutrition.dailyLogs) state.nutrition.dailyLogs = {};
     if (!Array.isArray(state.inbodyScans)) state.inbodyScans = [];
     if (!state.nutrition.latestInbodySummary && state.inbodyScans.length && I && typeof I.analyzeInBodyScan === "function") {
@@ -341,7 +361,12 @@
     }
     const log = nut.dailyLogs[isoDate];
     const sessions = getScheduledSessionsForDate(ctx, isoDate);
-    log.workout_sync = N.evaluateWorkoutSync(sessions, { reduceOnRest: Boolean(nut.reduceOnRest) });
+    const actualWorkouts = getActualWorkoutsForDate(state, isoDate);
+    log.workout_sync = N.evaluateWorkoutSync(sessions, {
+      reduceOnRest: Boolean(nut.reduceOnRest),
+      actualWorkouts,
+      weightKg: nut.profile && nut.profile.weight_kg,
+    });
     log.totals = N.calculateDailyTotals(log.meals);
     return log;
   }
@@ -600,6 +625,7 @@
     const prevLog = nut.dailyLogs[prevDate] || null;
     const effective = N.applyDynamicMacroSync(nut.target, log.workout_sync);
     const totals = log.totals;
+    const showEco = isEcoEnabled(state);
     const eco = N.getEcoStatus(totals.co2e_kg);
     const goalInfo = N.GOALS[nut.target.goal] || N.GOALS.recomp;
     const goalLabel = N.getGoalLabel(nut.target.goal);
@@ -620,6 +646,8 @@
       `;
     };
 
+    const isActualSync = log.workout_sync.source === "actual";
+    const actualDetail = log.workout_sync.detail ? ` (${log.workout_sync.detail})` : "";
     const syncBanner =
       log.workout_sync.intensity === "rest"
         ? `<div class="workout-sync-banner is-rest">
@@ -635,15 +663,15 @@
           </div>`
         : log.workout_sync.extra_kcal !== 0
           ? `<div class="workout-sync-banner is-boost">
-              <span>🔥</span>
+              <span>${isActualSync ? "⚡" : "🔥"}</span>
               <div style="flex:1;min-width:0">
-                <strong class="small">${esc(log.workout_sync.workout_title)}</strong>
+                <strong class="small">${isActualSync ? (isVi() ? "Đã tập: " : "Logged: ") : ""}${esc(log.workout_sync.workout_title)}${esc(actualDetail)}</strong>
                 <span class="small"> → +${log.workout_sync.extra_kcal} kcal Carbs (+${log.workout_sync.extra_carbs_g}g)</span>
               </div>
             </div>`
           : `<div class="workout-sync-banner is-neutral">
-              <span>📅</span>
-              <span class="small">${esc(log.workout_sync.workout_title)} • ${esc(tr("nut.targetBase", { goal: goalLabel }))}</span>
+              <span>${isActualSync ? "✓" : "📅"}</span>
+              <span class="small">${isActualSync ? (isVi() ? "Đã tập: " : "Logged: ") : ""}${esc(log.workout_sync.workout_title)}${esc(actualDetail)} • ${esc(tr("nut.targetBase", { goal: goalLabel }))}</span>
             </div>`;
 
     const ecoPct = Math.min(100, Math.round((totals.co2e_kg / 7.5) * 100));
@@ -659,7 +687,7 @@
         ? items
             .map((it, idx) => {
               const foodObj = foodMap.get(it.food_id);
-              const swaps = foodObj ? N.findSmartSwaps(foodObj, it.weight_g, foods, 1) : [];
+              const swaps = showEco && foodObj ? N.findSmartSwaps(foodObj, it.weight_g, foods, 1) : [];
               const swap = swaps[0];
               const itemEco = N.getEcoStatus(it.co2e);
               const dispName = loggedItemName(it, foodMap);
@@ -669,9 +697,9 @@
                     <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
                       <strong class="small">${esc(dispName)}</strong>
                       <span class="small dim">${it.weight_g}g</span>
-                      <span class="eco-dot eco-${itemEco.status}" title="${it.co2e} kg CO₂e"></span>
+                      ${showEco ? `<span class="eco-dot eco-${itemEco.status}" title="${it.co2e} kg CO₂e"></span>` : ""}
                     </div>
-                    <div class="small muted">${it.kcal} kcal • P ${it.p}g • C ${it.c}g • F ${it.f}g • <span style="color:${itemEco.color}">${Number(it.co2e).toFixed(2)} kg CO₂e</span></div>
+                    <div class="small muted">${it.kcal} kcal • P ${it.p}g • C ${it.c}g • F ${it.f}g${showEco ? ` • <span style="color:${itemEco.color}">${Number(it.co2e).toFixed(2)} kg CO₂e</span>` : ""}</div>
                     ${
                       swap
                         ? `<button type="button" class="smart-swap-chip" data-swap-meal="${slot.id}:${idx}:${esc(swap.food.id)}:${swap.weight_g}">
@@ -692,9 +720,10 @@
           <div class="flex-between" style="margin-bottom:8px;gap:8px;align-items:flex-start">
             <div style="min-width:0;flex:1">
               <strong class="small" style="display:block">${slot.icon} ${esc(slotLabel)}</strong>
-              <span class="small dim" style="display:block;margin-top:1px">${slotKcal} kcal${slotCo2 > 0 ? ` • ${slotCo2} kg CO₂e` : ""}</span>
+              <span class="small dim" style="display:block;margin-top:1px">${slotKcal} kcal${showEco && slotCo2 > 0 ? ` • ${slotCo2} kg CO₂e` : ""}</span>
             </div>
-            <div class="flex-row" style="gap:6px;flex-shrink:0">
+            <div class="flex-row" style="gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
+              ${items.length > 0 ? `<button type="button" class="btn btn-ghost btn-sm" data-save-combo="${slot.id}" title="${isVi() ? "Lưu thành combo bữa ăn" : "Save as reusable meal combo"}">★ ${isVi() ? "Lưu" : "Save"}</button>` : ""}
               ${canCopy ? `<button type="button" class="btn btn-ghost btn-sm" data-copy-meal="${slot.id}">${esc(tr("nut.copyYesterday"))}</button>` : ""}
               <button type="button" class="btn btn-secondary btn-sm" data-add-meal="${slot.id}">${esc(tr("nut.addFood"))}</button>
             </div>
@@ -719,7 +748,7 @@
           <div class="macro-bars-col">
             <div class="flex-between" style="margin-bottom:6px">
               <span class="badge" style="color:${goalInfo.color};border-color:${goalInfo.color}44">${esc(goalLabel)}</span>
-              <button type="button" class="inline-rest-link" id="nut-quick-scan">📸 ${esc(tr("nut.quickScan"))}</button>
+              <span class="small dim">${totals.calories} / ${effective.daily_calorie_target} kcal</span>
             </div>
             ${macroBar("Protein", totals.protein_g, effective.protein_g, "#38bdf8")}
             ${macroBar("Carbs", totals.carbs_g, effective.carbs_g, "#eab308")}
@@ -746,6 +775,7 @@
   // REPORT TAB: Carbon Footprint & Eco-Score Card
   // =========================================================================
   function renderEcoReportCardHtml(state) {
+    if (!isEcoEnabled(state)) return "";
     const nut = ensureNutritionState(state);
     const today = Storage.todayIsoDate();
     const logs = nut.dailyLogs || {};
@@ -838,6 +868,59 @@
     container.querySelectorAll("[data-add-meal]").forEach((btn) => {
       btn.onclick = () => openAddFoodModal(ctx, btn.dataset.addMeal, dateStr, () => renderNutritionView(container, ctx));
     });
+    container.querySelectorAll("[data-save-combo]").forEach((btn) => {
+      btn.onclick = () => {
+        const slotId = btn.dataset.saveCombo;
+        const items = Array.isArray(log.meals[slotId]) ? log.meals[slotId] : [];
+        if (!items.length) return;
+        const slotObj = N.MEAL_SLOTS.find((s) => s.id === slotId);
+        const defName = `${slotObj ? N.getMealSlotLabel(slotObj) : "Meal"} Combo`;
+        ctx.openModal(
+          `
+          <div class="modal-header">
+            <h3 class="modal-title">★ ${isVi() ? "Lưu Combo bữa ăn" : "Save Meal Combo"}</h3>
+            <button type="button" class="icon-btn" data-close-modal>✕</button>
+          </div>
+          <div class="modal-body" style="gap:10px">
+            <div class="small muted">${isVi() ? `Lưu ${items.length} món để thêm nhanh 1 chạm vào các ngày sau.` : `Save ${items.length} item(s) for 1-tap logging on future days.`}</div>
+            <div class="form-group">
+              <label class="form-label">${isVi() ? "Tên combo" : "Combo Name"}</label>
+              <input type="text" id="sc-name" class="text-input" value="${esc(defName)}" placeholder="${isVi() ? "VD: Bữa sáng chuẩn" : "e.g., High-Protein Breakfast"}"/>
+            </div>
+          </div>
+          <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button type="button" class="btn btn-secondary" data-close-modal>${isVi() ? "Hủy" : "Cancel"}</button>
+            <button type="button" class="btn btn-primary" id="sc-save">${isVi() ? "Lưu combo" : "Save Combo"}</button>
+          </div>
+          `,
+          (root) => {
+            const nameIn = root.querySelector("#sc-name");
+            root.querySelector("#sc-save").onclick = () => {
+              const name = (nameIn && nameIn.value.trim()) || defName;
+              const nut = ensureNutritionState(state);
+              nut.savedMeals.unshift({
+                id: Storage.uid("combo"),
+                name,
+                items: items.map((it) => ({
+                  food_id: it.food_id,
+                  name: it.name,
+                  weight_g: it.weight_g,
+                  kcal: it.kcal,
+                  p: it.p,
+                  c: it.c,
+                  f: it.f,
+                  co2e: it.co2e || 0,
+                })),
+              });
+              ctx.save();
+              ctx.closeModal();
+              ctx.toast(isVi() ? `Đã lưu combo "${name}"` : `Saved combo "${name}"`);
+            };
+          },
+          { isDialog: true }
+        );
+      };
+    });
     container.querySelectorAll("[data-copy-meal]").forEach((btn) => {
       btn.onclick = () => {
         const slotId = btn.dataset.copyMeal;
@@ -879,6 +962,8 @@
   // -------------------------------------------------------------------------
   function openAddFoodModal(ctx, slotId, dateStr, onDone) {
     const state = ctx.getState();
+    const nut = ensureNutritionState(state);
+    const showEco = isEcoEnabled(state);
     const slot = N.MEAL_SLOTS.find((s) => s.id === slotId) || N.MEAL_SLOTS[0];
     const slotLabel = N.getMealSlotLabel(slot);
     const foods = getAllFoods(state);
@@ -888,7 +973,7 @@
     let cat = "all";
 
     const buildSwapBoxHtml = (swaps) => {
-      if (!swaps.length) return "";
+      if (!showEco || !swaps.length) return "";
       return `
         <div class="small bold" style="color:#22c55e;margin-bottom:4px">${esc(tr("nut.swapModalTitle"))}</div>
         ${swaps
@@ -912,6 +997,55 @@
     const renderContent = (root) => {
       const listEl = root.querySelector("#af-list");
       const previewEl = root.querySelector("#af-preview");
+
+      if (cat === "saved_combos") {
+        const combos = nut.savedMeals || [];
+        listEl.innerHTML = combos.length
+          ? combos
+              .map((cb) => {
+                const cKcal = Math.round((cb.items || []).reduce((s, x) => s + (Number(x.kcal) || 0), 0));
+                const cP = Math.round((cb.items || []).reduce((s, x) => s + (Number(x.p) || 0), 0));
+                const summary = (cb.items || []).map((x) => `${x.name} (${x.weight_g}g)`).join(", ");
+                return `
+                  <div class="food-pick-row" style="justify-content:space-between;cursor:default">
+                    <div style="min-width:0;flex:1;text-align:left">
+                      <strong class="small">★ ${esc(cb.name)}</strong>
+                      <div class="small muted">${cKcal} kcal • P ${cP}g • ${(cb.items || []).length} ${isVi() ? "món" : "items"}</div>
+                      <div class="small dim" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(summary)}</div>
+                    </div>
+                    <div class="flex-row" style="gap:4px;flex-shrink:0">
+                      <button type="button" class="btn btn-primary btn-sm" data-use-combo="${esc(cb.id)}">+ ${isVi() ? "Thêm" : "Add"}</button>
+                      <button type="button" class="btn btn-ghost btn-sm" data-del-combo="${esc(cb.id)}" aria-label="Delete combo">✕</button>
+                    </div>
+                  </div>`;
+              })
+              .join("")
+          : `<div class="empty-inline small muted">${isVi() ? "Chưa có combo nào. Bấm ★ Lưu trên một bữa đã nhập để tạo combo dùng lại!" : "No saved combos yet. Tap ★ Save on any logged meal to reuse it in 1 tap!"}</div>`;
+
+        listEl.querySelectorAll("[data-use-combo]").forEach((b) => {
+          b.onclick = () => {
+            const cb = (nut.savedMeals || []).find((x) => x.id === b.dataset.useCombo);
+            if (!cb) return;
+            const log = getOrCreateDailyLog(ctx, dateStr);
+            const cloned = (cb.items || []).map((it) => ({ ...it, item_id: Storage.uid("meal") }));
+            log.meals[slotId] = [...(log.meals[slotId] || []), ...cloned];
+            persistDailyLog(ctx, dateStr, log);
+            ctx.closeModal();
+            if (onDone) onDone();
+            ctx.toast(isVi() ? `Đã thêm combo "${cb.name}"` : `Added combo "${cb.name}"`);
+          };
+        });
+        listEl.querySelectorAll("[data-del-combo]").forEach((b) => {
+          b.onclick = () => {
+            nut.savedMeals = (nut.savedMeals || []).filter((x) => x.id !== b.dataset.delCombo);
+            ctx.save();
+            renderContent(root);
+          };
+        });
+        previewEl.innerHTML = "";
+        return;
+      }
+
       const filtered = N.searchFoods(foods, searchQ, cat);
 
       listEl.innerHTML = filtered.length
@@ -924,10 +1058,10 @@
                   <div style="min-width:0;flex:1;text-align:left">
                     <div class="flex-row" style="gap:6px;align-items:center">
                       <strong class="small">${esc(foodDisplayName(f))}</strong>
-                      <span class="eco-dot eco-${eco.status}"></span>
+                      ${showEco ? `<span class="eco-dot eco-${eco.status}"></span>` : ""}
                       ${f.is_custom ? `<span class="badge" style="font-size:9px">${esc(tr("nut.customBadge"))}</span>` : ""}
                     </div>
-                    <div class="small dim">${f.per_100g.kcal} kcal • P ${f.per_100g.p} • C ${f.per_100g.c} • F ${f.per_100g.f} • ${f.per_100g.co2e} kg CO₂e/100g</div>
+                    <div class="small dim">${f.per_100g.kcal} kcal • P ${f.per_100g.p} • C ${f.per_100g.c} • F ${f.per_100g.f}${showEco ? ` • ${f.per_100g.co2e} kg CO₂e/100g` : " /100g"}</div>
                   </div>
                   <span class="small bold" style="color:var(--accent)">${isSel ? "✓" : "+"}</span>
                 </button>
@@ -939,6 +1073,10 @@
       listEl.querySelectorAll("[data-pick-food]").forEach((b) => {
         b.onclick = () => {
           selectedFood = foods.find((f) => f.id === b.dataset.pickFood) || null;
+          if (selectedFood && Seed && typeof Seed.getServingsForFood === "function") {
+            const presets = Seed.getServingsForFood(selectedFood);
+            if (presets.length) weightG = presets[0].g;
+          }
           renderContent(root);
         };
       });
@@ -950,7 +1088,8 @@
 
       const calc = N.calculateFoodItem(selectedFood, weightG);
       const eco = N.getEcoStatus(calc.co2e);
-      const swaps = N.findSmartSwaps(selectedFood, weightG, foods, 2);
+      const swaps = showEco ? N.findSmartSwaps(selectedFood, weightG, foods, 2) : [];
+      const servings = Seed && typeof Seed.getServingsForFood === "function" ? Seed.getServingsForFood(selectedFood) : [];
 
       previewEl.innerHTML = `
         <div class="af-selected-box">
@@ -959,8 +1098,20 @@
               <strong class="small">${esc(foodDisplayName(selectedFood))}</strong>
               <div class="small muted">${calc.kcal} kcal • P ${calc.p}g • C ${calc.c}g • F ${calc.f}g</div>
             </div>
-            <span class="eco-pill eco-${eco.status}">${calc.co2e.toFixed(2)} kg CO₂e</span>
+            ${showEco ? `<span class="eco-pill eco-${eco.status}">${calc.co2e.toFixed(2)} kg CO₂e</span>` : ""}
           </div>
+          ${
+            servings.length
+              ? `<div class="chip-scroll" style="margin-bottom:8px">
+                   ${servings
+                     .map(
+                       (sv) =>
+                         `<button type="button" class="filter-chip ${Number(weightG) === Number(sv.g) ? "active" : ""}" data-af-serv="${sv.g}">${esc(sv.label)} (${sv.g}g)</button>`
+                     )
+                     .join("")}
+                 </div>`
+              : ""
+          }
           <div class="flex-row" style="gap:8px;align-items:center">
             <label class="small bold" for="af-weight-in">${esc(tr("nut.weightLabel"))}</label>
             <input type="text" inputmode="none" readonly id="af-weight-in" class="text-input numpad-field" style="width:88px;padding:7px 10px;text-align:center" value="${weightG}"/>
@@ -1000,7 +1151,14 @@
         if (swapBox) {
           if (html) {
             swapBox.innerHTML = html;
-            bindSwapButtons();
+            previewEl.querySelectorAll("[data-af-serv]").forEach((sb) => {
+        sb.onclick = () => {
+          const g = Number(sb.dataset.afServ) || weightG;
+          updateLivePreview(g);
+          previewEl.querySelectorAll("[data-af-serv]").forEach((x) => x.classList.toggle("active", Number(x.dataset.afServ) === g));
+        };
+      });
+      bindSwapButtons();
           } else {
             swapBox.remove();
           }
@@ -1009,7 +1167,14 @@
           newBox.className = "af-swap-box";
           newBox.innerHTML = html;
           previewEl.querySelector(".af-selected-box").appendChild(newBox);
-          bindSwapButtons();
+          previewEl.querySelectorAll("[data-af-serv]").forEach((sb) => {
+        sb.onclick = () => {
+          const g = Number(sb.dataset.afServ) || weightG;
+          updateLivePreview(g);
+          previewEl.querySelectorAll("[data-af-serv]").forEach((x) => x.classList.toggle("active", Number(x.dataset.afServ) === g));
+        };
+      });
+      bindSwapButtons();
         }
       };
       if (typeof ctx.openNumpad === "function") {
@@ -1031,6 +1196,13 @@
         wtIn.setAttribute("type", "number");
         wtIn.oninput = () => updateLivePreview(wtIn.value);
       }
+      previewEl.querySelectorAll("[data-af-serv]").forEach((sb) => {
+        sb.onclick = () => {
+          const g = Number(sb.dataset.afServ) || weightG;
+          updateLivePreview(g);
+          previewEl.querySelectorAll("[data-af-serv]").forEach((x) => x.classList.toggle("active", Number(x.dataset.afServ) === g));
+        };
+      });
       bindSwapButtons();
 
       previewEl.querySelector("#af-confirm-add").onclick = () => {
@@ -1055,6 +1227,7 @@
         <input type="search" id="af-search" class="text-input" placeholder="${esc(tr("nut.searchPlaceholder"))}"/>
         <div class="chip-scroll">
           <button type="button" class="filter-chip active" data-af-cat="all">${esc(tr("nut.allCats"))}</button>
+          <button type="button" class="filter-chip" data-af-cat="saved_combos">★ ${isVi() ? "Combo" : "Combos"} (${(nut.savedMeals || []).length})</button>
           ${cats.map((c) => `<button type="button" class="filter-chip" data-af-cat="${esc(c.id)}">${esc(catLabel(c))}</button>`).join("")}
         </div>
         <div id="af-list" class="food-pick-list"></div>
@@ -1250,11 +1423,11 @@
           <strong class="small">${esc(tr("setup.previewTitle"))}</strong>
           <span class="badge">${esc(methodNames[preview.bmr_method] || preview.bmr_method)}</span>
         </div>
-        <div class="mini-stat-grid-4">
+        <div class="mini-stat-grid-${isEcoEnabled(state) ? "4" : "3"}">
           <div class="mini-stat"><div class="mini-stat-label">BMR</div><div class="mini-stat-val">${preview.bmr_kcal}</div></div>
           <div class="mini-stat"><div class="mini-stat-label">TDEE</div><div class="mini-stat-val">${preview.tdee_kcal}</div></div>
           <div class="mini-stat"><div class="mini-stat-label">${esc(tr("setup.targetLabel"))}</div><div class="mini-stat-val" style="color:var(--accent)">${preview.daily_calorie_target}</div></div>
-          <div class="mini-stat"><div class="mini-stat-label">${esc(tr("setup.ecoGreen"))}</div><div class="mini-stat-val" style="color:#22c55e">&lt; ${preview.co2e_green_target_kg}</div></div>
+          ${isEcoEnabled(state) ? `<div class="mini-stat"><div class="mini-stat-label">${esc(tr("setup.ecoGreen"))}</div><div class="mini-stat-val" style="color:#22c55e">&lt; ${preview.co2e_green_target_kg}</div></div>` : ""}
         </div>
         <div class="macro-pill-row" style="margin-top:10px">
           <span class="macro-pill p">Protein <strong>${preview.protein_g}g</strong></span>

@@ -569,7 +569,32 @@
     if (w <= 0 || r <= 0) return 0;
     return r === 1 ? w : w * (1 + r / 30);
   }
+  function isCalisthenicsEx(ex) {
+    return Boolean(ex && ex.category === "calisthenics" && !isRunningEx(ex));
+  }
+  function getUserBodyweightKg() {
+    if (Array.isArray(state.weightLog) && state.weightLog.length) {
+      const latest = [...state.weightLog].sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+      if (latest && Number(latest.weight) > 20) return Number(latest.weight);
+    }
+    const profW = state.nutrition && state.nutrition.profile && Number(state.nutrition.profile.weight_kg);
+    return profW > 20 ? profW : 70;
+  }
+  function getEffectiveLoadKg(ex, weightKg) {
+    const w = Number(weightKg) || 0;
+    if (isCalisthenicsEx(ex)) {
+      return Math.max(0, Math.round((getUserBodyweightKg() + w) * 10) / 10);
+    }
+    return Math.max(0, w);
+  }
+  function formatCalisWeightInput(weightKg, unit) {
+    const v = Storage.fromKg(weightKg || 0, unit);
+    if (Math.abs(v) < 0.05) return "BW";
+    return v > 0 ? `+${v}` : String(v);
+  }
   function getExerciseRecords(exerciseId) {
+    const ex = getExerciseById(exerciseId);
+    const isCalis = isCalisthenicsEx(ex);
     let bestWeightKg = 0;
     let best1RM = 0;
     let bestReps = 0;
@@ -585,15 +610,16 @@
         let maxW = 0, maxR = 0, maxSpd = 0, maxSec = 0, max1rm = 0;
         for (const st of en.sets || []) {
           if (st.completed === false || st.tag === "W") continue;
-          const w = Number(st.weight) || 0;
+          const rawW = Number(st.weight) || 0;
+          const effW = isCalis ? getEffectiveLoadKg(ex, rawW) : rawW;
           const r = Number(st.reps) || 0;
           const spd = Number(st.speedKph) || 0;
           const sec = Number(st.durationSec) || 0;
-          if (w > maxW) maxW = w;
+          if (effW > maxW) maxW = effW;
           if (r > maxR) maxR = r;
           if (spd > maxSpd) maxSpd = spd;
           if (sec > maxSec) maxSec = sec;
-          const rm = estimate1RM(w, r);
+          const rm = estimate1RM(effW, r);
           if (rm > max1rm) max1rm = rm;
         }
         if (maxW > bestWeightKg) bestWeightKg = maxW;
@@ -1565,6 +1591,7 @@
     value = "",
     unitSuffix = "",
     allowDecimal = true,
+    allowNegative = false,
     step = 1,
     inputEl = null,
     equipButton = null, // { label, onClick }
@@ -1595,7 +1622,9 @@
     const stepLabel = step % 1 === 0 ? String(step) : String(step);
     const equipHtml = equipButton
       ? `<button type="button" class="numpad-equip-btn" id="np-equip-btn">◎ ${esc(equipButton.label)}</button>`
-      : "";
+      : allowNegative
+        ? `<button type="button" class="numpad-equip-btn" data-np="neg" title="Toggle +Weighted / -Assisted">± ${Number(buf) < 0 ? "Assisted" : "+Weight"}</button>`
+        : "";
 
     root.innerHTML = `
       <div class="numpad-sheet">
@@ -1684,13 +1713,20 @@
         } else if (key === "back") {
           fresh = false;
           buf = buf.slice(0, -1);
+        } else if (key === "neg" && allowNegative) {
+          fresh = false;
+          const n = Number(buf) || 0;
+          buf = n === 0 ? "-" : String(-n);
+          const negBtn = root.querySelector('[data-np="neg"]');
+          if (negBtn) negBtn.textContent = `± ${buf.startsWith("-") ? "Assisted" : "+Weight"}`;
         } else if (key === "plus") {
           fresh = false;
           const next = Math.round(((Number(buf) || 0) + step) * 100) / 100;
           buf = String(next);
         } else if (key === "minus") {
           fresh = false;
-          const next = Math.max(0, Math.round(((Number(buf) || 0) - step) * 100) / 100);
+          const rawNext = Math.round(((Number(buf) || 0) - step) * 100) / 100;
+          const next = allowNegative ? rawNext : Math.max(0, rawNext);
           buf = String(next);
         } else if (key === ".") {
           if (fresh) { buf = "0."; fresh = false; }
@@ -1705,25 +1741,33 @@
     });
   }
 
-  // Fitness Level Advisor Modal (Deadlift kg, Push-Ups, Pull-Ups -> Easy / Medium / Hard)
+  // Fitness Level Advisor Modal (Deadlift kg, Push-Ups, Pull-Ups, 5K Run -> Easy / Medium / Hard)
   function openLevelAdvisorModal(onApplyLevel) {
-    const prof = state.settings.fitnessProfile || { deadliftKg: "", pushups: "", pullups: "" };
+    const prof = state.settings.fitnessProfile || { deadliftKg: "", pushups: "", pullups: "", run5kMin: "" };
     function computeAndDraw(root) {
       const dl = Number(root.querySelector("#lv-dl").value) || 0;
       const pu = Number(root.querySelector("#lv-pu").value) || 0;
       const pullRaw = root.querySelector("#lv-pull").value.trim();
+      const r5 = Number(root.querySelector("#lv-5k").value) || 0;
       const res = Defaults.suggestDifficulty({
         deadliftKg: dl,
         pushups: pu,
         pullups: pullRaw === "" ? null : Number(pullRaw),
+        run5kMin: r5,
       });
       const colorMap = { easy: "#22c55e", medium: "#f59e0b", hard: "#f43f5e" };
       const labelMap = { easy: "EASY (Beginner)", medium: "MEDIUM (Intermediate)", hard: "HARD (Advanced)" };
+      const previewMap = {
+        easy: "−1 set/ex • +2 higher reps • Beginner-friendly movements • 75s rest between exercises",
+        medium: "Standard 3–4 sets • 8–12 rep range • Balanced compounds & accessories • 90s rest",
+        hard: "+1 set/ex • Heavier lower reps (−2) • Advanced compound & skill variations • 120s rest",
+      };
       const box = root.querySelector("#lv-result");
       box.innerHTML = `
         <span class="small muted bold">Recommended Mode</span>
         <strong style="font-size:20px;color:${colorMap[res.level]}">${labelMap[res.level]}</strong>
         <span class="small muted">${esc(res.reason)}</span>
+        <div class="small dim" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border)"><strong>Changes applied:</strong> ${esc(previewMap[res.level])}</div>
       `;
       root.dataset.recLevel = res.level;
     }
@@ -1733,15 +1777,22 @@
       <div class="modal-header">
         <div>
           <h3 class="modal-title">Suggest Workout Difficulty</h3>
-          <div class="small muted">Based on your Deadlift, Push-Up &amp; Pull-Up numbers</div>
+          <div class="small muted">Gym, Calisthenics &amp; Running benchmarks</div>
         </div>
         <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
-        <div class="form-group">
-          <label class="form-label">Deadlift Max / Working Weight (kg)</label>
-          <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-dl" placeholder="e.g., 80 (leave blank if calisthenics only)" value="${esc(prof.deadliftKg || "")}"/>
-          <span class="small dim">Easy: &lt;70 kg • Medium: 70–119 kg • Hard: 120+ kg</span>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label">Deadlift Working Weight (kg)</label>
+            <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-dl" placeholder="e.g., 80" value="${esc(prof.deadliftKg || "")}"/>
+            <span class="small dim">&lt;70 Easy • 70–119 Med • 120+ Hard</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label">5K Run Time (min)</label>
+            <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-5k" placeholder="e.g., 25" value="${esc(prof.run5kMin || "")}"/>
+            <span class="small dim">30+ Easy • 23–29 Med • ≤22 Hard</span>
+          </div>
         </div>
         <div class="form-row-2">
           <div class="form-group">
@@ -1764,11 +1815,13 @@
       `,
       (root) => {
         const dlIn = root.querySelector("#lv-dl");
+        const r5In = root.querySelector("#lv-5k");
         const puIn = root.querySelector("#lv-pu");
         const pullIn = root.querySelector("#lv-pull");
         const update = () => {
           state.settings.fitnessProfile = {
             deadliftKg: dlIn.value.trim(),
+            run5kMin: r5In.value.trim(),
             pushups: puIn.value.trim(),
             pullups: pullIn.value.trim(),
           };
@@ -1776,6 +1829,7 @@
           computeAndDraw(root);
         };
         dlIn.onclick = () => openNumpad({ label: "Deadlift Weight (kg)", value: dlIn.value, unitSuffix: "kg", allowDecimal: true, step: 5, inputEl: dlIn, onDone: (n) => { dlIn.value = n > 0 ? String(n) : ""; update(); } });
+        r5In.onclick = () => openNumpad({ label: "5K Run Time (minutes)", value: r5In.value, unitSuffix: "min", allowDecimal: true, step: 1, inputEl: r5In, onDone: (n) => { r5In.value = n > 0 ? String(n) : ""; update(); } });
         puIn.onclick = () => openNumpad({ label: "Max Push-Ups", value: puIn.value, unitSuffix: "reps", allowDecimal: false, step: 1, inputEl: puIn, onDone: (n) => { puIn.value = n > 0 ? String(Math.round(n)) : ""; update(); } });
         pullIn.onclick = () => openNumpad({ label: "Max Pull-Ups", value: pullIn.value, unitSuffix: "reps", allowDecimal: false, step: 1, inputEl: pullIn, onDone: (n) => { pullIn.value = n >= 0 ? String(Math.round(n)) : ""; update(); } });
         computeAndDraw(root);
@@ -2818,25 +2872,25 @@
   function openSessionTemplatesModal() {
     let selectedDiff = state.settings.level || "medium";
     const draw = () => {
-      const templates = Defaults.DEFAULT_SESSIONS || [];
-      const rowsHtml = templates
-        .map((tpl) => {
-          const exists = state.sessions.some((s) => s.id === tpl.id);
-          const areas = getSessionFocusAreas(tpl).slice(0, 3).join(", ");
-          return `
-            <div class="card-flat flex-between" style="gap:10px;padding:10px 12px;border-left:3px solid ${esc(tpl.color || "#a3e635")}">
-              <div style="min-width:0;flex:1">
-                <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
-                  <strong class="small">${esc(tpl.name)}</strong>
-                  ${exists ? `<span class="badge badge-accent" style="font-size:10px;padding:1px 6px">Added</span>` : `<span class="badge" style="font-size:10px;padding:1px 6px">Available</span>`}
-                </div>
-                <div class="small muted">${esc(areas)} • ${tpl.exercises.length} ex</div>
+      const gymTemplates = Defaults.DEFAULT_SESSIONS || [];
+      const hybridTemplates = Defaults.HYBRID_TEMPLATES || [];
+      const allTemplates = [...gymTemplates, ...hybridTemplates];
+      const renderRow = (tpl) => {
+        const exists = state.sessions.some((s) => s.id === tpl.id);
+        const areas = getSessionFocusAreas(tpl).slice(0, 3).join(", ");
+        return `
+          <div class="card-flat flex-between" style="gap:10px;padding:10px 12px;border-left:3px solid ${esc(tpl.color || "#a3e635")}">
+            <div style="min-width:0;flex:1">
+              <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
+                <strong class="small">${esc(tpl.name)}</strong>
+                ${exists ? `<span class="badge badge-accent" style="font-size:10px;padding:1px 6px">Added</span>` : `<span class="badge" style="font-size:10px;padding:1px 6px">Available</span>`}
               </div>
-              <button type="button" class="btn ${exists ? "btn-secondary" : "btn-primary"} btn-sm" data-tpl-add="${esc(tpl.id)}">${exists ? "+ Copy" : "+ Add"}</button>
+              <div class="small muted">${esc(areas)} • ${tpl.exercises.length} ex</div>
             </div>
-          `;
-        })
-        .join("");
+            <button type="button" class="btn ${exists ? "btn-secondary" : "btn-primary"} btn-sm" data-tpl-add="${esc(tpl.id)}">${exists ? "+ Copy" : "+ Add"}</button>
+          </div>
+        `;
+      };
       openModal(
         `
         <div class="modal-header">
@@ -2852,8 +2906,11 @@
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="tpl-level-guide">◎ Level Guide</button>
           </div>
-          <p class="small muted" style="margin:0">Recreate any deleted default session or add a fresh copy generated for the selected difficulty.</p>
-          <div class="history-list" style="gap:8px">${rowsHtml}</div>
+          <p class="small muted" style="margin:0">Add Hybrid, Running, Calisthenics, or Gym split templates tailored to your difficulty.</p>
+          <div class="small bold muted" style="margin-top:4px">🏃 Hybrid, Running &amp; Calisthenics (${hybridTemplates.length})</div>
+          <div class="history-list" style="gap:8px">${hybridTemplates.map(renderRow).join("")}</div>
+          <div class="small bold muted" style="margin-top:6px">🏋️ Default Gym Splits (${gymTemplates.length})</div>
+          <div class="history-list" style="gap:8px">${gymTemplates.map(renderRow).join("")}</div>
         </div>
         `,
         (root) => {
@@ -2874,8 +2931,9 @@
           }
           root.querySelectorAll("[data-tpl-add]").forEach((b) => {
             b.onclick = () => {
-              const tpl = templates.find((t) => t.id === b.dataset.tplAdd);
+              const tpl = allTemplates.find((t) => t.id === b.dataset.tplAdd);
               if (!tpl) return;
+              const isHybridTpl = tpl.templateGroup === "hybrid";
               const exists = state.sessions.some((s) => s.id === tpl.id);
               const cloned = JSON.parse(JSON.stringify(tpl));
               if (exists) {
@@ -2883,12 +2941,15 @@
                 cloned.name = `${tpl.name} (${selectedDiff[0].toUpperCase() + selectedDiff.slice(1)})`;
                 cloned.isDefault = false;
               } else {
-                cloned.isDefault = true;
+                cloned.isDefault = !isHybridTpl;
               }
               cloned.difficulty = selectedDiff;
-              if (typeof Defaults.regenerateSessionExercises === "function") {
+              if (!isHybridTpl && typeof Defaults.regenerateSessionExercises === "function") {
                 const regen = Defaults.regenerateSessionExercises(tpl.id, selectedDiff, allExercises(), []);
-                if (Array.isArray(regen) && regen.length) cloned.exercises = regen;
+                if (regen && Array.isArray(regen.exercises) && regen.exercises.length) {
+                  cloned.exercises = regen.exercises;
+                  cloned.restBetweenExSec = regen.restBetweenExSec;
+                }
               }
               state.sessions.push(cloned);
               save();
@@ -4596,6 +4657,142 @@
     return { counts, lastTrained, sessionsByMuscle };
   }
 
+  function openEditWorkoutModal(workoutId) {
+    const wo = state.workoutHistory.find((w) => w.id === workoutId);
+    if (!wo) return;
+    const unit = state.settings.unit;
+    const draft = JSON.parse(JSON.stringify(wo));
+    const dateVal = String(draft.date || new Date().toISOString()).slice(0, 10);
+    const durMin = Math.max(1, Math.round((Number(draft.durationSec) || 60) / 60));
+
+    const draw = () => {
+      const entriesHtml = (draft.entries || [])
+        .map((en, eIdx) => {
+          const ex = getExerciseById(en.exerciseId);
+          const isRun = isRunningEx(ex);
+          const isTread = isTreadmillEx(ex);
+          const isCalis = isCalisthenicsEx(ex);
+          const isTimer = isRun || (ex && ex.countType === "timer") || en.countType === "timer";
+          const setsHtml = (en.sets || [])
+            .map((st, sIdx) => {
+              const rpeVal = st.rpe || "";
+              if (isRun) {
+                return `
+                  <div class="edit-wo-set-row">
+                    <span class="small dim bold">#${sIdx + 1}</span>
+                    <input type="number" step="0.5" min="0" class="text-input edit-wo-in" data-ew-f="speedKph:${eIdx}:${sIdx}" value="${st.speedKph ?? 8}" placeholder="kph"/>
+                    ${isTread ? `<input type="number" step="0.5" min="0" class="text-input edit-wo-in" data-ew-f="inclinePct:${eIdx}:${sIdx}" value="${st.inclinePct ?? 1}" placeholder="%"/>` : ""}
+                    <input type="number" step="5" min="1" class="text-input edit-wo-in" data-ew-f="durationSec:${eIdx}:${sIdx}" value="${st.durationSec ?? 60}" placeholder="sec"/>
+                    <button type="button" class="wo-rpe-btn ${rpeVal ? `rpe-${rpeVal}` : ""}" data-ew-rpe="${eIdx}:${sIdx}">${rpeVal || "—"}</button>
+                  </div>`;
+              }
+              return `
+                <div class="edit-wo-set-row">
+                  <span class="small dim bold">#${sIdx + 1}</span>
+                  <input type="number" step="0.5" ${isCalis ? "" : 'min="0"'} class="text-input edit-wo-in" data-ew-f="weight:${eIdx}:${sIdx}" value="${Storage.fromKg(st.weight || 0, unit)}" placeholder="${isCalis ? `+${unit}` : unit}"/>
+                  ${
+                    isTimer
+                      ? `<input type="number" step="5" min="1" class="text-input edit-wo-in" data-ew-f="durationSec:${eIdx}:${sIdx}" value="${st.durationSec ?? 45}" placeholder="sec"/>`
+                      : `<input type="number" step="1" min="0" class="text-input edit-wo-in" data-ew-f="reps:${eIdx}:${sIdx}" value="${st.reps ?? 0}" placeholder="reps"/>`
+                  }
+                  <button type="button" class="wo-rpe-btn ${rpeVal ? `rpe-${rpeVal}` : ""}" data-ew-rpe="${eIdx}:${sIdx}">${rpeVal || "—"}</button>
+                </div>`;
+            })
+            .join("");
+          return `
+            <div class="card-flat" style="display:flex;flex-direction:column;gap:6px">
+              <strong class="small">${esc(ex ? ex.name : en.exerciseId)}</strong>
+              <div class="small dim">${isRun ? (isTread ? "Speed (kph) • Incline (%) • Sec • RPE" : "Speed (kph) • Sec • RPE") : `${isCalis ? `+${unit.toUpperCase()}/BW` : unit.toUpperCase()} • ${isTimer ? "Sec" : "Reps"} • RPE`}</div>
+              ${setsHtml}
+            </div>`;
+        })
+        .join("");
+
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">Edit Workout Log</h3>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="form-group">
+            <label class="form-label">Session Name</label>
+            <input type="text" class="text-input" id="ew-name" value="${esc(draft.sessionName || "")}"/>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label">Date</label>
+              <input type="date" class="text-input" id="ew-date" value="${esc(dateVal)}"/>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Duration (min)</label>
+              <input type="number" min="1" class="text-input" id="ew-dur" value="${durMin}"/>
+            </div>
+          </div>
+          ${entriesHtml || '<div class="small muted">No exercises logged.</div>'}
+        </div>
+        <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button type="button" class="btn btn-primary" id="ew-save">Save Changes</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelectorAll("[data-ew-f]").forEach((inp) => {
+            inp.onchange = () => {
+              const [field, eI, sI] = inp.dataset.ewF.split(":");
+              const st = draft.entries[Number(eI)] && draft.entries[Number(eI)].sets[Number(sI)];
+              if (!st) return;
+              const v = Number(inp.value) || 0;
+              if (field === "weight") st.weight = Storage.toKg(v, unit);
+              else st[field] = v;
+              st.completed = true;
+            };
+          });
+          root.querySelectorAll("[data-ew-rpe]").forEach((btn) => {
+            btn.onclick = () => {
+              const [eI, sI] = btn.dataset.ewRpe.split(":").map(Number);
+              const st = draft.entries[eI] && draft.entries[eI].sets[sI];
+              if (!st) return;
+              const order = [0, 7, 8, 9, 10, 6];
+              const next = order[(order.indexOf(Number(st.rpe) || 0) + 1) % order.length];
+              st.rpe = next || undefined;
+              draw();
+            };
+          });
+          root.querySelector("#ew-save").onclick = () => {
+            wo.sessionName = root.querySelector("#ew-name").value.trim() || wo.sessionName;
+            const newDate = root.querySelector("#ew-date").value;
+            if (newDate) {
+              const oldTime = String(wo.date || "").includes("T") ? String(wo.date).slice(10) : "T12:00:00.000Z";
+              wo.date = `${newDate}${oldTime}`;
+            }
+            const newDurMin = Number(root.querySelector("#ew-dur").value);
+            if (newDurMin > 0) wo.durationSec = Math.round(newDurMin * 60);
+            wo.entries = draft.entries;
+            let totalSets = 0;
+            let totalVolume = 0;
+            (wo.entries || []).forEach((en) => {
+              const ex = getExerciseById(en.exerciseId);
+              (en.sets || []).forEach((s) => {
+                if (s.completed !== false && s.tag !== "W") {
+                  totalSets += 1;
+                  if (s.reps) totalVolume += getEffectiveLoadKg(ex, s.weight) * s.reps;
+                }
+              });
+            });
+            wo.totalSets = totalSets;
+            wo.totalVolume = Math.round(totalVolume);
+            save();
+            closeModal();
+            render();
+            toast("Workout log updated");
+          };
+        }
+      );
+    };
+    draw();
+  }
+
   function renderWeightChartSvg(entries, unit, targetKg) {
     if (entries.length < 2) {
       return `<div class="empty-state" style="padding:14px">Log at least 2 weight entries to see your trend line.</div>`;
@@ -4778,13 +4975,21 @@
                   const ex = getExerciseById(en.exerciseId);
                   const chips = (en.sets || [])
                     .filter((s) => s.completed !== false)
-                    .map((s) =>
-                      s.speedKph > 0 && s.durationSec != null
-                        ? `${Storage.formatSecs(s.durationSec)} @ ${s.speedKph} kph${s.inclinePct > 0 ? ` • ${s.inclinePct}%` : ""}`
-                        : s.durationSec != null
-                          ? `${Storage.formatSecs(s.durationSec)}${s.weight > 0 ? ` @ ${Storage.formatWeight(s.weight, unit)}` : ""}`
-                          : `${s.reps || 0} × ${s.weight > 0 ? Storage.formatWeight(s.weight, unit) : "BW"}`
-                    )
+                    .map((s) => {
+                      const rpeSuffix = s.rpe ? ` • RPE ${s.rpe}` : "";
+                      if (s.speedKph > 0 && s.durationSec != null) {
+                        return `${Storage.formatSecs(s.durationSec)} @ ${s.speedKph} kph${s.inclinePct > 0 ? ` • ${s.inclinePct}%` : ""}${rpeSuffix}`;
+                      }
+                      const wtTxt = isCalisthenicsEx(ex)
+                        ? (Math.abs(Number(s.weight) || 0) < 0.05 ? "BW" : `BW ${Number(s.weight) > 0 ? "+" : ""}${Storage.formatWeight(s.weight, unit)}`)
+                        : s.weight > 0
+                          ? Storage.formatWeight(s.weight, unit)
+                          : "BW";
+                      if (s.durationSec != null) {
+                        return `${Storage.formatSecs(s.durationSec)}${s.weight ? ` @ ${wtTxt}` : ""}${rpeSuffix}`;
+                      }
+                      return `${s.reps || 0} × ${wtTxt}${rpeSuffix}`;
+                    })
                     .map((txt) => `<span class="history-set-chip">${esc(txt)}</span>`)
                     .join("");
                   if (!chips) return "";
@@ -4817,9 +5022,12 @@
                 isOpen
                   ? `<div class="history-card-detail">
                        ${entriesHtml}
-                       <div class="flex-between" style="padding-top:8px;border-top:1px dashed var(--border)">
+                       <div class="flex-between" style="padding-top:8px;border-top:1px dashed var(--border);gap:8px">
                          <span class="small dim">Tap header to collapse</span>
-                         <button type="button" class="btn btn-danger btn-sm" data-hist-del="${esc(w.id)}">Delete Log</button>
+                         <div class="flex-row" style="gap:6px">
+                           <button type="button" class="btn btn-secondary btn-sm" data-hist-edit="${esc(w.id)}">Edit</button>
+                           <button type="button" class="btn btn-danger btn-sm" data-hist-del="${esc(w.id)}">Delete</button>
+                         </div>
                        </div>
                      </div>`
                   : ""
@@ -4883,6 +5091,9 @@
             ui.expandedHistoryId = ui.expandedHistoryId === id ? null : id;
             render();
           };
+        });
+        container.querySelectorAll("[data-hist-edit]").forEach((b) => {
+          b.onclick = () => openEditWorkoutModal(b.dataset.histEdit);
         });
         container.querySelectorAll("[data-hist-del]").forEach((b) => {
           b.onclick = () => {
@@ -6861,6 +7072,7 @@
         const ex = getExerciseById(entry.exerciseId);
         const isRun = isRunningEx(ex);
         const isTread = isTreadmillEx(ex);
+        const isCalis = isCalisthenicsEx(ex);
         const rDef = isRun ? getRunningDefaults(ex) : null;
         const isTimer = isRun || entry.countType === "timer";
         const ssCol = entry.supersetGroup ? getSupersetColor(entry.supersetGroup) : "";
@@ -6888,6 +7100,8 @@
                   ? Number(st.durationSec) > 0 && Number(st.durationSec) > exRec.bestSec
                   : Number(st.weight) > 0 && Number(st.weight) > exRec.bestWeightKg);
             const setNumBtn = `<button type="button" class="wo-set-num ${tagCls}" data-wo-tag="${exIdx}:${sIdx}" title="Tap to cycle: Normal / Warm-up (W) / Drop (D) / Failure (F)">${esc(tagLbl)}</button>`;
+            const rpeVal = st.rpe || "";
+            const rpeBtn = `<button type="button" class="wo-rpe-btn ${rpeVal ? `rpe-${rpeVal}` : ""}" data-wo-rpe="${exIdx}:${sIdx}" title="Tap to cycle RPE (6–10)">${rpeVal || "—"}</button>`;
             if (isRun) {
               const spd = st.speedKph ?? rDef.speedKph;
               const inc = st.inclinePct ?? rDef.inclinePct;
@@ -6902,20 +7116,23 @@
                          <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${spd}" data-wo-spd="${exIdx}:${sIdx}" aria-label="Speed kph"/>`
                   }
                   <button class="timer-set-btn ${running ? "running" : ""}" data-st-btn="${exIdx}:${sIdx}">${running ? `⏸ ${Storage.formatSecs(ui.setTimer.remaining)}` : `▶ ${Storage.formatSecs(st.durationSec)}`}</button>
+                  ${rpeBtn}
                   <button class="check-btn ${st.completed ? "done" : ""}" data-wo-check="${exIdx}:${sIdx}" aria-label="Complete set">✓</button>
                 </div>
               `;
             }
+            const wtDisp = isCalis ? formatCalisWeightInput(st.weight || 0, unit) : Storage.fromKg(st.weight || 0, unit);
             return `
               <div class="wo-set-row ${st.completed ? "done" : ""}">
                 ${setNumBtn}
                 <span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, unit)}</span>
-                <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${Storage.fromKg(st.weight || 0, unit)}" data-wo-wt="${exIdx}:${sIdx}" aria-label="Weight"/>
+                <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${wtDisp}" data-wo-wt="${exIdx}:${sIdx}" aria-label="${isCalis ? "Added or assisted weight" : "Weight"}"/>
                 ${
                   isTimer
                     ? `<button class="timer-set-btn ${running ? "running" : ""}" data-st-btn="${exIdx}:${sIdx}">${running ? `⏸ ${Storage.formatSecs(ui.setTimer.remaining)}` : `▶ ${Storage.formatSecs(st.durationSec)}`}</button>`
                     : `<input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${st.reps ?? 10}" data-wo-rep="${exIdx}:${sIdx}" aria-label="Reps"/>`
                 }
+                ${rpeBtn}
                 <button class="check-btn ${st.completed ? "done" : ""}" data-wo-check="${exIdx}:${sIdx}" aria-label="Complete set">✓</button>
               </div>
             `;
@@ -7052,9 +7269,10 @@
                           ? isTread
                             ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
                             : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
-                          : `<span style="text-align:center">Prev</span><span style="text-align:center">${unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
+                          : `<span style="text-align:center">Prev</span><span style="text-align:center">${isCalis ? `+${unit.toUpperCase()}` : unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
                       }
-                      <span style="text-align:center">Done</span>
+                      <span style="text-align:center">RPE</span>
+                      <span style="text-align:center">✓</span>
                     </div>
                     ${rows}
                     <div class="flex-between">
@@ -7619,6 +7837,19 @@
       };
     });
     ov.querySelectorAll("[data-wo-replace]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openReplaceExerciseModal(Number(b.dataset.woReplace)); }));
+    ov.querySelectorAll("[data-wo-rpe]").forEach((b) => {
+      b.onclick = () => {
+        const [eI, sI] = b.dataset.woRpe.split(":").map(Number);
+        const st = wo.entries[eI] && wo.entries[eI].sets[sI];
+        if (!st) return;
+        const order = [0, 7, 8, 9, 10, 6];
+        const cur = order.indexOf(Number(st.rpe) || 0);
+        const next = order[(cur + 1) % order.length];
+        st.rpe = next || undefined;
+        persistActiveWorkout();
+        renderWorkoutOverlay();
+      };
+    });
     ov.querySelectorAll("[data-wo-tag]").forEach((b) => {
       b.onclick = () => {
         const [eI, sI] = b.dataset.woTag.split(":").map(Number);
@@ -7758,20 +7989,31 @@
           ? { label: "Kettlebell", onClick: () => openKettlebellPickerModal(eI, sI) }
           : null;
 
+        const isCalis = isCalisthenicsEx(ex);
+        const rawCur = Storage.fromKg((wo.entries[eI].sets[sI] && wo.entries[eI].sets[sI].weight) || 0, unit);
         openNumpad({
-          label: `${ex ? ex.name : ""} • Set ${sI + 1} Weight`,
-          value: inp.value,
+          label: isCalis
+            ? `${ex ? ex.name : ""} • Set ${sI + 1} (+Weighted / -Assisted)`
+            : `${ex ? ex.name : ""} • Set ${sI + 1} Weight`,
+          value: String(rawCur),
           unitSuffix: unit,
           allowDecimal: true,
+          allowNegative: isCalis,
           step: unit === "lb" ? 5 : 2.5,
           inputEl: inp,
           equipButton,
           onChange: (num) => {
             wo.entries[eI].sets[sI].weight = Storage.toKg(num, unit);
+            if (isCalis) inp.value = formatCalisWeightInput(wo.entries[eI].sets[sI].weight, unit);
             persistActiveWorkout();
             const card = ov.querySelector(`[data-ex-card="${eI}"]`);
             const hintBtn = card && card.querySelector("[data-open-plates]");
             if (hintBtn && ex) hintBtn.textContent = `◎ ${formatPlateHint(ex, wo.entries[eI], unit)}`;
+          },
+          onDone: (num) => {
+            wo.entries[eI].sets[sI].weight = Storage.toKg(num, unit);
+            if (isCalis) inp.value = formatCalisWeightInput(wo.entries[eI].sets[sI].weight, unit);
+            persistActiveWorkout();
           },
         });
       };
@@ -8256,11 +8498,15 @@
     let totalPlanned = 0;
     let totalVolume = 0;
     wo.entries.forEach((en) => {
+      const ex = getExerciseById(en.exerciseId);
       totalPlanned += en.sets.length;
       en.sets.forEach((s) => {
         if (s.completed) {
           if (s.tag !== "W") totalSets += 1;
-          if (s.reps && s.tag !== "W") totalVolume += (Number(s.weight) || 0) * s.reps;
+          if (s.reps && s.tag !== "W") {
+            const effKg = getEffectiveLoadKg(ex, s.weight);
+            totalVolume += effKg * s.reps;
+          }
         }
       });
     });
@@ -8482,10 +8728,279 @@
     `;
   }
 
+  function openOnboardingModal() {
+    const N = window.FitNutritionEngine;
+    const isVi = () => Boolean(window.FitI18n && window.FitI18n.isVi());
+    const prof = (state.nutrition && state.nutrition.profile) || {
+      weight_kg: 70,
+      height_cm: 170,
+      age: 28,
+      gender: "male",
+      body_fat_pct: null,
+      activity_level: 1.55,
+    };
+    const draft = {
+      gender: prof.gender || "male",
+      age: prof.age || 28,
+      height_cm: prof.height_cm || 170,
+      weight_kg: prof.weight_kg || 70,
+      activity_level: prof.activity_level || 1.55,
+      goal: (state.nutrition && state.nutrition.target && state.nutrition.target.goal) || "recomp",
+      style: state.settings.trainingStyle || "hybrid",
+    };
+    let step = 1;
+
+    const stylesList = [
+      {
+        id: "hybrid",
+        icon: "⚡",
+        title: isVi() ? "Hybrid (Gym + Chạy + Calis)" : "Hybrid (Gym + Run + Calis)",
+        desc: isVi() ? "Kết hợp tạ nặng, kỹ năng calisthenics và chạy Zone 2 / Tempo" : "Strength lifting, calisthenics skill & Zone 2 / Tempo running",
+      },
+      {
+        id: "gym",
+        icon: "🏋️",
+        title: isVi() ? "Gym (Sức mạnh & Tăng cơ)" : "Gym (Strength & Hypertrophy)",
+        desc: isVi() ? "Lịch 5 buổi chia nhóm cơ cổ điển (Ngực, Lưng, Chân, Vai, Thân trên)" : "Balanced 5-day gym split across all major muscle groups",
+      },
+      {
+        id: "calisthenics",
+        icon: "🤸",
+        title: isVi() ? "Calisthenics (Trọng lượng cơ thể)" : "Calisthenics & Bodyweight",
+        desc: isVi() ? "Tập trung Pull-up, Dip, kỹ năng thân trên, core & bổ trợ chân" : "Pull-ups, dips, upper skill work, core & explosive lower body",
+      },
+      {
+        id: "running",
+        icon: "🏃",
+        title: isVi() ? "Running (Chạy bộ & Bổ trợ)" : "Running & Strength Support",
+        desc: isVi() ? "Tăng sức bền Zone 2, tốc độ Tempo kèm tập chân & core chống chấn thương" : "Build Zone 2 mileage, Tempo pace & injury-proof leg/core strength",
+      },
+    ];
+
+    const finishOnboarding = (skipped = false) => {
+      state.settings.onboardingDone = true;
+      if (!skipped) {
+        if (!state.nutrition) state.nutrition = {};
+        state.nutrition.profile = {
+          ...(state.nutrition.profile || {}),
+          gender: draft.gender,
+          age: Number(draft.age) || 28,
+          height_cm: Number(draft.height_cm) || 170,
+          weight_kg: Number(draft.weight_kg) || 70,
+          activity_level: Number(draft.activity_level) || 1.55,
+        };
+        if (N && typeof N.calculateNutritionTarget === "function") {
+          state.nutrition.target = N.calculateNutritionTarget(state.nutrition.profile, draft.goal);
+        }
+        state.settings.trainingStyle = draft.style;
+        // Log baseline weight if user has no weigh-in yet
+        if (!state.weightLog.length && Number(draft.weight_kg) > 20) {
+          state.weightLog.push({
+            id: Storage.uid("wt"),
+            date: Storage.todayIsoDate(),
+            weight: Number(draft.weight_kg),
+            note: isVi() ? "Khởi tạo hồ sơ" : "Initial profile",
+          });
+        }
+        // Apply selected training style preset plan & required hybrid/calis/run templates
+        const preset = Defaults.PLAN_PRESETS && Defaults.PLAN_PRESETS[draft.style];
+        if (preset) {
+          (preset.requiredTemplates || []).forEach((tplId) => {
+            if (!state.sessions.some((s) => s.id === tplId)) {
+              const tpl = (Defaults.HYBRID_TEMPLATES || []).find((t) => t.id === tplId);
+              if (tpl) state.sessions.push(JSON.parse(JSON.stringify(tpl)));
+            }
+          });
+          const planId = `plan-${draft.style}`;
+          let existingPlan = state.plans.find((p) => p.id === planId);
+          if (!existingPlan) {
+            existingPlan = {
+              id: planId,
+              name: isVi() && preset.name_vi ? preset.name_vi : preset.name,
+              goal: preset.goal,
+              schedule: JSON.parse(JSON.stringify(preset.schedule)),
+              createdAt: new Date().toISOString(),
+            };
+            if (draft.style === "gym") {
+              existingPlan = state.plans[0];
+            } else {
+              state.plans.unshift(existingPlan);
+            }
+          }
+          if (existingPlan) state.settings.activePlanId = existingPlan.id;
+        }
+      }
+      save();
+      closeModal();
+      render();
+      if (!skipped) {
+        toast(isVi() ? "Đã thiết lập hồ sơ & lịch tập của bạn!" : "Your profile & training plan are ready!");
+      }
+    };
+
+    const draw = () => {
+      const preview =
+        N && typeof N.calculateNutritionTarget === "function"
+          ? N.calculateNutritionTarget(draft, draft.goal)
+          : { bmr_kcal: 1650, tdee_kcal: 2550, daily_calorie_target: 2300, protein_g: 150, carbs_g: 260, fat_g: 65 };
+
+      const dotsHtml = [1, 2, 3]
+        .map((n) => `<span class="ob-dot ${n === step ? "active" : n < step ? "done" : ""}"></span>`)
+        .join("");
+
+      let bodyHtml = "";
+      if (step === 1) {
+        bodyHtml = `
+          <div class="small muted">${isVi() ? "Bước 1/3 — Nhập thông số cơ thể để tính chính xác Calo & Tải trọng tập." : "Step 1/3 — Enter your body metrics for accurate Calories & Calisthenics load."}</div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label">${isVi() ? "Giới tính" : "Gender"}</label>
+              <select id="ob-gender" class="select-input">
+                <option value="male" ${draft.gender !== "female" ? "selected" : ""}>${isVi() ? "Nam" : "Male"}</option>
+                <option value="female" ${draft.gender === "female" ? "selected" : ""}>${isVi() ? "Nữ" : "Female"}</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">${isVi() ? "Tuổi" : "Age"}</label>
+              <input type="number" min="12" max="95" id="ob-age" class="text-input" value="${draft.age}"/>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label">${isVi() ? "Chiều cao (cm)" : "Height (cm)"}</label>
+              <input type="number" min="110" max="230" id="ob-height" class="text-input" value="${draft.height_cm}"/>
+            </div>
+            <div class="form-group">
+              <label class="form-label">${isVi() ? "Cân nặng (kg)" : "Weight (kg)"}</label>
+              <input type="number" step="0.5" min="30" max="220" id="ob-weight" class="text-input" value="${draft.weight_kg}"/>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">${isVi() ? "Mức độ vận động" : "Activity Level"}</label>
+            <select id="ob-activity" class="select-input">
+              ${((N && N.ACTIVITY_LEVELS) || [])
+                .map((lv) => `<option value="${lv.value}" ${Number(draft.activity_level) === lv.value ? "selected" : ""}>${esc(N.getActivityLabel(lv))}</option>`)
+                .join("")}
+            </select>
+          </div>
+        `;
+      } else if (step === 2) {
+        bodyHtml = `
+          <div class="small muted">${isVi() ? "Bước 2/3 — Chọn mục tiêu sức khoẻ để gợi ý Calo & Macro mỗi ngày." : "Step 2/3 — Choose your nutrition goal for daily calories & macros."}</div>
+          <div class="goal-cards-grid">
+            ${Object.values((N && N.GOALS) || {})
+              .map(
+                (g) => `
+              <button type="button" class="goal-card ${draft.goal === g.id ? "active" : ""}" data-ob-goal="${g.id}" style="--goal-color:${g.color}">
+                <strong class="small">${esc(N.getGoalLabel(g.id))}</strong>
+                <span class="small muted">${esc(N.getGoalDesc(g.id))}</span>
+              </button>`
+              )
+              .join("")}
+          </div>
+          <div class="card-flat" style="margin-top:4px">
+            <div class="mini-stat-grid-3">
+              <div class="mini-stat"><div class="mini-stat-label">BMR</div><div class="mini-stat-val">${preview.bmr_kcal}</div></div>
+              <div class="mini-stat"><div class="mini-stat-label">TDEE</div><div class="mini-stat-val">${preview.tdee_kcal}</div></div>
+              <div class="mini-stat"><div class="mini-stat-label">${isVi() ? "Mục tiêu" : "Target"}</div><div class="mini-stat-val" style="color:var(--accent)">${preview.daily_calorie_target}</div></div>
+            </div>
+            <div class="macro-pill-row" style="margin-top:8px">
+              <span class="macro-pill p">Protein <strong>${preview.protein_g}g</strong></span>
+              <span class="macro-pill c">Carbs <strong>${preview.carbs_g}g</strong></span>
+              <span class="macro-pill f">Fat <strong>${preview.fat_g}g</strong></span>
+            </div>
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <div class="small muted">${isVi() ? "Bước 3/3 — Chọn phong cách tập luyện để tự tạo lịch tuần phù hợp." : "Step 3/3 — Pick your training style to set up a tailored weekly plan."}</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${stylesList
+              .map(
+                (st) => `
+              <button type="button" class="ob-style-card ${draft.style === st.id ? "active" : ""}" data-ob-style="${st.id}">
+                <span class="ob-style-icon">${st.icon}</span>
+                <div style="min-width:0;flex:1;text-align:left">
+                  <strong class="small" style="display:block">${esc(st.title)}</strong>
+                  <span class="small muted">${esc(st.desc)}</span>
+                </div>
+              </button>`
+              )
+              .join("")}
+          </div>
+        `;
+      }
+
+      openModal(
+        `
+        <div class="modal-header">
+          <div>
+            <h3 class="modal-title">${isVi() ? "Chào mừng đến Fit Me" : "Welcome to Fit Me"}</h3>
+            <div class="ob-dots">${dotsHtml}</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="ob-skip">${isVi() ? "Bỏ qua" : "Skip"}</button>
+        </div>
+        <div class="modal-body" style="gap:10px">${bodyHtml}</div>
+        <div class="modal-footer" style="display:grid;grid-template-columns:${step > 1 ? "1fr 1.5fr" : "1fr"};gap:8px">
+          ${step > 1 ? `<button type="button" class="btn btn-secondary" id="ob-back">← ${isVi() ? "Quay lại" : "Back"}</button>` : ""}
+          <button type="button" class="btn btn-primary" id="ob-next">${step < 3 ? (isVi() ? "Tiếp tục →" : "Continue →") : isVi() ? "Hoàn tất & Bắt đầu" : "Finish & Start"}</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelector("#ob-skip").onclick = () => finishOnboarding(true);
+          const syncStep1 = () => {
+            const g = root.querySelector("#ob-gender");
+            const a = root.querySelector("#ob-age");
+            const h = root.querySelector("#ob-height");
+            const w = root.querySelector("#ob-weight");
+            const act = root.querySelector("#ob-activity");
+            if (g) draft.gender = g.value;
+            if (a) draft.age = Number(a.value) || draft.age;
+            if (h) draft.height_cm = Number(h.value) || draft.height_cm;
+            if (w) draft.weight_kg = Number(w.value) || draft.weight_kg;
+            if (act) draft.activity_level = Number(act.value) || draft.activity_level;
+          };
+          root.querySelectorAll("[data-ob-goal]").forEach((b) => {
+            b.onclick = () => {
+              draft.goal = b.dataset.obGoal;
+              draw();
+            };
+          });
+          root.querySelectorAll("[data-ob-style]").forEach((b) => {
+            b.onclick = () => {
+              draft.style = b.dataset.obStyle;
+              draw();
+            };
+          });
+          const backBtn = root.querySelector("#ob-back");
+          if (backBtn) {
+            backBtn.onclick = () => {
+              if (step === 1) syncStep1();
+              step = Math.max(1, step - 1);
+              draw();
+            };
+          }
+          root.querySelector("#ob-next").onclick = () => {
+            if (step === 1) syncStep1();
+            if (step < 3) {
+              step += 1;
+              draw();
+            } else {
+              finishOnboarding(false);
+            }
+          };
+        },
+        { isDialog: true }
+      );
+    };
+    draw();
+  }
+
   function openSettingsModal() {
     const curLangMode = getLanguageMode();
-    const resolvedLangName =
-      window.FitI18n && window.FitI18n.detectDeviceLang() === "vi" ? "Tiếng Việt" : "English";
+    const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+    const devIsVi = Boolean(window.FitI18n && window.FitI18n.detectDeviceLang() === "vi");
+    const resolvedLangName = devIsVi ? "Tiếng Việt" : isViMode ? "Tiếng Anh" : "English";
     openModal(
       `
       <div class="modal-header">
@@ -8546,6 +9061,20 @@
             <div class="small muted">${esc(tr("settings.soundDesc"))}</div>
           </div>
           <button class="btn btn-secondary btn-sm" id="set-sound">${esc(state.settings.soundEnabled ? tr("settings.on") : tr("settings.off"))}</button>
+        </div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
+            <strong>${esc(tr("settings.eco"))}</strong>
+            <div class="small muted">${esc(tr("settings.ecoDesc"))}</div>
+          </div>
+          <button class="btn ${state.settings.showEco ? "btn-primary" : "btn-secondary"} btn-sm" id="set-eco">${esc(state.settings.showEco ? tr("settings.on") : tr("settings.off"))}</button>
+        </div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
+            <strong>${esc(tr("settings.onboarding"))}</strong>
+            <div class="small muted">${esc(tr("settings.onboardingDesc"))}</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="set-onboarding">${esc(tr("settings.onboardingBtn"))}</button>
         </div>
         <div class="flex-between card-flat">
           <div>
@@ -8631,6 +9160,22 @@
           save();
           openSettingsModal();
         };
+        const ecoBtn = root.querySelector("#set-eco");
+        if (ecoBtn) {
+          ecoBtn.onclick = () => {
+            state.settings.showEco = !state.settings.showEco;
+            save();
+            render();
+            openSettingsModal();
+          };
+        }
+        const obBtn = root.querySelector("#set-onboarding");
+        if (obBtn) {
+          obBtn.onclick = () => {
+            closeModal();
+            openOnboardingModal();
+          };
+        }
         root.querySelector("#set-export").onclick = () => {
           const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
           const url = URL.createObjectURL(blob);
@@ -8920,6 +9465,13 @@
     } catch {}
 
     render();
+
+    // Launch 3-step onboarding for brand-new users who haven't completed setup yet
+    if (!state.settings.onboardingDone && state.workoutHistory.length === 0 && !ui.activeWorkout) {
+      setTimeout(() => {
+        if (!state.settings.onboardingDone) openOnboardingModal();
+      }, 120);
+    }
   }
 
   init();

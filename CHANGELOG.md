@@ -2,6 +2,22 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v139 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **3-Step First-Run Onboarding Wizard**: guides brand-new users through (1) Body Profile (gender, age, height, weight, activity level + initial weight log), (2) Nutrition Goal with live BMR/TDEE/Macro preview, and (3) Training Style (`Hybrid`, `Gym`, `Calisthenics`, `Running`) that automatically activates a matching weekly plan and templates; can also be re-run anytime from `Settings → Setup Wizard`.
+- **Hybrid, Running & Calisthenics Session Templates**: added 4 curated templates (`Calisthenics Upper & Skill`, `Zone 2 Easy Run & Strides`, `Threshold Tempo & Core`, `Hybrid Conditioning & Core`) alongside the 5 default Gym splits in `⊞ Templates`.
+- **5K Run Benchmark & Difficulty Preview in `◎ Level Guide`**: added optional 5K Run Time (min) input and an explicit `Changes applied` preview explaining what Easy / Medium / Hard adjusts.
+- **1-Tap Set RPE (`6–10`)**: added color-coded RPE cycling right on every set row in Live Workout Runner, saved and displayed (`• RPE X`) in Workout History.
+- **Calisthenics `+Weighted / -Assisted` Load & Bodyweight-Inclusive Volume**: added `±` sign toggle on the custom Numpad for calisthenics exercises (`+KG` header, `BW` / `+10` / `-15` display) and bodyweight-adjusted load calculation (`Bodyweight + AddedKg`) for Volume and Estimated 1RM.
+- **Edit Workout History (`Edit Workout Log`)**: added an `Edit` action on completed sessions in `Report → History` to edit session name, date, duration, weights/reps/speed/incline/RPE and automatically recalculate `totalSets` & `totalVolume`.
+- **Everyday Food Servings & Saved Meal Combos**: added quick-tap serving presets (`1 egg 55g`, `1 bowl 150g`, `1 scoop 32g`, `1 bowl pho`, etc.) across all foods and `★ Save` / `★ Combos` 1-tap meal logging in `Body → Nutrition`.
+- **Opt-In Carbon Footprint & Eco-Score Toggle**: added `Carbon Footprint & Eco-Score` setting (`settings.showEco`, off by default for a focused training/nutrition UI) controlling meal CO₂e badges, Smart Swap eco chips, and the Report Eco card.
+
+### Changed
+- **Actual-Workout Nutrition Sync**: `evaluateWorkoutSync()` now prioritizes real completed workouts logged on that date (cardio km + strength working sets) to calculate dynamic carb refueling calories, falling back to scheduled sessions only when no workout is logged yet.
+- **Cleaner Calorie Ring Card**: removed the redundant `📸 Scan InBody` button from the daily macro card (already accessible via the `InBody` sub-tab).
+- **Vietnamese (`VI`) Localization Cleanup**: fixed mixed EN/VI strings across Settings (`Tiếng Anh`), Training (`★ Yêu thích`, pinned subtext, favorite toasts), Body (`Mục tiêu cơ bản`, `Trước tập`, `Mỡ nội tạng Mức X`, `1 hiệp`, `Incline Treadmill Walk (15m)`), Report (`DẤU CHÂN CARBON & ĐIỂM XANH`, `Xanh — Tác động thấp`, `3T/6T/1N/2N`, `buổi tập`, `hiệp`, `TB ... km/h`, localized `Sẵn sàng tập` muscle names & `chưa tập`, `MẶT TRƯỚC`/`MẶT SAU`), and Live Workout modals/Rest Timer.
+
 ## v137 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
 ### Added
 - **Cardio / Running Category & Custom Exercise Support**: added a `Cardio` filter pill in the `Exercises` tab and `Pace / Run` (`Count By`) + `Cardio / Running` (`Category`) options in `+ Custom Exercise`.

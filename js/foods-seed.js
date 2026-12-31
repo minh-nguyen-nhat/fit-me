@@ -583,10 +583,116 @@
     },
   ];
 
+  // Everyday serving presets so users can tap "1 egg", "1 bowl", "1 scoop", "1 bowl pho" instead of guessing grams
+  const FOOD_SERVINGS = {
+    "food-egg": [
+      { vi: "1 quả", en: "1 egg", g: 55 },
+      { vi: "2 quả", en: "2 eggs", g: 110 },
+      { vi: "3 quả", en: "3 eggs", g: 165 },
+    ],
+    "food-egg-white": [
+      { vi: "2 lòng trắng", en: "2 whites", g: 66 },
+      { vi: "4 lòng trắng", en: "4 whites", g: 132 },
+      { vi: "200g", en: "200g", g: 200 },
+    ],
+    "food-whey-protein": [
+      { vi: "1 muỗng", en: "1 scoop", g: 32 },
+      { vi: "1.5 muỗng", en: "1.5 scoops", g: 48 },
+      { vi: "2 muỗng", en: "2 scoops", g: 64 },
+    ],
+    "food-white-rice": [
+      { vi: "1 chén", en: "1 bowl", g: 150 },
+      { vi: "1.5 chén", en: "1.5 bowls", g: 225 },
+      { vi: "2 chén", en: "2 bowls", g: 300 },
+    ],
+    "food-brown-rice": [
+      { vi: "1 chén", en: "1 bowl", g: 150 },
+      { vi: "1.5 chén", en: "1.5 bowls", g: 225 },
+      { vi: "2 chén", en: "2 bowls", g: 300 },
+    ],
+    "food-sweet-potato": [
+      { vi: "1 củ nhỏ", en: "1 small", g: 120 },
+      { vi: "1 củ vừa", en: "1 medium", g: 180 },
+      { vi: "1 củ lớn", en: "1 large", g: 250 },
+    ],
+    "food-banana": [
+      { vi: "1 quả", en: "1 banana", g: 110 },
+      { vi: "2 quả", en: "2 bananas", g: 220 },
+    ],
+    "food-oats": [
+      { vi: "½ chén", en: "½ cup", g: 40 },
+      { vi: "1 chén", en: "1 cup", g: 80 },
+      { vi: "100g", en: "100g", g: 100 },
+    ],
+    "food-whole-wheat-bread": [
+      { vi: "1 lát", en: "1 slice", g: 35 },
+      { vi: "2 lát", en: "2 slices", g: 70 },
+      { vi: "3 lát", en: "3 slices", g: 105 },
+    ],
+    "food-avocado": [
+      { vi: "½ quả", en: "½ avocado", g: 75 },
+      { vi: "1 quả", en: "1 avocado", g: 150 },
+    ],
+    "food-greek-yogurt": [
+      { vi: "1 hộp nhỏ", en: "1 cup", g: 150 },
+      { vi: "200g", en: "200g", g: 200 },
+    ],
+    "food-soy-milk": [
+      { vi: "1 hộp/ly", en: "1 glass", g: 200 },
+      { vi: "300ml", en: "300ml", g: 300 },
+    ],
+    "food-fresh-milk": [
+      { vi: "1 hộp/ly", en: "1 glass", g: 220 },
+      { vi: "300ml", en: "300ml", g: 300 },
+    ],
+    "food-cheese-cheddar": [
+      { vi: "1 lát", en: "1 slice", g: 20 },
+      { vi: "2 lát", en: "2 slices", g: 40 },
+    ],
+    "food-tofu-firm": [
+      { vi: "1 miếng", en: "1 block", g: 120 },
+      { vi: "2 miếng", en: "2 blocks", g: 240 },
+    ],
+  };
+
+  function getServingsForFood(food) {
+    if (!food) return [];
+    const isVi = root.FitI18n ? root.FitI18n.isVi() : true;
+    const toList = (arr) => arr.map((s) => ({ label: isVi ? s.vi : s.en, g: s.g }));
+    if (FOOD_SERVINGS[food.id]) return toList(FOOD_SERVINGS[food.id]);
+    const id = String(food.id || "");
+    if (id.startsWith("vn-banh-mi")) {
+      return toList([{ vi: "1 ổ", en: "1 sandwich", g: 180 }, { vi: "½ ổ", en: "½ sandwich", g: 90 }]);
+    }
+    if (id.startsWith("vn-")) {
+      return toList([
+        { vi: "Nửa phần", en: "Half", g: 220 },
+        { vi: "1 phần/tô", en: "1 bowl/plate", g: 420 },
+        { vi: "Phần lớn", en: "Large", g: 550 },
+      ]);
+    }
+    if (food.category === "supplement") {
+      return toList([{ vi: "1 muỗng", en: "1 scoop", g: 32 }, { vi: "2 muỗng", en: "2 scoops", g: 64 }]);
+    }
+    if (food.category === "meat_red" || food.category === "meat_white" || food.category === "seafood") {
+      return toList([
+        { vi: "100g", en: "100g", g: 100 },
+        { vi: "1 miếng (150g)", en: "1 fillet (150g)", g: 150 },
+        { vi: "200g", en: "200g", g: 200 },
+      ]);
+    }
+    return toList([
+      { vi: "100g", en: "100g", g: 100 },
+      { vi: "150g", en: "150g", g: 150 },
+      { vi: "200g", en: "200g", g: 200 },
+    ]);
+  }
+
   root.FitFoodsSeed = {
     FOOD_CATEGORIES,
     SEED_FOODS,
     getCategoryLabel,
     getFoodName,
+    getServingsForFood,
   };
 })(typeof window !== "undefined" ? window : globalThis);
