@@ -2,6 +2,16 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v155 — 2027-01-01 (`feat/strava-samsung-health-sync`)
+### Added
+- **Strava 1-Time OAuth & Automatic Post-Workout Sync (`js/strava-sync.js`)**: connect Strava once (`read,activity:write`) to store a device-local `refresh_token` (`localStorage` only — never synced to Firestore) and silently renew expired 6-hour `access_token`s in the background without ever re-prompting for permission.
+- **Smart Activity Mapping & Offline Retry Queue**: automatically maps completed workouts and Outdoor Runs to Strava `Run` (with distance in meters and `trainer: 1` for treadmill), `WeightTraining` (gym/hybrid), or `Workout` (calisthenics) with full set/volume/`BW+kg`/RPE/pace descriptions, live upload status inside `Workout Complete!`, duplicate upload prevention (`stravaActivityId`), automatic offline queuing (`stravaPending`) with `online` auto-retry, and `Strava ✓` / `Sync Strava` controls in `Report → History`.
+- **Stateless Cloudflare Worker Proxy (`scripts/strava-worker.js`) & CI/CD Config Injection**: keeps `STRAVA_CLIENT_SECRET` 100% server-side on Cloudflare Workers Free Tier; updated `.github/workflows/deploy-pages.yml` and `.github/workflows/deploy-staging.yml` to inject `STRAVA_CLIENT_ID` and `STRAVA_PROXY_URL` from either GitHub Secrets or GitHub Variables, and hides developer API setup fields from end users on deployed builds.
+
+### Changed
+- **Clear 2-Row `Daily Check-in` Card on `Plan` (`js/health-hub.js`, `styles.css`)**: redesigned the cramped 1-line status strip into a self-explanatory `⚡ Daily Check-in` header paired with unclipped `💧 Water + +250ml` controls on top and wrapping labeled pills (`Readiness X/5`, `Sleep Xh`, `Sore: ...`) or an explicit check-in prompt below.
+- **Confirmation Before Removing a Scheduled Session (`js/app.js`)**: tapping `✕` on a scheduled session inside `Weekly Schedule` now opens a `Remove from Schedule?` confirmation modal (clarifying that the session remains intact in the `Training` tab) instead of removing immediately.
+
 ## v145–v154 — 2027-01-01 (`feat/laser-focused-training-os`)
 ### Added
 - **Laser-Focused 4-Tab Default Architecture + Opt-In Nutrition (`settings.enableNutrition`)**: streamlined bottom navigation to 4 core gym-first tabs (`Plan` · `Training` · `Exercises` · `Report`) with `Nutrition & Macro Tracker` available as an opt-in 5th tab (with the restored leaf icon) in `Settings`, and retired `Carbon Footprint & Eco-Score` UI clutter.

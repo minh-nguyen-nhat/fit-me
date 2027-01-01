@@ -2322,6 +2322,19 @@
       openSessionFromDraft: (tplDraft) => openSessionBuilder(null, null, tplDraft),
       getActiveGoalId,
       allExercises,
+      render,
+    };
+  }
+
+  function getStravaCtx() {
+    return {
+      getState: () => state,
+      save,
+      openModal,
+      closeModal,
+      toast,
+      getExerciseById,
+      render,
     };
   }
 
@@ -2521,10 +2534,26 @@
     container.querySelectorAll("[data-remove-sched]").forEach((b) => {
       b.onclick = () => {
         const [d, i] = b.dataset.removeSched.split(":").map(Number);
-        plan.schedule[d].splice(i, 1);
-        save();
-        render();
-        toast(`Removed session from ${DAYS_SHORT[d]}`);
+        const sid = plan.schedule[d] && plan.schedule[d][i];
+        const sess = sid ? getSessionById(sid) : null;
+        const sessName = sess ? sess.name : "this session";
+        const dayName = DAYS_FULL[d] || DAYS_SHORT[d];
+        const isVi = Boolean(window.FitI18n && window.FitI18n.isVi());
+        showConfirmModal({
+          title: isVi ? "Gỡ buổi tập khỏi lịch?" : "Remove from Schedule?",
+          message: isVi
+            ? `Gỡ "${sessName}" khỏi ${dayName}? (Buổi tập gốc trong tab Training vẫn được giữ nguyên.)`
+            : `Remove "${sessName}" from ${dayName}? (The session itself stays in your Training tab.)`,
+          confirmText: isVi ? "Gỡ" : "Remove",
+          danger: true,
+          onConfirm: () => {
+            if (!plan.schedule[d] || i < 0 || i >= plan.schedule[d].length) return;
+            plan.schedule[d].splice(i, 1);
+            save();
+            render();
+            toast(isVi ? `Đã gỡ khỏi ${DAYS_SHORT[d]}` : `Removed session from ${DAYS_SHORT[d]}`);
+          },
+        });
       };
     });
     const planSel = document.getElementById("plan-select");
@@ -5371,6 +5400,7 @@
                     <strong>${esc(w.sessionName)}</strong>
                     ${w.isDemo ? '<span class="badge">Demo</span>' : ""}
                     ${w.sessionId === "quick-log" ? '<span class="badge badge-sky">Quick Log</span>' : ""}
+                    ${w.stravaActivityId ? `<span class="badge strava-hist-badge">Strava ✓</span>` : w.stravaPending ? `<span class="badge strava-hist-badge">⏳ Strava</span>` : ""}
                   </div>
                   <div class="small muted">${dateStr} • ${timeStr} • ${Storage.formatDuration(w.durationSec)} • ${w.totalSets || 0} ${w.totalSets === 1 ? "set" : "sets"}</div>
                 </div>
@@ -5383,9 +5413,18 @@
                 isOpen
                   ? `<div class="history-card-detail">
                        ${entriesHtml}
-                       <div class="flex-between" style="padding-top:8px;border-top:1px dashed var(--border);gap:8px">
-                         <span class="small dim">Tap header to collapse</span>
+                       <div class="flex-between" style="padding-top:8px;border-top:1px dashed var(--border);gap:8px;flex-wrap:wrap">
+                         ${
+                           w.stravaActivityId
+                             ? `<a href="${esc(w.stravaUrl || `https://www.strava.com/activities/${w.stravaActivityId}`)}" target="_blank" rel="noopener" class="small bold" style="color:#fc4c02;text-decoration:none">View on Strava ↗</a>`
+                             : `<span class="small dim">Tap header to collapse</span>`
+                         }
                          <div class="flex-row" style="gap:6px">
+                           ${
+                             !w.isDemo && !w.stravaActivityId && window.FitStravaSync && window.FitStravaSync.getStatus().connected
+                               ? `<button type="button" class="btn btn-strava-outline btn-sm" data-hist-strava="${esc(w.id)}">Sync Strava</button>`
+                               : ""
+                           }
                            <button type="button" class="btn btn-secondary btn-sm" data-hist-edit="${esc(w.id)}">Edit</button>
                            <button type="button" class="btn btn-danger btn-sm" data-hist-del="${esc(w.id)}">Delete</button>
                          </div>
@@ -5475,6 +5514,20 @@
           b.onclick = () => {
             const id = b.dataset.histToggle;
             ui.expandedHistoryId = ui.expandedHistoryId === id ? null : id;
+            render();
+          };
+        });
+        container.querySelectorAll("[data-hist-strava]").forEach((b) => {
+          b.onclick = async () => {
+            if (!window.FitStravaSync) return;
+            const woObj = state.workoutHistory.find((x) => x.id === b.dataset.histStrava);
+            if (!woObj) return;
+            b.disabled = true;
+            b.textContent = "Syncing...";
+            const res = await window.FitStravaSync.syncWorkoutToStrava(woObj, getStravaCtx());
+            if (!res.ok) {
+              toast(res.queuedOffline ? "Offline — queued for Strava auto-sync" : `Strava sync failed: ${res.error || "Error"}`);
+            }
             render();
           };
         });
@@ -9166,7 +9219,7 @@
 
     const durationSec = Math.max(10, Math.floor((Date.now() - wo.startTime) / 1000));
     const finishedDate = new Date().toISOString();
-    state.workoutHistory.push({
+    const savedWorkout = {
       id: Storage.uid("wo"),
       sessionId: wo.sessionId,
       sessionName: wo.sessionName,
@@ -9175,7 +9228,8 @@
       totalVolume,
       totalSets,
       entries: wo.entries,
-    });
+    };
+    state.workoutHistory.push(savedWorkout);
     save();
     if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveWorkoutMonthForDate === "function") {
       window.FitFirebaseSync.saveWorkoutMonthForDate(finishedDate, state.workoutHistory);
@@ -9293,6 +9347,16 @@
                </div>`
             : ""
         }
+        ${(() => {
+          const st = window.FitStravaSync ? window.FitStravaSync.getStatus() : null;
+          if (!st || !st.connected) return "";
+          if (st.autoSync) {
+            return `<div class="strava-status-pill" id="wo-strava-status"><span>🔄 Syncing to Strava...</span></div>`;
+          }
+          return `<div class="strava-status-pill" id="wo-strava-status">
+                    <button type="button" class="btn btn-strava-outline btn-sm btn-block" id="wo-strava-manual-btn">Sync to Strava</button>
+                  </div>`;
+        })()}
         <div class="small muted">${totalSets} completed ${totalSets === 1 ? "set" : "sets"} saved to your Exercise Records &amp; Body Map.</div>
       </div>
       <div class="modal-footer">
@@ -9302,6 +9366,30 @@
       </div>
       `,
       (root) => {
+        const stBox = root.querySelector("#wo-strava-status");
+        const runStravaUpload = async () => {
+          if (!window.FitStravaSync || !stBox) return;
+          stBox.innerHTML = `<span>🔄 Syncing to Strava...</span>`;
+          const res = await window.FitStravaSync.syncWorkoutToStrava(savedWorkout, getStravaCtx(), { silent: true });
+          if (res.ok) {
+            stBox.innerHTML = `<a href="${esc(res.url)}" target="_blank" rel="noopener" class="strava-synced-link">✓ Synced to Strava ↗</a>`;
+          } else if (res.queuedOffline) {
+            stBox.innerHTML = `<span class="small muted">⏳ Offline — queued to auto-sync to Strava when online</span>`;
+          } else {
+            stBox.innerHTML = `<div class="flex-between" style="width:100%;gap:8px"><span class="small" style="color:var(--danger)">Strava sync failed</span><button type="button" class="btn btn-secondary btn-sm" id="wo-strava-retry-btn">Retry</button></div>`;
+            const retryBtn = stBox.querySelector("#wo-strava-retry-btn");
+            if (retryBtn) retryBtn.onclick = runStravaUpload;
+          }
+        };
+        if (window.FitStravaSync && stBox) {
+          const st = window.FitStravaSync.getStatus();
+          if (st.connected && st.autoSync) {
+            runStravaUpload();
+          } else {
+            const manBtn = root.querySelector("#wo-strava-manual-btn");
+            if (manBtn) manBtn.onclick = runStravaUpload;
+          }
+        }
         root.querySelector("#btn-go-hist-after").onclick = () => {
           closeModal();
           ui.reportTab = "history";
@@ -9667,6 +9755,36 @@
       </div>
       <div class="modal-body">
         ${renderSyncCardHtml()}
+        ${(() => {
+          const st = window.FitStravaSync ? window.FitStravaSync.getStatus() : { connected: false, autoSync: false };
+          const statusLbl = st.connected
+            ? st.autoSync
+              ? isViMode
+                ? "Tự động"
+                : "Auto On"
+              : isViMode
+                ? "Đã nối"
+                : "Connected"
+            : isViMode
+              ? "Kết nối"
+              : "Connect";
+          return `
+            <div class="flex-between card-flat" style="gap:10px;align-items:center">
+              <div class="flex-row" style="gap:10px;align-items:center;min-width:0;flex:1">
+                <span class="strava-badge-icon" aria-hidden="true">S</span>
+                <div style="min-width:0;flex:1">
+                  <strong>${esc(tr("settings.strava"))}</strong>
+                  <div class="small muted">${
+                    st.connected && st.athlete && st.athlete.name
+                      ? esc(st.athlete.name)
+                      : esc(tr("settings.stravaDesc"))
+                  }</div>
+                </div>
+              </div>
+              <button type="button" class="btn ${st.connected ? "btn-strava-outline" : "btn-secondary"} btn-sm" id="set-strava">${esc(statusLbl)}</button>
+            </div>
+          `;
+        })()}
         <div class="flex-between card-flat" style="gap:10px;align-items:center">
           <div style="min-width:0;flex:1">
             <strong>${esc(tr("settings.language"))}</strong>
@@ -9778,6 +9896,10 @@
         const pullBtn = root.querySelector("#sync-pull-btn");
         if (pullBtn && window.FitFirebaseSync) {
           pullBtn.onclick = () => window.FitFirebaseSync.pullNow();
+        }
+        const stravaBtn = root.querySelector("#set-strava");
+        if (stravaBtn && window.FitStravaSync) {
+          stravaBtn.onclick = () => window.FitStravaSync.openStravaModal(getStravaCtx(), () => openSettingsModal());
         }
         const instBtn = root.querySelector("#btn-pwa-install");
         if (instBtn && ui.deferredInstallPrompt) {
@@ -9944,6 +10066,17 @@
     };
     const syncHeaderBtn = document.getElementById("btn-sync-status");
     if (syncHeaderBtn) syncHeaderBtn.onclick = openSyncModal;
+
+    // Handle Strava OAuth callback (1-time connect) & silent offline retry queue
+    if (window.FitStravaSync) {
+      window.FitStravaSync.handleOAuthCallback(toast).then((connectedNow) => {
+        if (connectedNow) render();
+        window.FitStravaSync.retryPendingSyncs(getStravaCtx());
+      });
+      window.addEventListener("online", () => {
+        window.FitStravaSync.retryPendingSyncs(getStravaCtx());
+      });
+    }
 
     // Initialize Firebase Google Auth + Firestore sync (lazy, offline-safe)
     if (window.FitFirebaseSync) {

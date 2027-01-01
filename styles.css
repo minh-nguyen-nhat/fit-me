@@ -5069,26 +5069,87 @@ html[data-theme="light"] .nut-home-alert-pill {
    ========================================================================= */
 .daily-status-strip {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 10px 12px;
   border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
 }
 
+.daily-checkin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daily-checkin-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+.daily-checkin-title-btn:active {
+  opacity: 0.75;
+}
+
+.daily-checkin-edit-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.daily-checkin-water {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.daily-checkin-empty-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.daily-checkin-empty-btn:active {
+  opacity: 0.8;
+}
+
 .status-strip-pills {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
-  flex: 1;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.status-strip-pills::-webkit-scrollbar {
-  display: none;
 }
 
 .status-pill-btn {
@@ -5291,6 +5352,72 @@ html[data-theme="light"] .nut-home-alert-pill {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Strava Auto-Sync (v155) */
+.strava-badge-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #fc4c02;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.btn-strava {
+  background: #fc4c02;
+  color: #ffffff;
+  border: 1px solid #fc4c02;
+  font-weight: 700;
+}
+.btn-strava:hover {
+  background: #e34402;
+}
+.btn-strava:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-strava-outline {
+  background: rgba(252, 76, 2, 0.12);
+  color: #fc4c02;
+  border: 1px solid rgba(252, 76, 2, 0.4);
+  font-weight: 700;
+}
+
+.strava-connected-card {
+  border-color: rgba(252, 76, 2, 0.35);
+  background: rgba(252, 76, 2, 0.06);
+}
+
+.strava-status-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(252, 76, 2, 0.08);
+  border: 1px solid rgba(252, 76, 2, 0.28);
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.strava-synced-link {
+  color: #fc4c02;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.strava-hist-badge {
+  color: #fc4c02;
+  border-color: rgba(252, 76, 2, 0.38);
+  background: rgba(252, 76, 2, 0.1);
 }
 
 .lv-disc-grid {

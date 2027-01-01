@@ -1,6 +1,7 @@
 # Local secrets & environment-specific config (never commit real keys)
 js/firebase-config.js
 js/gemini-config.js
+js/strava-config.js
 .env
 .env.*
 !.env.example
