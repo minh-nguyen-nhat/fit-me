@@ -681,6 +681,7 @@
     let dateIso = Storage.todayIsoDate();
     let shoeId = (state.runningShoes && state.runningShoes[0] && state.runningShoes[0].id) || "";
     let customTitle = "";
+    let importedFromGpx = false;
 
     const draw = () => {
       const totalSec = Math.max(1, Math.round((Number(durMin) || 0) * 60 + (Number(durSec) || 0)));
@@ -832,6 +833,7 @@
                   }
                   dateIso = parsed.dateIso || dateIso;
                   if (parsed.name) customTitle = parsed.name;
+                  importedFromGpx = true;
                   ctx.toast(
                     isVi()
                       ? `Đã nhập GPX: ${distKm} km • ${Storage.formatDuration(parsed.durationSec)}`
@@ -896,6 +898,7 @@
               durationSec: totSec,
               totalVolume: 0,
               totalSets: 1,
+              source: importedFromGpx ? "gpx" : "outdoor-run",
               runType: rt.id,
               hrZone,
               shoeId: shoeId || undefined,
@@ -926,9 +929,9 @@
                 ? `🏃 Đã lưu ${distKm} km (${formatPace(totSec / distKm)})!`
                 : `🏃 Logged ${distKm} km (${formatPace(totSec / distKm)})!`
             );
-            if (window.FitStravaSync) {
+            if (window.FitStravaSync && !importedFromGpx) {
               const st = window.FitStravaSync.getStatus();
-              if (st.connected && st.autoSync) {
+              if (st.connected && st.autoSync && !st.skipOutdoorRunPush) {
                 window.FitStravaSync.syncWorkoutToStrava(savedRun, ctx);
               }
             }

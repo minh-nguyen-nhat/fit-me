@@ -1,21 +1,18 @@
 /**
- * Fit Me — Free Cloudflare Worker Proxy for Strava OAuth & Activity Auto-Sync
+ * Fit Me — Free Cloudflare Worker Proxy for 2-Way Strava OAuth & Auto-Sync
  *
- * Keeps STRAVA_CLIENT_SECRET 100% server-side and enables silent refresh_token
- * renewals so Fit Me auto-syncs workouts to Strava forever without re-prompting.
+ * Keeps STRAVA_CLIENT_SECRET 100% server-side and enables:
+ *   1. POST /token       — 1-time OAuth code exchange & silent refresh_token renewals
+ *   2. POST /activities  — Push finished Fit Me workouts (Gym / Calis / Hybrid / Run) to Strava
+ *   3. GET  /activities  — Pull recent Runs/Walks from Strava (Samsung Health / Garmin / Watch) into Fit Me
  *
- * Quick 2-minute deploy (Cloudflare Workers Free Tier: 100,000 req/day):
- *   1. npm i -g wrangler && wrangler login
- *   2. Create wrangler.toml next to this file:
- *        name = "fit-me-strava-proxy"
- *        main = "scripts/strava-worker.js"
- *        compatibility_date = "2026-01-01"
- *        [vars]
- *        STRAVA_CLIENT_ID = "YOUR_STRAVA_CLIENT_ID"
- *        ALLOWED_ORIGINS = "https://<your-user>.github.io,http://127.0.0.1:8777,http://localhost:8777"
- *   3. wrangler secret put STRAVA_CLIENT_SECRET
- *   4. wrangler deploy
- *   5. Add GitHub Repo Secrets: STRAVA_CLIENT_ID + STRAVA_PROXY_URL (the deployed *.workers.dev URL)
+ * Quick 2-minute deploy (Cloudflare Workers Free Tier: 100,000 req/day, no credit card):
+ *   1. Create Worker "fit-me-strava-proxy" in Cloudflare Dashboard -> Edit code -> paste this file -> Deploy
+ *   2. Settings -> Variables and Secrets:
+ *        STRAVA_CLIENT_ID     (Text)   = your Strava Client ID
+ *        STRAVA_CLIENT_SECRET (Secret) = your Strava Client Secret
+ *        ALLOWED_ORIGINS      (Text)   = https://minh-nguyen-nhat.github.io,https://fit-1e3c8.web.app,http://127.0.0.1:8777,http://localhost:8777
+ *   3. Add GitHub Variables/Secrets: STRAVA_CLIENT_ID + STRAVA_PROXY_URL
  */
 
 function corsHeaders(request, env) {
@@ -33,7 +30,7 @@ function corsHeaders(request, env) {
 
   return {
     "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -53,16 +50,13 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }
-    if (request.method !== "POST") {
-      return jsonResp({ error: "Method not allowed" }, 405, cors);
-    }
 
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "");
 
     try {
       // 1. OAuth Code Exchange & Silent Refresh Token Renewal
-      if (path === "/token") {
+      if (request.method === "POST" && path === "/token") {
         const body = await request.json();
         const grantType = body.grant_type === "refresh_token" ? "refresh_token" : "authorization_code";
         const clientId = String(env.STRAVA_CLIENT_ID || body.client_id || "").trim();
@@ -93,8 +87,8 @@ export default {
         return jsonResp(data, upstream.status, cors);
       }
 
-      // 2. Create Strava Activity Proxy
-      if (path === "/activities") {
+      // 2. Push Fit Me Workout -> Strava Activity
+      if (request.method === "POST" && path === "/activities") {
         const auth = request.headers.get("Authorization") || "";
         if (!auth.startsWith("Bearer ")) {
           return jsonResp({ error: "Missing Bearer access token" }, 401, cors);
@@ -112,6 +106,30 @@ export default {
         return jsonResp(data, upstream.status, cors);
       }
 
+      // 3. Pull Recent Athlete Activities (Strava -> Fit Me for Samsung Health / Watch runs)
+      if (request.method === "GET" && path === "/activities") {
+        const auth = request.headers.get("Authorization") || "";
+        if (!auth.startsWith("Bearer ")) {
+          return jsonResp({ error: "Missing Bearer access token" }, 401, cors);
+        }
+        const allowedParams = ["after", "before", "page", "per_page"];
+        const qs = new URLSearchParams();
+        for (const key of allowedParams) {
+          const val = url.searchParams.get(key);
+          if (val != null && val !== "") qs.set(key, val);
+        }
+        if (!qs.has("per_page")) qs.set("per_page", "30");
+        const upstream = await fetch(`https://www.strava.com/api/v3/athlete/activities?${qs.toString()}`, {
+          method: "GET",
+          headers: { Authorization: auth },
+        });
+        const data = await upstream.json();
+        return jsonResp(data, upstream.status, cors);
+      }
+
+      if (request.method !== "POST" && request.method !== "GET") {
+        return jsonResp({ error: "Method not allowed" }, 405, cors);
+      }
       return jsonResp({ error: "Unknown endpoint" }, 404, cors);
     } catch (err) {
       return jsonResp({ error: err && err.message ? err.message : "Proxy error" }, 500, cors);

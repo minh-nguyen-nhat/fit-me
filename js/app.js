@@ -2329,6 +2329,9 @@
   function getStravaCtx() {
     return {
       getState: () => state,
+      getActivePlan,
+      getSessionById,
+      isRunningEx,
       save,
       openModal,
       closeModal,
@@ -5400,7 +5403,7 @@
                     <strong>${esc(w.sessionName)}</strong>
                     ${w.isDemo ? '<span class="badge">Demo</span>' : ""}
                     ${w.sessionId === "quick-log" ? '<span class="badge badge-sky">Quick Log</span>' : ""}
-                    ${w.stravaActivityId ? `<span class="badge strava-hist-badge">Strava ✓</span>` : w.stravaPending ? `<span class="badge strava-hist-badge">⏳ Strava</span>` : ""}
+                    ${w.source === "strava" ? `<span class="badge strava-hist-badge">from Strava</span>` : w.stravaActivityId ? `<span class="badge strava-hist-badge">Strava ✓</span>` : w.stravaPending ? `<span class="badge strava-hist-badge">⏳ Strava</span>` : ""}
                   </div>
                   <div class="small muted">${dateStr} • ${timeStr} • ${Storage.formatDuration(w.durationSec)} • ${w.totalSets || 0} ${w.totalSets === 1 ? "set" : "sets"}</div>
                 </div>
@@ -5421,10 +5424,11 @@
                          }
                          <div class="flex-row" style="gap:6px">
                            ${
-                             !w.isDemo && !w.stravaActivityId && window.FitStravaSync && window.FitStravaSync.getStatus().connected
+                             !w.isDemo && !w.stravaActivityId && w.source !== "strava" && window.FitStravaSync && window.FitStravaSync.getStatus().connected
                                ? `<button type="button" class="btn btn-strava-outline btn-sm" data-hist-strava="${esc(w.id)}">Sync Strava</button>`
                                : ""
                            }
+                           <button type="button" class="btn btn-secondary btn-sm" data-hist-card="${esc(w.id)}" title="Save Body Map Card">📸 Card</button>
                            <button type="button" class="btn btn-secondary btn-sm" data-hist-edit="${esc(w.id)}">Edit</button>
                            <button type="button" class="btn btn-danger btn-sm" data-hist-del="${esc(w.id)}">Delete</button>
                          </div>
@@ -5524,11 +5528,39 @@
             if (!woObj) return;
             b.disabled = true;
             b.textContent = "Syncing...";
-            const res = await window.FitStravaSync.syncWorkoutToStrava(woObj, getStravaCtx());
+            const res = await window.FitStravaSync.syncWorkoutToStrava(woObj, getStravaCtx(), { manual: true });
             if (!res.ok) {
               toast(res.queuedOffline ? "Offline — queued for Strava auto-sync" : `Strava sync failed: ${res.error || "Error"}`);
             }
             render();
+          };
+        });
+        container.querySelectorAll("[data-hist-card]").forEach((b) => {
+          b.onclick = async () => {
+            if (!window.BodyMap || !window.BodyMap.shareOrDownloadWorkoutCard) return;
+            const woObj = state.workoutHistory.find((x) => x.id === b.dataset.histCard);
+            if (!woObj) return;
+            b.disabled = true;
+            const freq = computeMuscleFrequency([woObj]);
+            const exLines = (woObj.entries || []).slice(0, 3).map((en) => {
+              const ex = getExerciseById(en.exerciseId);
+              const done = (en.sets || []).filter((s) => s.completed !== false && s.tag !== "W");
+              return `• ${ex ? ex.name : en.exerciseId} (${done.length} sets)`;
+            });
+            await window.BodyMap.shareOrDownloadWorkoutCard(
+              woObj,
+              freq.counts,
+              {
+                stats: [
+                  { label: "Duration", value: Storage.formatDuration(woObj.durationSec) },
+                  { label: "Volume", value: Storage.formatWeight(woObj.totalVolume || 0, unit, 0) },
+                  { label: "Sets", value: String(woObj.totalSets || 0) },
+                ],
+                exerciseLines: exLines,
+              },
+              toast
+            );
+            b.disabled = false;
           };
         });
         container.querySelectorAll("[data-hist-edit]").forEach((b) => {
@@ -9328,6 +9360,19 @@
              : ""
          }`;
 
+    // Session muscle counts for Strava-style Body Map inside Workout Complete!
+    const sessionFreq = computeMuscleFrequency([savedWorkout]);
+    const hasSessionMuscles = Object.values(sessionFreq.counts || {}).some((v) => v > 0);
+    const sessionBodyMapHtml = hasSessionMuscles
+      ? `<div class="post-wo-bodymap-card">
+           <div class="flex-between" style="margin-bottom:6px;align-items:center">
+             <span class="small muted bold">🔥 Muscles Worked Today</span>
+             <button type="button" class="btn btn-secondary btn-sm" id="wo-save-bodymap-card" style="min-height:28px;padding:4px 10px">📸 Save Card</button>
+           </div>
+           ${BodyMap.renderBodyMap(sessionFreq.counts, { hasHistory: true, palette: "session", compact: true, onClickAttr: "" })}
+         </div>`
+      : "";
+
     openModal(
       `
       <div class="modal-header">
@@ -9339,6 +9384,7 @@
         <h2 style="margin:4px 0 0">${esc(wo.sessionName)}</h2>
         ${summaryKpis}
         ${prBannerHtml}
+        ${sessionBodyMapHtml}
         ${
           volChipsHtml
             ? `<div style="text-align:left;margin-top:4px">
@@ -9366,28 +9412,61 @@
       </div>
       `,
       (root) => {
+        const saveCardBtn = root.querySelector("#wo-save-bodymap-card");
+        if (saveCardBtn && window.BodyMap && window.BodyMap.shareOrDownloadWorkoutCard) {
+          saveCardBtn.onclick = async () => {
+            saveCardBtn.disabled = true;
+            const exLines = (savedWorkout.entries || []).slice(0, 3).map((en) => {
+              const ex = getExerciseById(en.exerciseId);
+              const done = (en.sets || []).filter((s) => s.completed !== false && s.tag !== "W");
+              return `• ${ex ? ex.name : en.exerciseId} (${done.length} sets)`;
+            });
+            const cardStats = pureCardio
+              ? [
+                  { label: "Duration", value: Storage.formatDuration(durationSec) },
+                  { label: "Distance", value: formatKm(cardioKm) },
+                  { label: "Avg Pace", value: formatPaceFromKph(avgKph) },
+                ]
+              : [
+                  { label: "Duration", value: Storage.formatDuration(durationSec) },
+                  { label: "Volume", value: Storage.formatWeight(totalVolume, state.settings.unit, 0) },
+                  { label: "Sets", value: String(totalSets) },
+                ];
+            await window.BodyMap.shareOrDownloadWorkoutCard(
+              savedWorkout,
+              sessionFreq.counts,
+              { stats: cardStats, exerciseLines: exLines, prCount: newPrs.length },
+              toast
+            );
+            saveCardBtn.disabled = false;
+          };
+        }
         const stBox = root.querySelector("#wo-strava-status");
-        const runStravaUpload = async () => {
+        const runStravaUpload = async (manual = false) => {
           if (!window.FitStravaSync || !stBox) return;
           stBox.innerHTML = `<span>🔄 Syncing to Strava...</span>`;
-          const res = await window.FitStravaSync.syncWorkoutToStrava(savedWorkout, getStravaCtx(), { silent: true });
+          const res = await window.FitStravaSync.syncWorkoutToStrava(savedWorkout, getStravaCtx(), { silent: true, manual });
           if (res.ok) {
             stBox.innerHTML = `<a href="${esc(res.url)}" target="_blank" rel="noopener" class="strava-synced-link">✓ Synced to Strava ↗</a>`;
+          } else if (res.skipped) {
+            stBox.innerHTML = `<div class="flex-between" style="width:100%;gap:8px"><span class="small muted">Skipped (Watch mode)</span><button type="button" class="btn btn-strava-outline btn-sm" id="wo-strava-force-btn">Sync Anyway</button></div>`;
+            const forceBtn = stBox.querySelector("#wo-strava-force-btn");
+            if (forceBtn) forceBtn.onclick = () => runStravaUpload(true);
           } else if (res.queuedOffline) {
             stBox.innerHTML = `<span class="small muted">⏳ Offline — queued to auto-sync to Strava when online</span>`;
           } else {
             stBox.innerHTML = `<div class="flex-between" style="width:100%;gap:8px"><span class="small" style="color:var(--danger)">Strava sync failed</span><button type="button" class="btn btn-secondary btn-sm" id="wo-strava-retry-btn">Retry</button></div>`;
             const retryBtn = stBox.querySelector("#wo-strava-retry-btn");
-            if (retryBtn) retryBtn.onclick = runStravaUpload;
+            if (retryBtn) retryBtn.onclick = () => runStravaUpload(true);
           }
         };
         if (window.FitStravaSync && stBox) {
           const st = window.FitStravaSync.getStatus();
           if (st.connected && st.autoSync) {
-            runStravaUpload();
+            runStravaUpload(false);
           } else {
             const manBtn = root.querySelector("#wo-strava-manual-btn");
-            if (manBtn) manBtn.onclick = runStravaUpload;
+            if (manBtn) manBtn.onclick = () => runStravaUpload(true);
           }
         }
         root.querySelector("#btn-go-hist-after").onclick = () => {
@@ -10067,14 +10146,21 @@
     const syncHeaderBtn = document.getElementById("btn-sync-status");
     if (syncHeaderBtn) syncHeaderBtn.onclick = openSyncModal;
 
-    // Handle Strava OAuth callback (1-time connect) & silent offline retry queue
+    // Handle Strava OAuth callback (1-time connect), silent offline retry queue & automatic 2-way Run Pull
     if (window.FitStravaSync) {
       window.FitStravaSync.handleOAuthCallback(toast).then((connectedNow) => {
         if (connectedNow) render();
         window.FitStravaSync.retryPendingSyncs(getStravaCtx());
+        window.FitStravaSync.pullRecentRunsFromStrava(getStravaCtx(), { force: Boolean(connectedNow) });
       });
       window.addEventListener("online", () => {
         window.FitStravaSync.retryPendingSyncs(getStravaCtx());
+        window.FitStravaSync.pullRecentRunsFromStrava(getStravaCtx());
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          window.FitStravaSync.pullRecentRunsFromStrava(getStravaCtx());
+        }
       });
     }
 
