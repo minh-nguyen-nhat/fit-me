@@ -13,6 +13,7 @@
         targetWeight: null,
         soundEnabled: true,
         showEco: false,
+        enableNutrition: false,
         onboardingDone: false,
         trainingStyle: "hybrid",
         barbellWeightKg: 20,

@@ -846,39 +846,227 @@
     };
   }
 
-  function suggestDifficulty({ deadliftKg = 0, pushups = 0, pullups = 0, run5kMin = 0 }) {
-    const scores = [];
-    const reasons = [];
+  function suggestDifficulty({ deadliftKg = 0, pushups = 0, pullups = null, run5kMin = 0 } = {}) {
+    const dl = Number(deadliftKg) || 0;
+    const pu = Number(pushups) || 0;
+    const hasPull = pullups !== "" && pullups !== null && pullups !== undefined && !isNaN(Number(pullups));
+    const pl = hasPull ? Number(pullups) : null;
+    const r5 = Number(run5kMin) || 0;
 
-    if (deadliftKg > 0) {
-      if (deadliftKg >= 120) { scores.push(3); reasons.push(`Deadlift ${deadliftKg} kg → Hard`); }
-      else if (deadliftKg >= 70) { scores.push(2); reasons.push(`Deadlift ${deadliftKg} kg → Medium`); }
-      else { scores.push(1); reasons.push(`Deadlift ${deadliftKg} kg → Easy`); }
-    }
-    if (pushups > 0) {
-      if (pushups >= 30) { scores.push(3); reasons.push(`${pushups} push-ups → Hard`); }
-      else if (pushups >= 15) { scores.push(2); reasons.push(`${pushups} push-ups → Medium`); }
-      else { scores.push(1); reasons.push(`${pushups} push-ups → Easy`); }
-    }
-    if (pullups >= 0 && pullups !== "" && pullups !== null) {
-      const p = Number(pullups);
-      if (p >= 12) { scores.push(3); reasons.push(`${p} pull-ups → Hard`); }
-      else if (p >= 5) { scores.push(2); reasons.push(`${p} pull-ups → Medium`); }
-      else { scores.push(1); reasons.push(`${p} pull-ups → Easy`); }
-    }
-    if (run5kMin > 0) {
-      const r5 = Number(run5kMin);
-      if (r5 <= 22) { scores.push(3); reasons.push(`5K ${r5}m → Hard`); }
-      else if (r5 <= 29) { scores.push(2); reasons.push(`5K ${r5}m → Medium`); }
-      else { scores.push(1); reasons.push(`5K ${r5}m → Easy`); }
+    // 1. Gym level (Deadlift benchmark)
+    let gymLevel = null;
+    let gymDetail = "";
+    if (dl > 0) {
+      gymLevel = dl >= 120 ? "hard" : dl >= 70 ? "medium" : "easy";
+      gymDetail = `${dl} kg DL`;
     }
 
-    if (!scores.length) {
-      return { level: "medium", reason: "Enter at least one benchmark to get a personalized suggestion." };
+    // 2. Calisthenics level (Push-Ups & Pull-Ups benchmarks)
+    const calisScores = [];
+    const calisParts = [];
+    if (pu > 0) {
+      calisScores.push(pu >= 30 ? 3 : pu >= 15 ? 2 : 1);
+      calisParts.push(`${pu} push`);
     }
-    const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-    const level = avg >= 2.4 ? "hard" : avg >= 1.55 ? "medium" : "easy";
-    return { level, reason: reasons.join(" • ") };
+    if (hasPull) {
+      calisScores.push(pl >= 12 ? 3 : pl >= 5 ? 2 : 1);
+      calisParts.push(`${pl} pull`);
+    }
+    let calisLevel = null;
+    let calisDetail = "";
+    if (calisScores.length) {
+      const avgC = calisScores.reduce((a, b) => a + b, 0) / calisScores.length;
+      calisLevel = avgC >= 2.5 ? "hard" : avgC >= 1.5 ? "medium" : "easy";
+      calisDetail = calisParts.join(" · ");
+    }
+
+    // 3. Running level (5K time benchmark)
+    let runLevel = null;
+    let runDetail = "";
+    if (r5 > 0) {
+      runLevel = r5 <= 22 ? "hard" : r5 <= 29 ? "medium" : "easy";
+      const kph = Math.round((300 / r5) * 10) / 10;
+      runDetail = `5K ${r5}m (${kph} kph)`;
+    }
+
+    const activeScores = [gymLevel, calisLevel, runLevel]
+      .filter(Boolean)
+      .map((lv) => (lv === "hard" ? 3 : lv === "medium" ? 2 : 1));
+    const overallLevel = !activeScores.length
+      ? "medium"
+      : activeScores.reduce((a, b) => a + b, 0) / activeScores.length >= 2.4
+        ? "hard"
+        : activeScores.reduce((a, b) => a + b, 0) / activeScores.length >= 1.55
+          ? "medium"
+          : "easy";
+
+    const levels = {
+      gym: gymLevel || overallLevel,
+      calisthenics: calisLevel || overallLevel,
+      running: runLevel || overallLevel,
+    };
+    const explicit = {
+      gym: gymLevel,
+      calisthenics: calisLevel,
+      running: runLevel,
+    };
+    const details = {
+      gym: gymDetail,
+      calisthenics: calisDetail,
+      running: runDetail,
+    };
+    const reasons = [gymDetail && `Gym: ${levels.gym}`, calisDetail && `Calis: ${levels.calisthenics}`, runDetail && `Run: ${levels.running}`].filter(Boolean);
+    return {
+      level: overallLevel,
+      levels,
+      explicit,
+      details,
+      reason: reasons.length ? reasons.join(" • ") : "Using balanced Intermediate defaults.",
+    };
+  }
+
+  function autoPrescribeSessionExercises(exercises, allExercisesList, opts = {}) {
+    const prof = opts.fitnessProfile || {};
+    const goal = opts.goal || "recomp"; // cutting | recomp | maintenance | lean_bulk
+    const adv = suggestDifficulty({
+      deadliftKg: prof.deadliftKg,
+      pushups: prof.pushups,
+      pullups: prof.pullups === "" ? null : prof.pullups,
+      run5kMin: prof.run5kMin,
+    });
+    const ov = opts.overrideLevel || null; // optional explicit "easy" | "medium" | "hard"
+    const lvGym = ov || adv.levels.gym || "medium";
+    const lvCalis = ov || adv.levels.calisthenics || "medium";
+    const lvRun = ov || adv.levels.running || "medium";
+
+    const exMap = new Map((allExercisesList || []).map((e) => [e.id, e]));
+    const r5 = Number(prof.run5kMin) || 0;
+    const base5kKph = r5 > 0 ? Math.max(6.5, Math.min(20, 300 / r5)) : lvRun === "hard" ? 13.5 : lvRun === "easy" ? 9.5 : 11.5;
+    const puMax = Number(prof.pushups) || 0;
+    const hasPull = prof.pullups !== "" && prof.pullups !== null && prof.pullups !== undefined && !isNaN(Number(prof.pullups));
+    const pullMax = hasPull ? Number(prof.pullups) : null;
+
+    const roundHalf = (v) => Math.round(v * 2) / 2;
+    const round15 = (s) => Math.max(30, Math.round(s / 15) * 15);
+
+    const tuned = (exercises || []).map((raw) => {
+      const cfg = JSON.parse(JSON.stringify(raw));
+      const ex = exMap.get(cfg.exerciseId);
+      const id = String(cfg.exerciseId || "").toLowerCase();
+      const name = String((ex && ex.name) || id).toLowerCase();
+      const isRun = Boolean(
+        (ex && (ex.category === "cardio" || /treadmill|run|sprint|walk|jog|strides|hill/.test(id + " " + name))) ||
+          /treadmill|run|sprint|strides|hill/.test(id)
+      );
+      const isCalis = Boolean(ex && ex.category === "calisthenics" && !isRun);
+      const isTimer = Boolean(ex && ex.countType === "timer");
+
+      if (isRun) {
+        const isInterval = /interval|sprint|strides|hill/.test(id + " " + name);
+        const isTempo = /tempo|threshold/.test(id + " " + name);
+        const isWalk = /walk/.test(id + " " + name);
+        if (isWalk) {
+          cfg.sets = 1;
+          cfg.targetSec = lvRun === "hard" ? 1200 : lvRun === "easy" ? 600 : 900;
+          cfg.targetSpeedKph = lvRun === "hard" ? 5.5 : 5.0;
+          if (/incline/.test(id)) cfg.targetInclinePct = lvRun === "hard" ? 12 : lvRun === "easy" ? 6 : 9;
+          cfg.restSec = 60;
+        } else if (isInterval) {
+          cfg.sets = lvRun === "hard" ? 8 : lvRun === "easy" ? 4 : 6;
+          cfg.targetSec = /strides/.test(id) ? 20 : lvRun === "hard" ? 45 : 30;
+          cfg.targetSpeedKph = roundHalf(Math.min(20, base5kKph * (/strides/.test(id) ? 1.15 : 1.08)));
+          cfg.restSec = lvRun === "hard" ? 60 : 75;
+        } else if (isTempo) {
+          cfg.sets = 1;
+          cfg.targetSec = lvRun === "hard" ? 1500 : lvRun === "easy" ? 900 : 1200;
+          cfg.targetSpeedKph = roundHalf(Math.max(7.0, base5kKph * 0.92));
+          cfg.restSec = 90;
+        } else {
+          // Easy / Zone 2 / Long run
+          cfg.sets = 1;
+          const baseMin = goal === "cutting" ? 30 : 25;
+          const durMin = lvRun === "hard" ? baseMin + 15 : lvRun === "easy" ? Math.max(15, baseMin - 10) : baseMin;
+          cfg.targetSec = durMin * 60;
+          cfg.targetSpeedKph = roundHalf(Math.max(6.5, base5kKph * 0.78));
+          cfg.restSec = 60;
+        }
+        return cfg;
+      }
+
+      if (isTimer) {
+        const lv = isCalis ? lvCalis : lvGym;
+        cfg.sets = lv === "hard" ? 4 : lv === "easy" ? 2 : 3;
+        cfg.targetSec = lv === "hard" ? 60 : lv === "easy" ? 30 : 45;
+        cfg.restSec = 45;
+        return cfg;
+      }
+
+      if (isCalis) {
+        const isPullMove = /pull-up|chin-up|muscle-up|row/.test(id + " " + name);
+        const isPushMove = /push-up|dip|handstand/.test(id + " " + name);
+        let sets = lvCalis === "hard" ? 4 : lvCalis === "easy" ? 3 : 3;
+        if (goal === "lean_bulk" && lvCalis !== "easy") sets = Math.min(5, sets + 1);
+        let reps = lvCalis === "hard" ? 12 : lvCalis === "easy" ? 8 : 10;
+        if (isPullMove && hasPull) {
+          reps = pullMax <= 2 ? 4 : Math.max(4, Math.min(15, Math.round(pullMax * 0.65)));
+        } else if (isPushMove && puMax > 0) {
+          reps = Math.max(6, Math.min(25, Math.round(puMax * 0.65)));
+        }
+        if (goal === "cutting") reps = Math.max(5, reps - 1);
+        cfg.sets = sets;
+        cfg.targetReps = reps;
+        cfg.restSec = lvCalis === "hard" ? 105 : lvCalis === "easy" ? 60 : 90;
+        if (Array.isArray(cfg.setWeights)) {
+          const base = Number(cfg.targetWeight) || 0;
+          cfg.setWeights = Array.from({ length: sets }, (_, i) => cfg.setWeights[i] ?? base);
+        }
+        return cfg;
+      }
+
+      // Gym Strength / Hypertrophy
+      const isCompound = /barbell|squat|deadlift|press|row|lunge|thrust|dip|pull/.test(id + " " + name) && !/curl|extension|fly|raise|calf|shrug|kickback/.test(id + " " + name);
+      let sets = isCompound ? 4 : 3;
+      if (lvGym === "easy") sets = Math.max(2, sets - 1);
+      else if (lvGym === "hard" && isCompound) sets = 5;
+      if (goal === "cutting") sets = Math.max(2, Math.min(3, sets));
+      else if (goal === "lean_bulk" && lvGym !== "easy") sets = Math.min(5, isCompound ? Math.max(4, sets) : sets);
+
+      let reps = isCompound ? 8 : 12;
+      if (goal === "lean_bulk") reps = isCompound ? 8 : 12;
+      else if (goal === "cutting") reps = isCompound ? 6 : 10;
+      else if (goal === "maintenance") reps = isCompound ? 8 : 10;
+      if (lvGym === "easy") reps += 2;
+      else if (lvGym === "hard" && isCompound) reps = Math.max(5, reps - 2);
+
+      const restSec = round15(
+        isCompound
+          ? lvGym === "hard" || goal === "cutting"
+            ? 120
+            : lvGym === "easy"
+              ? 75
+              : 90
+          : lvGym === "easy"
+            ? 45
+            : 60
+      );
+
+      cfg.sets = sets;
+      cfg.targetReps = reps;
+      cfg.restSec = restSec;
+      if (Array.isArray(cfg.setWeights)) {
+        const base = Number(cfg.targetWeight) || 0;
+        cfg.setWeights = Array.from({ length: sets }, (_, i) => cfg.setWeights[i] ?? base);
+      }
+      return cfg;
+    });
+
+    const restBetweenExSec = lvGym === "hard" ? 120 : lvGym === "easy" ? 75 : 90;
+    return {
+      exercises: tuned,
+      restBetweenExSec,
+      levels: { gym: lvGym, calisthenics: lvCalis, running: lvRun },
+      goal,
+    };
   }
 
   // Hybrid, Running & Calisthenics Session Templates (selectable in Templates & Onboarding)
@@ -889,6 +1077,7 @@
       description: "Bodyweight pulling, dips, vertical push & core isometric control (supports +kg / assisted).",
       focus: "Upper Body",
       focusAreas: ["Back", "Chest", "Shoulders", "Core"],
+      discipline: "calisthenics",
       color: "#06b6d4",
       difficulty: "medium",
       restBetweenExSec: 90,
@@ -912,6 +1101,7 @@
       description: "Aerobic base building plus 4 short neuromuscular strides and bar decompression.",
       focus: "Full Body",
       focusAreas: ["Quads", "Hamstrings", "Calves"],
+      discipline: "running",
       color: "#22c55e",
       difficulty: "medium",
       restBetweenExSec: 60,
@@ -929,9 +1119,10 @@
     {
       id: "tpl-tempo-run",
       name: "Threshold Tempo & Core",
-      description: "Lactate-threshold tempo run paired with incline recovery walk and weighted/hanging core.",
+      description: "Lactate-threshold tempo run paired with incline recovery walk and hanging core.",
       focus: "Full Body",
       focusAreas: ["Quads", "Calves", "Core"],
+      discipline: "running",
       color: "#eab308",
       difficulty: "hard",
       restBetweenExSec: 90,
@@ -947,11 +1138,75 @@
       ],
     },
     {
+      id: "tpl-5k-intervals",
+      name: "5K Speed Intervals (VO₂max)",
+      description: "Warm-up jog, 6 fast sprint intervals for 5K speed, and cool-down stride mechanics.",
+      focus: "Full Body",
+      focusAreas: ["Quads", "Hamstrings", "Calves"],
+      discipline: "running",
+      color: "#38bdf8",
+      difficulty: "hard",
+      restBetweenExSec: 60,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Quads", "Hamstrings", "Calves"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Quads", "Hamstrings", "Calves"], "cooldown"),
+      exercises: [
+        { exerciseId: "easy-recovery-run", sets: 1, targetSec: 600, targetSpeedKph: 9.0, restSec: 60 },
+        { exerciseId: "treadmill-sprint-intervals", sets: 6, targetSec: 45, targetSpeedKph: 14.0, targetInclinePct: 1, restSec: 60 },
+        { exerciseId: "treadmill-easy-walk", sets: 1, targetSec: 300, targetSpeedKph: 5.0, targetInclinePct: 1, restSec: 45 },
+      ],
+    },
+    {
+      id: "tpl-long-run",
+      name: "Long Endurance Run & Ankle Prep",
+      description: "Steady aerobic endurance run with single-leg knee drive and shin resilience.",
+      focus: "Full Body",
+      focusAreas: ["Quads", "Hamstrings", "Calves"],
+      discipline: "running",
+      color: "#10b981",
+      difficulty: "medium",
+      restBetweenExSec: 60,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Quads", "Hamstrings", "Calves"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Quads", "Hamstrings", "Calves"], "cooldown"),
+      exercises: [
+        { exerciseId: "outdoor-easy-run", sets: 1, targetSec: 2700, targetSpeedKph: 9.2, restSec: 60 },
+        { exerciseId: "tibialis-anterior-wall-raise", sets: 2, targetReps: 20, targetWeight: 0, restSec: 45 },
+        { exerciseId: "single-leg-balance-knee-drive", sets: 2, targetReps: 12, targetWeight: 0, restSec: 45 },
+      ],
+    },
+    {
+      id: "tpl-hill-sprints",
+      name: "Hill Sprints & Running Power",
+      description: "Explosive uphill strides paired with elastic pogo hops for strong running economy.",
+      focus: "Full Body",
+      focusAreas: ["Glutes", "Quads", "Calves"],
+      discipline: "running",
+      color: "#f97316",
+      difficulty: "hard",
+      restBetweenExSec: 75,
+      isDefault: false,
+      isFavorite: false,
+      templateGroup: "hybrid",
+      warmup: getCombinedDrillsForFocus(["Glutes", "Quads", "Calves"], "warmup"),
+      cooldown: getCombinedDrillsForFocus(["Glutes", "Quads", "Calves"], "cooldown"),
+      exercises: [
+        { exerciseId: "hill-sprints", sets: 6, targetSec: 20, targetSpeedKph: 13.5, restSec: 75 },
+        { exerciseId: "single-leg-pogo-hops", sets: 3, targetReps: 15, targetWeight: 0, restSec: 60 },
+        { exerciseId: "forearm-plank", sets: 3, targetSec: 45, targetWeight: 0, restSec: 45 },
+      ],
+    },
+    {
       id: "tpl-hybrid-cond",
       name: "Hybrid Conditioning & Core",
       description: "Athletic engine builder mixing kettlebell hinge power, HIIT sprints, burpees & heavy core.",
       focus: "Full Body",
       focusAreas: ["Full Body", "Core", "Glutes"],
+      discipline: "hybrid",
       color: "#f43f5e",
       difficulty: "hard",
       restBetweenExSec: 75,
@@ -1176,6 +1431,7 @@
     getCombinedDrillsForFocus,
     regenerateSessionExercises,
     suggestDifficulty,
+    autoPrescribeSessionExercises,
     createDemoHistory,
   };
 })();

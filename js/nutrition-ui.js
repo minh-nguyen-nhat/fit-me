@@ -272,8 +272,9 @@
     return [...scans].sort((a, b) => String(b.scan_date || "").localeCompare(String(a.scan_date || "")))[0];
   }
 
-  function isEcoEnabled(state) {
-    return Boolean(state && state.settings && state.settings.showEco === true);
+  function isEcoEnabled() {
+    // Carbon Footprint & Eco-Score UI retired in Laser-Focused Training OS
+    return false;
   }
 
   function toLocalIsoDate(dateVal) {
@@ -579,46 +580,15 @@
   }
 
   // =========================================================================
-  // MAIN NUTRITION VIEW
+  // MAIN NUTRITION VIEW (Clean Meal & Macro Logger ONLY — no duplicate Goal/InBody tabs)
   // =========================================================================
   function renderNutritionView(container, ctx) {
     refreshFoodsCache(ctx);
     const state = ctx.getState();
     ensureNutritionState(state);
 
-    const subNav = `
-      <div class="segmented seg-full nutrition-subnav" role="tablist">
-        <button type="button" data-nut-sub="dashboard" class="${uiState.subTab === "dashboard" ? "active" : ""}">${esc(tr("nut.tabToday"))}</button>
-        <button type="button" data-nut-sub="setup" class="${uiState.subTab === "setup" ? "active" : ""}">${esc(tr("nut.tabGoal"))}</button>
-        <button type="button" data-nut-sub="inbody" class="${uiState.subTab === "inbody" ? "active" : ""}">${esc(tr("nut.tabInBody"))}</button>
-      </div>
-    `;
-
-    let bodyHtml = "";
-    if (uiState.subTab === "setup") {
-      bodyHtml = renderSetupHtml(state);
-    } else if (uiState.subTab === "inbody") {
-      bodyHtml = renderInBodyProgressHtml(state);
-    } else {
-      bodyHtml = renderDashboardHtml(ctx);
-    }
-
-    container.innerHTML = `<section class="view-section nutrition-section">${subNav}${bodyHtml}</section>`;
-
-    container.querySelectorAll("[data-nut-sub]").forEach((btn) => {
-      btn.onclick = () => {
-        uiState.subTab = btn.dataset.nutSub;
-        renderNutritionView(container, ctx);
-      };
-    });
-
-    if (uiState.subTab === "setup") {
-      bindSetupEvents(container, ctx);
-    } else if (uiState.subTab === "inbody") {
-      bindInBodyProgressEvents(container, ctx);
-    } else {
-      bindDashboardEvents(container, ctx);
-    }
+    container.innerHTML = `<section class="view-section nutrition-section">${renderDashboardHtml(ctx)}</section>`;
+    bindDashboardEvents(container, ctx);
 
     if (typeof ctx.enhanceSelects === "function") {
       ctx.enhanceSelects(container);
@@ -762,8 +732,8 @@
         <div class="macro-dashboard-grid">
           ${renderMacroRingSvg(totals.calories, effective.daily_calorie_target)}
           <div class="macro-bars-col">
-            <div class="flex-between" style="margin-bottom:6px">
-              <span class="badge" style="color:${goalInfo.color};border-color:${goalInfo.color}44">${esc(goalLabel)}</span>
+            <div class="flex-between" style="margin-bottom:6px;gap:6px">
+              <button type="button" class="badge goal-edit-pill" id="nut-open-goal-setup" style="color:${goalInfo.color};border-color:${goalInfo.color}44;cursor:pointer" title="${esc(isVi() ? "Chạm để đổi mục tiêu tập (Siết / Tăng cơ / Tái cấu trúc)" : "Tap to change Cutting / Recomp / Bulk goal")}">${esc(goalLabel)} ✎</button>
               <span class="small dim">${totals.calories} / ${effective.daily_calorie_target} kcal</span>
             </div>
             ${macroBar("Protein", totals.protein_g, effective.protein_g, "#38bdf8")}
@@ -773,14 +743,14 @@
         </div>
       </div>
 
-      <div class="section-header" style="margin-top:4px;gap:8px;flex-wrap:wrap">
-        <div style="min-width:0;flex:1">
-          <h3 class="section-title">${esc(tr("nut.mealLogTitle"))}</h3>
-          <p class="section-sub">${esc(tr("nut.mealLogSub"))}</p>
+      <div style="margin-top:4px;display:flex;flex-direction:column;gap:8px">
+        <div>
+          <h3 class="section-title" style="margin:0">${esc(tr("nut.mealLogTitle"))}</h3>
+          <p class="section-sub" style="margin:2px 0 0">${esc(tr("nut.mealLogSub"))}</p>
         </div>
-        <div class="flex-row" style="gap:6px;flex-shrink:0">
-          <button type="button" class="btn btn-primary btn-sm" id="nut-ai-quick-log">${esc(tr("nut.aiQuickLogBtn"))}</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="nut-new-custom-food">${esc(tr("nut.newCustomFood"))}</button>
+        <div class="flex-row" style="gap:8px">
+          <button type="button" class="btn btn-primary btn-sm" id="nut-ai-quick-log" style="flex:1">${esc(tr("nut.aiQuickLogBtn"))}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="nut-new-custom-food" style="flex:1">${esc(tr("nut.newCustomFood"))}</button>
         </div>
       </div>
       ${mealsHtml}
@@ -876,6 +846,8 @@
     };
     const scanBtn = container.querySelector("#nut-quick-scan");
     if (scanBtn) scanBtn.onclick = () => openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
+    const goalPillBtn = container.querySelector("#nut-open-goal-setup");
+    if (goalPillBtn) goalPillBtn.onclick = () => openGoalSetupModal(ctx, () => renderNutritionView(container, ctx));
     const aiLogBtn = container.querySelector("#nut-ai-quick-log");
     if (aiLogBtn) aiLogBtn.onclick = () => openAiQuickLogModal(ctx, dateStr, () => renderNutritionView(container, ctx));
     const customBtn = container.querySelector("#nut-new-custom-food");
@@ -1769,8 +1741,12 @@
         });
       }
       ctx.toast(tr("nut.toastSavedTarget", { kcal: nut.target.daily_calorie_target }));
-      uiState.subTab = "dashboard";
-      renderNutritionView(container, ctx);
+      if (typeof ctx.onSetupSaved === "function") {
+        ctx.onSetupSaved();
+      } else {
+        uiState.subTab = "dashboard";
+        renderNutritionView(container, ctx);
+      }
     };
 
     const measureBtn = container.querySelector("#ns-open-measure");
@@ -1991,10 +1967,139 @@
     );
   }
 
-  function bindInBodyProgressEvents(container, ctx) {
+  function renderInBodyHeroPillHtml(state) {
+    if (!state || !state.nutrition) return "";
+    const summary = state.nutrition.latestInbodySummary;
+    const rawAlerts = summary && Array.isArray(summary.active_alerts) ? summary.active_alerts : [];
+    const activeAlerts = rawAlerts.filter((a) => a && a.applied !== false);
+    if (!activeAlerts.length) return "";
+    const alertNames = activeAlerts
+      .map((a) => {
+        const raw = alertField(a, "title") || "";
+        return raw.replace(/\s*\(.*?\)\s*/g, "").trim();
+      })
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(" · ");
+    return `
+      <button type="button" class="nut-home-alert-pill" id="home-open-inbody-alerts" style="margin-top:10px">
+        <span>🩺</span>
+        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${esc(isVi() ? `${activeAlerts.length} lưu ý InBody:` : `${activeAlerts.length} InBody tip${activeAlerts.length > 1 ? "s" : ""}:`)}</strong> ${esc(alertNames)}</span>
+        <span style="opacity:0.7;flex-shrink:0">→</span>
+      </button>
+    `;
+  }
+
+  function renderBodyGoalCardHtml(state) {
+    const nut = ensureNutritionState(state);
+    const p = nut.profile || {};
+    const curGoal = (nut.target && nut.target.goal) || "recomp";
+    const latestScan = getLatestInBodyScan(state);
+    const bmrOverride = latestScan?.metrics?.bmr_kcal || nut.latestInbodySummary?.bmr_kcal || null;
+    const t = nut.target || N.calculateNutritionTarget(p, curGoal, { inbodyBmr: bmrOverride });
+    const suggested = nut.latestInbodySummary?.suggested_goal || null;
+    const goalInfo = N.GOALS[curGoal] || N.GOALS.recomp;
+
+    return `
+      <div class="card body-goal-card">
+        <div class="flex-between" style="gap:8px;align-items:flex-start;margin-bottom:10px">
+          <div style="min-width:0;flex:1">
+            <h3 class="section-title" style="margin:0">🎯 ${esc(isVi() ? "Chế độ tập & Mục tiêu cơ thể" : "Training Goal & Body Mode")}</h3>
+            <p class="section-sub" style="margin:2px 0 0">${esc(N.getGoalDesc(curGoal))}</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="bg-edit-profile" style="flex-shrink:0">✎ ${esc(isVi() ? "Chỉ số" : "Metrics")}</button>
+        </div>
+        <div class="goal-quick-grid">
+          ${Object.values(N.GOALS)
+            .map(
+              (g) => `
+            <button type="button" class="goal-quick-pill ${curGoal === g.id ? "active" : ""}" data-quick-goal="${g.id}" style="--goal-color:${g.color}">
+              <strong>${esc(N.getGoalLabel(g.id))}</strong>
+              ${suggested === g.id ? `<span class="goal-rec-dot" title="${esc(tr("setup.inbodySuggested"))}">★</span>` : ""}
+            </button>`
+            )
+            .join("")}
+        </div>
+        <div class="flex-between small muted" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);gap:8px;flex-wrap:wrap">
+          <span>${esc(isVi() ? "Mục tiêu:" : "Target:")} <strong style="color:${goalInfo.color}">${t.daily_calorie_target} kcal</strong> • P <strong>${t.protein_g}g</strong></span>
+          <span>${p.weight_kg ?? 74} kg • ${p.height_cm ?? 171} cm${p.body_fat_pct != null ? ` • ${p.body_fat_pct}% fat` : ""}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function openGoalSetupModal(ctx, onDone) {
     const state = ctx.getState();
-    container.querySelector("#ib-open-scan").onclick = () =>
-      openInBodyScanModal(ctx, () => renderNutritionView(container, ctx));
+    ensureNutritionState(state);
+    ctx.openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">🎯 ${esc(isVi() ? "Chỉ số cơ thể & Mục tiêu" : "Body Metrics & Goal")}</h3>
+          <p class="small muted" style="margin:2px 0 0">${esc(isVi() ? "Điều chỉnh cân nặng, chiều cao & chế độ tăng cơ / siết cơ" : "Adjust body metrics & Cutting / Recomp / Lean Bulk targets")}</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="goal-setup-modal-body" style="gap:12px">
+        ${renderSetupHtml(state)}
+      </div>
+      `,
+      (root) => {
+        const host = root.querySelector("#goal-setup-modal-body");
+        if (typeof ctx.enhanceSelects === "function") ctx.enhanceSelects(host);
+        bindSetupEvents(host, {
+          ...ctx,
+          onSetupSaved: () => {
+            ctx.closeModal();
+            if (typeof onDone === "function") onDone();
+          },
+        });
+      }
+    );
+  }
+
+  function renderInBodyStandalone(container, ctx, onRefresh) {
+    const state = ctx.getState();
+    ensureNutritionState(state);
+    container.innerHTML = `${renderBodyGoalCardHtml(state)}${renderInBodyProgressHtml(state)}`;
+    const refresh = typeof onRefresh === "function" ? onRefresh : () => renderInBodyStandalone(container, ctx);
+
+    // Quick 1-tap Cutting / Recomp / Maintenance / Lean Bulk switcher
+    container.querySelectorAll("[data-quick-goal]").forEach((btn) => {
+      btn.onclick = () => {
+        const goalId = btn.dataset.quickGoal;
+        const nut = ensureNutritionState(state);
+        const latest = getLatestInBodyScan(state);
+        const bmrOverride = latest?.metrics?.bmr_kcal || nut.latestInbodySummary?.bmr_kcal || null;
+        nut.target = N.calculateNutritionTarget(nut.profile || {}, goalId, { inbodyBmr: bmrOverride });
+        ctx.save();
+        if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveUserNutritionDoc === "function") {
+          window.FitFirebaseSync.saveUserNutritionDoc({ profile: nut.profile, nutrition_target: nut.target });
+        }
+        ctx.toast(
+          isVi()
+            ? `Đã chuyển chế độ: ${N.getGoalLabel(goalId)} (${nut.target.daily_calorie_target} kcal • P ${nut.target.protein_g}g)`
+            : `Switched goal: ${N.getGoalLabel(goalId)} (${nut.target.daily_calorie_target} kcal • P ${nut.target.protein_g}g)`
+        );
+        refresh();
+      };
+    });
+    const editProfBtn = container.querySelector("#bg-edit-profile");
+    if (editProfBtn) {
+      editProfBtn.onclick = () => openGoalSetupModal(ctx, refresh);
+    }
+
+    bindInBodyProgressEvents(container, ctx, refresh);
+    if (typeof ctx.enhanceSelects === "function") ctx.enhanceSelects(container);
+  }
+
+  function bindInBodyProgressEvents(container, ctx, onRefresh) {
+    const state = ctx.getState();
+    const doRefresh = typeof onRefresh === "function" ? onRefresh : () => renderNutritionView(container, ctx);
+    const scanBtn = container.querySelector("#ib-open-scan");
+    if (scanBtn) {
+      scanBtn.onclick = () => openInBodyScanModal(ctx, doRefresh);
+    }
 
     const demoBtn = container.querySelector("#ib-load-demo");
     if (demoBtn) {
@@ -2014,14 +2119,14 @@
           segmental_lean: { left_arm: 3.44, right_arm: 3.48, trunk: 27.2, left_leg: 9.61, right_leg: 9.13 },
           segmental_fat: { left_arm: 0.6, right_arm: 0.6, trunk: 6.6, left_leg: 2.0, right_leg: 1.9 },
         });
-        openInBodyReviewModal(ctx, demo, null, () => renderNutritionView(container, ctx));
+        openInBodyReviewModal(ctx, demo, null, doRefresh);
       };
     }
 
     container.querySelectorAll("[data-ib-metric]").forEach((b) => {
       b.onclick = () => {
         uiState.chartMetric = b.dataset.ibMetric;
-        renderNutritionView(container, ctx);
+        doRefresh();
       };
     });
 
@@ -2043,11 +2148,7 @@
     if (coachBtn) {
       coachBtn.onclick = async () => {
         if (!Gemini.getApiKey()) {
-          openGeminiKeyGuideModal(ctx, () => {
-            renderNutritionView(container, ctx);
-            const btn2 = container.querySelector("#ib-ai-coach-btn");
-            if (btn2) btn2.click();
-          });
+          ctx.toast(isVi() ? "AI Coach hoạt động tự động trên bản deploy (đã cấu hình sẵn qua GitHub)." : "AI Coach runs automatically on the deployed build (configured via GitHub).");
           return;
         }
         const latest = getLatestInBodyScan(state);
@@ -2068,7 +2169,7 @@
           });
           nut.aiCoachPlan = plan;
           ctx.save();
-          renderNutritionView(container, ctx);
+          doRefresh();
         } catch (err) {
           coachBtn.disabled = false;
           coachBtn.textContent = tr("ib.coachBtn");
@@ -2087,7 +2188,7 @@
         if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveUserNutritionDoc === "function") {
           window.FitFirebaseSync.saveUserNutritionDoc({ latest_inbody_summary: state.nutrition.latestInbodySummary });
         }
-        renderNutritionView(container, ctx);
+        doRefresh();
         ctx.toast(alerts[idx].applied ? tr("ib.toastApplied") : tr("ib.toastHidden"));
       };
     });
@@ -2101,48 +2202,37 @@
     let statusMsg = "";
 
     const renderBody = (root) => {
-      const appKeyReady = Gemini && typeof Gemini.hasAppKey === "function" ? Gemini.hasAppKey() : false;
-      const userKey = Gemini && typeof Gemini.getUserKey === "function" ? Gemini.getUserKey() : "";
-      const hasAnyKey = appKeyReady || Boolean(userKey);
       const hasSync = window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user;
       const bodyEl = root.querySelector("#ib-scan-body");
 
       bodyEl.innerHTML = `
+        <div class="form-group">
+          <label class="form-label">${esc(tr("ib.step1"))}</label>
+          <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
+          <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
+          <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
+            ${
+              compressed
+                ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
+                   <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
+                : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
+            }
+          </div>
+          <div class="ib-photo-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
+          </div>
+        </div>
         ${
-          hasAnyKey
-            ? `<div class="form-group">
-                 <label class="form-label">${esc(tr("ib.step1"))}</label>
-                 <input type="file" id="ib-file-library" accept="image/*" style="display:none"/>
-                 <input type="file" id="ib-file-camera" accept="image/*" capture="environment" style="display:none"/>
-                 <div class="inbody-dropzone" id="ib-dropzone" role="button" tabindex="0">
-                   ${
-                     compressed
-                       ? `<img src="${compressed.dataUrl}" class="inbody-preview-img" alt="InBody preview"/>
-                          <div class="small accent-text" style="margin-top:6px">${esc(tr("ib.photoReady"))}</div>`
-                       : `<span style="font-size:28px">📄</span><strong class="small">${esc(tr("ib.dropHint"))}</strong><span class="small dim">${esc(tr("ib.dropSub"))}</span>`
-                   }
-                 </div>
-                 <div class="ib-photo-actions">
-                   <button type="button" class="btn btn-secondary btn-sm" id="ib-pick-library">🖼️ ${esc(tr("ib.choosePhoto"))}</button>
-                   <button type="button" class="btn btn-secondary btn-sm" id="ib-take-photo">📷 ${esc(tr("ib.takePhoto"))}</button>
-                 </div>
-               </div>
-               ${
-                 hasSync
-                   ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
-                        <input type="checkbox" id="ib-upload-drive" checked/>
-                        <span>${esc(tr("ib.saveDrive"))}</span>
-                      </label>`
-                   : ""
-               }
-               ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
-               <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>`
-            : `<div class="card-flat" style="display:flex;flex-direction:column;gap:8px">
-                 <div class="small bold">${isVi() ? "Cần Gemini API Key miễn phí để quét ảnh InBody tự động" : "Free Gemini API key needed for automatic photo scanning"}</div>
-                 <div class="small muted">${isVi() ? "Bạn có thể kết nối API key (miễn phí từ Google AI Studio), nhập tay chỉ số phiếu InBody, hoặc xem thử phiếu mẫu." : "Connect your free Google AI Studio key to scan photos, enter metrics manually, or explore a sample scan."}</div>
-                 <button type="button" class="btn btn-primary btn-block" id="ib-connect-key-btn">🔑 ${isVi() ? "Kết nối Gemini API Key" : "Connect Free Gemini API Key"}</button>
-               </div>`
+          hasSync
+            ? `<label class="flex-row small" style="gap:8px;cursor:pointer">
+                 <input type="checkbox" id="ib-upload-drive" checked/>
+                 <span>${esc(tr("ib.saveDrive"))}</span>
+               </label>`
+            : ""
         }
+        ${statusMsg ? `<div class="small muted">${esc(statusMsg)}</div>` : ""}
+        <button type="button" class="btn btn-primary btn-block" id="ib-analyze-btn" ${compressed ? "" : "disabled"}>${esc(tr("ib.analyzeBtn"))}</button>
         <div class="flex-row" style="gap:8px;margin-top:4px">
           <button type="button" class="btn btn-secondary btn-sm" id="ib-manual-btn" style="flex:1">✎ ${isVi() ? "Nhập tay chỉ số" : "Enter Manually"}</button>
           <button type="button" class="btn btn-secondary btn-sm" id="ib-demo-btn" style="flex:1">📊 ${isVi() ? "Dùng phiếu mẫu" : "Sample Scan"}</button>
@@ -2151,15 +2241,6 @@
         <details class="ib-advanced-details">
           <summary class="small muted">${esc(tr("ib.advancedTitle"))}</summary>
           <div class="ib-advanced-body">
-            ${
-              appKeyReady
-                ? ""
-                : `<div class="form-group">
-                     <label class="form-label">${esc(tr("ib.customKeyLabel"))}</label>
-                     <input type="password" id="ib-api-key" class="text-input" placeholder="${esc(tr("ib.apiPh"))}" value="${esc(userKey)}"/>
-                     <span class="small dim">${esc(tr("ib.customKeyHint"))}</span>
-                   </div>`
-            }
             <div class="ib-json-box">
               <div class="small bold">${esc(tr("ib.jsonSectionTitle"))}</div>
               <div class="small muted">${esc(tr("ib.jsonIntro"))}</div>
@@ -2185,12 +2266,6 @@
         }
       };
 
-      const connectKeyBtn = bodyEl.querySelector("#ib-connect-key-btn");
-      if (connectKeyBtn) {
-        connectKeyBtn.onclick = () => {
-          openGeminiKeyGuideModal(ctx, () => openInBodyScanModal(ctx, onDone));
-        };
-      }
       const manualBtn = bodyEl.querySelector("#ib-manual-btn");
       if (manualBtn) {
         manualBtn.onclick = () => {
@@ -2549,17 +2624,6 @@
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
         <div class="modal-body">
-          ${
-            !Gemini.getApiKey()
-              ? `<div class="card-flat flex-between" style="gap:10px;margin-bottom:10px;align-items:center;border-color:rgba(245,158,11,0.4)">
-                   <div class="small">
-                     <strong>${isVi() ? "Cần Gemini API Key (miễn phí)" : "Free Gemini API Key required"}</strong>
-                     <div class="muted">${isVi() ? "Kết nối 1 lần để AI ước tính calo & macro." : "Connect once to enable AI macro estimates."}</div>
-                   </div>
-                   <button type="button" class="btn btn-primary btn-sm" id="aql-connect-key" style="flex-shrink:0">${isVi() ? "Kết nối" : "Connect"}</button>
-                 </div>`
-              : ""
-          }
           <div class="form-group">
             <label class="form-label">${isVi() ? "Bữa ăn" : "Meal"}</label>
             <select id="aql-slot" class="select-input">
@@ -2583,10 +2647,6 @@
       (root) => {
         if (typeof ctx.enhanceSelects === "function") ctx.enhanceSelects(root);
         const slotSel = root.querySelector("#aql-slot");
-        const connectKeyBtn = root.querySelector("#aql-connect-key");
-        if (connectKeyBtn) {
-          connectKeyBtn.onclick = () => openGeminiKeyGuideModal(ctx, () => openAiQuickLogModal(ctx, dateStr, onDone));
-        }
         const photoInput = root.querySelector("#aql-photo");
         const photoPreview = root.querySelector("#aql-photo-preview");
         const resultEl = root.querySelector("#aql-result");
@@ -2614,7 +2674,7 @@
 
         estBtn.onclick = async () => {
           if (!Gemini.getApiKey()) {
-            openGeminiKeyGuideModal(ctx, () => openAiQuickLogModal(ctx, dateStr, onDone));
+            ctx.toast(isVi() ? "AI Quick-Log hoạt động tự động trên bản deploy (đã cấu hình sẵn qua GitHub)." : "AI Quick-Log runs automatically on the deployed build (configured via GitHub).");
             return;
           }
           const txt = root.querySelector("#aql-text").value.trim();
@@ -2715,6 +2775,8 @@
 
   window.FitNutritionUI = {
     renderNutritionView,
+    renderInBodyStandalone,
+    renderInBodyHeroPillHtml,
     renderHomeWidgetHtml,
     renderEcoReportCardHtml,
     renderWorkoutAlertsBannerHtml,
@@ -2722,6 +2784,7 @@
     openInBodyAlertsSheet,
     openAiQuickLogModal,
     openAddFoodModal,
+    openGoalSetupModal,
     guessCurrentMealSlotId,
     setSubTab: (t, opts = {}) => {
       uiState.subTab = t;

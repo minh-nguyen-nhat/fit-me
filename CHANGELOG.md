@@ -2,6 +2,31 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v145–v154 — 2027-01-01 (`feat/laser-focused-training-os`)
+### Added
+- **Laser-Focused 4-Tab Default Architecture + Opt-In Nutrition (`settings.enableNutrition`)**: streamlined bottom navigation to 4 core gym-first tabs (`Plan` · `Training` · `Exercises` · `Report`) with `Nutrition & Macro Tracker` available as an opt-in 5th tab (with the restored leaf icon) in `Settings`, and retired `Carbon Footprint & Eco-Score` UI clutter.
+- **`Report → Body & Goal` Unified Hub**: integrated a 1-tap `🎯 Training Goal & Body Mode` switcher (`Cutting`, `Recomp`, `Maintenance`, `Lean Bulk` + `✎ Metrics` modal) together with standalone `InBody Scan` & muscle imbalance alerts inside `Report`, eliminating duplication when `Nutrition` is enabled while ensuring goals remain always accessible when `Nutrition` is off.
+- **In-Workout `📈 History` & Upgraded `Workout Complete!` Summary**: added a 1-tap `📈 History` pill on every exercise inside the Live Workout Runner opening `Sessions / Est. 1RM / Best Load`, SVG progress chart, and `🏆 PR` / `RPE` session history without leaving the active workout; upgraded `Workout Complete!` with automatic **🏆 New PR Hit Today!** celebration and **Weekly Muscle Volume (MAV 10–20 sets)** impact badges.
+- **Pre-Workout Safety Brief (`⚡ Before You Start`)**: when starting a workout with active soreness or InBody alerts, automatically presents a single-tap acknowledgment sheet (`✓ Got it, Let's Train`) once per session so safety warnings are never missed, then collapses into a slim `34px` 1-line `View ›` / `✕` bar above Warm-Up and Exercise #1 with zero inline duplication.
+- **Discipline-Based `Training` Tab & 5 Running Templates**: unified `Training Sessions` (removing the artificial `Default` vs `Custom` split) with discipline filters (`All` · `🏋️ Gym` · `🤸 Calis` · `🏃 Running` · `⚡ Hybrid`), `+ New Session` at top, newly created sessions pinned at the top, 3 new dedicated Running templates (`5K Speed Intervals`, `Long Endurance Run & Ankle Prep`, `Hill Sprints & Running Power`), and `⊞ Use Template` inside `Create Session`.
+- **Per-Discipline Difficulty Advisor & Custom Session `✨ Auto-Tune`**: split difficulty recommendations into independent `🏋️ Gym`, `🤸 Calis`, and `🏃 Run` badges paired with the active Training Goal, removed noisy per-input threshold helper text, added `✨ Auto-Tune` inside `Create/Edit Session` (`Apply to This Session`) to prescribe sets, reps, rest, and 5K-based running speeds (`kph`) for custom exercises, and updated the advisor button to `Apply to All Sessions`.
+- **Actionable Calisthenics Skill Trees (`+ Train`)**: added a `+ Train` / `+ Tạo buổi tập` button on every skill progression tree that pre-fills `Create Session` with auto-tuned steps tailored to the user's current unlocked progression level.
+
+### Changed
+- **Above-the-Fold `Plan` Tab & Monday → Sunday Week**: replaced bulky `Plan` cards with a bold full-width `▶ Start Workout` CTA in Hero, a compact 1-line Daily Status Strip (`Readiness · Water · +250ml`), and an inline `Weekly Schedule` header + Plan switcher (direct slide-up `Edit Plan` sheet with `+ New Plan` & `Delete`); switched `Weekly Schedule` and `Report → This Week` to **Monday → Sunday** while preserving backward-compatible `0..6` storage keys.
+- **Clean `Nutrition` Tab & No Gemini API Key Prompts**: removed duplicate `Goals`/`InBody` sub-tabs from `Nutrition`, widened `Meal Log` header layout so subtitles span full width above equal action buttons, and removed all in-app Gemini API key prompt modals/banners/inputs (relying on GitHub-configured deployment keys).
+- **Firestore Security Rules (`firestore.rules`)**: allowed optional boolean `settings.enableNutrition` inside `isValidSettings(settings)`.
+
+### Fixed
+- Fixed custom dropdown `.cselect-label` chevron overlap (`flex: 1; min-width: 0; padding-right: 34px`) and auto-closed open `.cselect-menu` popovers on page scroll so menus never float detached.
+- Fixed missing vertical spacing (`14px`) between cards in `Report → Body & Goal` (`#report-inbody-host`).
+- Fixed `Session Templates` top filter bar clipping when viewing `All` by placing filters in a sticky non-scrolling `.modal-subbar`.
+- Fixed closing `✨ Auto-Tune` or `⊞ Use Template` from `Create Session` so it cleanly returns to the unsaved session draft instead of closing the builder.
+
+## v144 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
+### Added
+- **Phase P3 Zero-Friction Micro-UX**: 1-tap `+ Log` & `✨ AI` quick meal logging on `Plan` with meal-slot switcher chips, tap-to-edit portion grams (`Edit Portion`) on logged foods, Live Workout Runner auto-expand on start and auto-collapse/auto-advance on set completion, and `Weight & Body Measurements` bridge card in `Goals`.
+
 ## v142 — 2026-12-31 (`ux-review/hybrid-athlete-audit`)
 ### Changed
 - **Firestore Security Rules (`firestore.rules`)**: extended strict `hasOnly` validators for all P1 & P2 synced fields — `fitnessProfile.run5kMin`, `settings.{showEco, onboardingDone, trainingStyle}`, `payload.{healthLogs, bodyMeasurements, runningShoes}`, and `workout_sync.{source, detail}` — while preserving owner-only isolation, immutability, size/enum bounds, and default-deny access control.

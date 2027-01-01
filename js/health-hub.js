@@ -66,8 +66,43 @@
   };
 
   // =========================================================================
-  // 1. DAILY HEALTH CARD (Hydration + Morning Check-in)
+  // 1. COMPACT 1-LINE DAILY STATUS STRIP (Gym-First Plan View)
   // =========================================================================
+  function renderCompactStatusStripHtml(state, isoDate = Storage.todayIsoDate()) {
+    const log = ensureHealthLog(state, isoDate);
+    const rMeta = log.readiness ? READINESS_META[log.readiness] : null;
+    const soreNames = (log.soreness || []).map(soreLabel);
+    const waterL = ((Number(log.waterMl) || 0) / 1000).toFixed(1).replace(/\.0$/, "");
+    const goalL = ((Number(log.waterGoalMl) || 2500) / 1000).toFixed(1).replace(/\.0$/, "");
+
+    const readinessText = rMeta
+      ? `${rMeta.icon} ${log.readiness}/5${log.sleepHours != null ? ` · ${log.sleepHours}h` : ""}`
+      : log.sleepHours != null
+        ? `😴 ${log.sleepHours}h`
+        : isVi()
+          ? "⚡ Check-in"
+          : "⚡ Check-in";
+
+    return `
+      <div class="daily-status-strip">
+        <div class="status-strip-pills">
+          <button type="button" class="status-pill-btn" id="btn-open-readiness" style="${rMeta ? `border-color:${rMeta.color}44;color:${rMeta.color}` : ""}">
+            ${esc(readinessText)}
+          </button>
+          ${
+            soreNames.length
+              ? `<button type="button" class="status-pill-btn is-warn" data-open-readiness-alt>🩹 ${esc(soreNames.slice(0, 2).join(", "))}${soreNames.length > 2 ? ` +${soreNames.length - 2}` : ""}</button>`
+              : ""
+          }
+          <button type="button" class="status-pill-btn is-water" data-open-readiness-alt title="${esc(isVi() ? "Chạm để chỉnh lượng nước & mục tiêu" : "Tap to adjust hydration & goal")}">
+            💧 <strong>${waterL}</strong>/${goalL}L
+          </button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm status-water-quick" data-water-delta="250" title="${esc(isVi() ? "Thêm nhanh 250ml nước" : "Quick add 250ml water")}">+250ml</button>
+      </div>
+    `;
+  }
+
   function renderDailyHealthCardHtml(state, isoDate = Storage.todayIsoDate()) {
     const log = ensureHealthLog(state, isoDate);
     const pct = Math.min(100, Math.round(((Number(log.waterMl) || 0) / Math.max(500, log.waterGoalMl)) * 100));
@@ -131,6 +166,17 @@
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
         <div class="modal-body" style="gap:12px">
+          <div class="card-flat flex-between" style="gap:8px;align-items:center">
+            <div style="min-width:0;flex:1">
+              <strong class="small">💧 ${isVi() ? "Nước hôm nay" : "Today's Water"}</strong>
+              <div class="small muted"><strong style="color:var(--sky)">${(log.waterMl || 0).toLocaleString()}</strong> / ${Number(waterGoalVal || log.waterGoalMl).toLocaleString()} ml</div>
+            </div>
+            <div class="flex-row" style="gap:5px;flex-shrink:0">
+              ${(log.waterMl || 0) >= 250 ? `<button type="button" class="btn btn-ghost btn-sm" data-rd-water="-250">−250</button>` : ""}
+              <button type="button" class="btn btn-secondary btn-sm" data-rd-water="250">+250</button>
+              <button type="button" class="btn btn-primary btn-sm" data-rd-water="500">+500</button>
+            </div>
+          </div>
           <div class="form-row-2">
             <div class="form-group">
               <label class="form-label">😴 ${isVi() ? "Giờ ngủ đêm qua (h)" : "Sleep Hours (h)"}</label>
@@ -185,6 +231,16 @@
             if (wEl) waterGoalVal = wEl.value;
             if (nEl) painNoteVal = nEl.value;
           };
+          root.querySelectorAll("[data-rd-water]").forEach((b) => {
+            b.onclick = () => {
+              syncInputs();
+              const d = Number(b.dataset.rdWater) || 0;
+              log.waterMl = Math.max(0, Math.min(12000, (Number(log.waterMl) || 0) + d));
+              ctx.save();
+              if (onDone) onDone();
+              draw();
+            };
+          });
           root.querySelectorAll("[data-rd-score]").forEach((b) => {
             b.onclick = () => {
               syncInputs();
@@ -245,6 +301,9 @@
     if (rdBtn) {
       rdBtn.onclick = () => openReadinessModal(ctx, isoDate, onChange);
     }
+    container.querySelectorAll("[data-open-readiness-alt]").forEach((b) => {
+      b.onclick = () => openReadinessModal(ctx, isoDate, onChange);
+    });
   }
 
   function renderWorkoutReadinessBannerHtml(state) {
@@ -1010,9 +1069,12 @@
           .join("");
         return `
           <div class="card-flat" style="border-left:3px solid ${tree.color};display:flex;flex-direction:column;gap:6px">
-            <div class="flex-between">
-              <strong class="small">${tree.icon} ${esc(isVi() && tree.title_vi ? tree.title_vi : tree.title)}</strong>
-              <span class="badge">${loggedCount}/${tree.steps.length}</span>
+            <div class="flex-between" style="gap:8px;align-items:center">
+              <strong class="small" style="min-width:0;flex:1">${tree.icon} ${esc(isVi() && tree.title_vi ? tree.title_vi : tree.title)}</strong>
+              <div class="flex-row" style="gap:6px;flex-shrink:0;align-items:center">
+                <span class="badge">${loggedCount}/${tree.steps.length}</span>
+                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px;min-height:28px;font-size:11.5px" data-skill-build="${esc(tree.id)}">+ ${isVi() ? "Tạo buổi tập" : "Train"}</button>
+              </div>
             </div>
             <div class="skill-steps-list">${stepsHtml}</div>
           </div>`;
@@ -1024,13 +1086,57 @@
       <div class="modal-header">
         <div>
           <h3 class="modal-title">🤸 ${isVi() ? "Lộ trình kỹ năng Calisthenics" : "Calisthenics Skill Trees"}</h3>
-          <div class="small muted">${isVi() ? "Chạm vào từng bước để xem hướng dẫn tư thế & kỷ lục cá nhân" : "Tap any step to view its form guide & personal records"}</div>
+          <div class="small muted">${isVi() ? "Theo dõi bậc kỹ năng đã mở khóa & bấm + Tạo buổi tập để luyện theo lộ trình" : "Track unlocked bodyweight progressions & tap + Train to build a practice session"}</div>
         </div>
         <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="gap:10px">${treesHtml}</div>
       `,
       (root) => {
+        root.querySelectorAll("[data-skill-build]").forEach((b) => {
+          b.onclick = () => {
+            const tree = trees.find((t) => t.id === b.dataset.skillBuild);
+            if (!tree || typeof ctx.openSessionFromDraft !== "function") return;
+            // Pick up to 3–4 relevant steps starting around the user's highest unlocked step
+            let lastUnlocked = -1;
+            tree.steps.forEach((st, idx) => {
+              if (bestByEx[st.exerciseId]) lastUnlocked = idx;
+            });
+            const startIdx = Math.max(0, Math.min(lastUnlocked >= 0 ? lastUnlocked : 0, Math.max(0, tree.steps.length - 3)));
+            const chosenSteps = tree.steps.slice(startIdx, startIdx + 3);
+            const rawExercises = chosenSteps.map((st) => {
+              const ex = getEx(st.exerciseId);
+              const isTimer = ex && ex.countType === "timer";
+              return {
+                exerciseId: st.exerciseId,
+                sets: 3,
+                targetWeight: 0,
+                restSec: 90,
+                ...(isTimer ? { targetSec: 30 } : { targetReps: 8 }),
+              };
+            });
+            const allEx = typeof ctx.allExercises === "function" ? ctx.allExercises() : [];
+            const tuned =
+              window.FitDefaults && typeof window.FitDefaults.autoPrescribeSessionExercises === "function"
+                ? window.FitDefaults.autoPrescribeSessionExercises(rawExercises, allEx, {
+                    fitnessProfile: (state.settings && state.settings.fitnessProfile) || {},
+                    goal: typeof ctx.getActiveGoalId === "function" ? ctx.getActiveGoalId() : "recomp",
+                  })
+                : { exercises: rawExercises, restBetweenExSec: 90, levels: { calisthenics: "medium" } };
+            const areas = [...new Set(chosenSteps.map((st) => getEx(st.exerciseId)?.focusArea).filter(Boolean))];
+            ctx.openSessionFromDraft({
+              name: `${isVi() && tree.title_vi ? tree.title_vi : tree.title} Practice`,
+              description: isVi() ? "Buổi luyện kỹ năng Calisthenics theo lộ trình nâng cấp" : "Targeted Calisthenics skill progression session",
+              focus: areas[0] || "Full Body",
+              focusAreas: areas.length ? areas : ["Full Body"],
+              discipline: "calisthenics",
+              color: tree.color || "#06b6d4",
+              difficulty: (tuned.levels && tuned.levels.calisthenics) || "medium",
+              restBetweenExSec: tuned.restBetweenExSec || 90,
+              exercises: tuned.exercises,
+            });
+          };
+        });
         root.querySelectorAll("[data-skill-ex]").forEach((b) => {
           b.onclick = () => {
             const exId = b.dataset.skillEx;
@@ -1045,6 +1151,7 @@
 
   window.FitHealthHub = {
     ensureHealthLog,
+    renderCompactStatusStripHtml,
     renderDailyHealthCardHtml,
     bindDailyHealthEvents,
     openReadinessModal,
