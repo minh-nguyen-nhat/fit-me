@@ -5498,3 +5498,29 @@ html[data-theme="light"] .nut-home-alert-pill {
   border-color: rgba(249, 115, 22, 0.35);
   background: rgba(249, 115, 22, 0.1);
 }
+
+/* Post-workout Strava-style Anatomical Muscle Heat Body Map */
+.post-wo-bodymap-card {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(11, 17, 32, 0.98));
+  border: 1px solid rgba(252, 76, 2, 0.3);
+  text-align: left;
+  color: #f8fafc;
+}
+.post-wo-bodymap-card .small.muted,
+.post-wo-bodymap-card .body-map-legend {
+  color: #cbd5e1;
+}
+.post-wo-bodymap-card .btn-secondary {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #f8fafc;
+}
+.body-map-pair.is-compact {
+  gap: 8px;
+}
+.body-map-pair.is-compact .body-map-svg {
+  max-height: 210px;
+}

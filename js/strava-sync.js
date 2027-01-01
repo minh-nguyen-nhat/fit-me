@@ -1,9 +1,11 @@
-// Fit Me — Strava 1-Time OAuth, Silent Refresh-Token Renewal & Auto-Sync Module
+// Fit Me — Strava 2-Way Auto-Sync (Push Gym/Calis/Hybrid -> Strava, Pull Runs <- Strava)
 // Tokens stay strictly in device-local localStorage (never synced to Firestore or committed to Git).
 
 (function () {
   const STORAGE_KEY = "fit_me_strava_auth_v1";
   const OAUTH_STATE = "fitme_strava_v1";
+  const REQUIRED_SCOPE = "read,activity:read_all,activity:write";
+  const PULL_THROTTLE_MS = 10 * 60 * 1000; // 10 minutes between automatic background pulls
 
   function isVi() {
     return Boolean(window.FitI18n && window.FitI18n.isVi());
@@ -34,7 +36,11 @@
         refreshToken: parsed.refreshToken || "",
         expiresAt: Number(parsed.expiresAt) || 0,
         athlete: parsed.athlete || null,
-        autoSync: parsed.autoSync !== false, // default true once connected
+        grantedScope: String(parsed.grantedScope || ""),
+        autoSync: parsed.autoSync !== false, // auto-push Gym/Calis/Hybrid to Strava
+        autoPullRuns: parsed.autoPullRuns !== false, // auto-pull Strava runs (Samsung Health / Watch) -> Fit Me
+        skipOutdoorRunPush: parsed.skipOutdoorRunPush !== false, // avoid duplicate runs if Watch already syncs to Strava
+        lastPullAt: Number(parsed.lastPullAt) || 0,
         customClientId: parsed.customClientId || "",
         customClientSecret: parsed.customClientSecret || "",
         customProxyUrl: parsed.customProxyUrl || "",
@@ -45,7 +51,11 @@
         refreshToken: "",
         expiresAt: 0,
         athlete: null,
+        grantedScope: "",
         autoSync: true,
+        autoPullRuns: true,
+        skipOutdoorRunPush: true,
+        lastPullAt: 0,
         customClientId: "",
         customClientSecret: "",
         customProxyUrl: "",
@@ -73,6 +83,11 @@
     };
   }
 
+  function hasReadScope(auth = loadAuth()) {
+    const sc = String(auth.grantedScope || "");
+    return sc.includes("activity:read_all") || sc.includes("activity:read");
+  }
+
   function getStatus() {
     const auth = loadAuth();
     const cfg = getEffectiveConfig(auth);
@@ -80,6 +95,10 @@
     return {
       connected,
       autoSync: Boolean(auth.autoSync),
+      autoPullRuns: Boolean(auth.autoPullRuns),
+      skipOutdoorRunPush: Boolean(auth.skipOutdoorRunPush),
+      canPullActivities: connected && hasReadScope(auth),
+      lastPullAt: auth.lastPullAt || 0,
       athlete: auth.athlete,
       expiresAt: auth.expiresAt,
       isConfigured: cfg.isConfigured,
@@ -92,8 +111,8 @@
     return `${window.location.origin}${window.location.pathname}`;
   }
 
-  // Step 1: 1-Time OAuth Redirect (requests activity:write once -> gets long-lived refresh_token)
-  function startOAuth() {
+  // Step 1: 1-Time OAuth Redirect (read, activity:read_all, activity:write -> long-lived refresh_token)
+  function startOAuth(opts = {}) {
     const auth = loadAuth();
     const cfg = getEffectiveConfig(auth);
     if (!cfg.clientId) {
@@ -114,8 +133,8 @@
       client_id: cfg.clientId,
       redirect_uri: getRedirectUri(),
       response_type: "code",
-      approval_prompt: "auto",
-      scope: "read,activity:write",
+      approval_prompt: opts.forcePrompt ? "force" : "auto",
+      scope: REQUIRED_SCOPE,
       state: OAUTH_STATE,
     });
     window.location.href = `https://www.strava.com/oauth/authorize?${params.toString()}`;
@@ -168,6 +187,7 @@
 
     const code = params.get("code");
     const errParam = params.get("error");
+    const scopeParam = params.get("scope") || REQUIRED_SCOPE;
 
     // Clean OAuth params from URL immediately so reloads never re-trigger exchange
     try {
@@ -201,13 +221,16 @@
         refreshToken: data.refresh_token || prev.refreshToken,
         expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 21000,
         athlete: ath,
+        grantedScope: scopeParam,
         autoSync: true,
+        autoPullRuns: prev.autoPullRuns !== false,
+        skipOutdoorRunPush: prev.skipOutdoorRunPush !== false,
       });
       if (onToast) {
         onToast(
           isVi()
-            ? `🟠 Đã kết nối Strava (${ath ? ath.name : "OK"}) — tự động đồng bộ sau mỗi buổi tập!`
-            : `🟠 Connected Strava (${ath ? ath.name : "OK"}) — auto-sync enabled!`
+            ? `🟠 Đã kết nối Strava 2 chiều (${ath ? ath.name : "OK"}) — tự động đồng bộ bài tập & lịch chạy!`
+            : `🟠 Connected 2-Way Strava Sync (${ath ? ath.name : "OK"})!`
         );
       }
       return true;
@@ -258,18 +281,21 @@
     return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}Z`;
   }
 
+  // Smart conflict-free payload builder (exact distanceKm, Walk/Run/Workout/WeightTraining, muscles worked)
   function buildStravaActivityPayload(workout, ctx) {
     const Storage = window.FitStorage;
     const state = ctx && typeof ctx.getState === "function" ? ctx.getState() : { settings: { unit: "kg" } };
     const unit = (state.settings && state.settings.unit) || "kg";
     const getEx = (id) => (ctx && typeof ctx.getExerciseById === "function" ? ctx.getExerciseById(id) : null);
 
-    let cardioSec = 0;
+    let runSec = 0;
+    let walkSec = 0;
     let cardioMeters = 0;
     let hasTreadmill = false;
     let strengthSets = 0;
     let calisSets = 0;
     let gymSets = 0;
+    const musclesHit = new Set();
     const lines = [];
 
     (workout.entries || []).forEach((en) => {
@@ -278,22 +304,36 @@
       const done = (en.sets || []).filter((s) => s.completed !== false && s.tag !== "W");
       if (!done.length) return;
 
-      const isRun = Boolean(
-        (ex && (ex.category === "cardio" || /treadmill|run|sprint|walk|jog|strides|hill/i.test(`${ex.id} ${ex.name}`))) ||
-          done.some((s) => Number(s.speedKph) > 0)
+      const exBlob = `${(ex && ex.id) || en.exerciseId || ""} ${(ex && ex.name) || ""}`;
+      const isWalkOnly = Boolean(
+        /\bwalk\b|incline[-_\s]*treadmill[-_\s]*walk|brisk[-_\s]*walk/i.test(exBlob) &&
+          !/\brun\b|sprint|jog|tempo|interval/i.test(exBlob)
       );
-      const isTread = Boolean(ex && /treadmill/i.test(`${ex.id} ${ex.name}`));
+      const isRun = Boolean(
+        !isWalkOnly &&
+          ((ex && (ex.category === "cardio" || /treadmill|run|sprint|jog|strides|hill/i.test(exBlob))) ||
+            done.some((s) => Number(s.speedKph) > 0 || Number(s.distanceKm) > 0))
+      );
+      const isTread = Boolean(/treadmill/i.test(exBlob));
       if (isTread) hasTreadmill = true;
-      const isCalis = Boolean(ex && ex.category === "calisthenics" && !isRun);
+      const isCalis = Boolean(ex && ex.category === "calisthenics" && !isRun && !isWalkOnly);
+
+      if (ex && Array.isArray(ex.muscles)) {
+        ex.muscles.forEach((m) => {
+          if (m && m !== "Cardio") musclesHit.add(m);
+        });
+      }
 
       const chips = done.map((s) => {
         const rpe = s.rpe ? ` @RPE${s.rpe}` : "";
-        if (isRun && Number(s.durationSec) > 0) {
+        if ((isRun || isWalkOnly) && (Number(s.durationSec) > 0 || Number(s.distanceKm) > 0)) {
           const sec = Number(s.durationSec) || 0;
           const spd = Number(s.speedKph) || 0;
-          cardioSec += sec;
-          if (spd > 0) cardioMeters += ((spd * sec) / 3600) * 1000;
-          const kmTxt = spd > 0 ? `${(((spd * sec) / 3600)).toFixed(2)}km` : Storage.formatSecs(sec);
+          const exactKm = Number(s.distanceKm) > 0 ? Number(s.distanceKm) : spd > 0 && sec > 0 ? (spd * sec) / 3600 : 0;
+          if (isWalkOnly) walkSec += sec;
+          else runSec += sec;
+          if (exactKm > 0) cardioMeters += exactKm * 1000;
+          const kmTxt = exactKm > 0 ? `${exactKm.toFixed(2)}km` : Storage.formatSecs(sec);
           return `${kmTxt} (${Storage.formatSecs(sec)}${spd > 0 ? ` @ ${spd}kph` : ""})${rpe}`;
         }
         strengthSets += 1;
@@ -315,16 +355,28 @@
       lines.push(`• ${exName}: ${chips.join(", ")}`);
     });
 
-    const elapsedSec = Math.max(60, Math.round(Number(workout.durationSec) || cardioSec || 60));
-    const isPureRun = cardioSec > 0 && strengthSets === 0;
-    const isPureCalis = strengthSets > 0 && calisSets > 0 && gymSets === 0 && cardioSec === 0;
-    const sportType = isPureRun ? "Run" : isPureCalis ? "Workout" : "WeightTraining";
+    const totalCardioSec = runSec + walkSec;
+    const elapsedSec = Math.max(60, Math.round(Number(workout.durationSec) || totalCardioSec || 60));
+    const isPureWalk = walkSec > 0 && runSec === 0 && strengthSets === 0;
+    const isPureRun = runSec > 0 && strengthSets === 0;
+    // Hybrid sessions dominated by running (e.g. Threshold Tempo & Core: >=50% time or >=2km running)
+    // classify as Run so Strava counts distance toward running mileage & shoe wear!
+    const isRunDominantHybrid = runSec > 0 && strengthSets > 0 && (runSec >= elapsedSec * 0.5 || cardioMeters >= 2000);
+    const isPureCalis = strengthSets > 0 && calisSets > 0 && gymSets === 0 && totalCardioSec === 0;
+
+    const sportType = isPureWalk
+      ? "Walk"
+      : isPureRun || isRunDominantHybrid
+        ? "Run"
+        : isPureCalis
+          ? "Workout"
+          : "WeightTraining";
 
     const headerParts = [];
-    if (cardioMeters > 0) {
-      headerParts.push(`🏃 ${(cardioMeters / 1000).toFixed(2)} km`);
+    if (cardioMeters > 50) {
+      headerParts.push(`${isPureWalk ? "🚶" : "🏃"} ${(cardioMeters / 1000).toFixed(2)} km`);
     }
-    if (workout.totalSets > 0 && !isPureRun) {
+    if (workout.totalSets > 0 && !isPureRun && !isPureWalk) {
       headerParts.push(`💪 ${workout.totalSets} sets`);
     }
     if (Number(workout.totalVolume) > 0) {
@@ -333,6 +385,9 @@
 
     const descriptionBlocks = [];
     if (headerParts.length) descriptionBlocks.push(headerParts.join(" • "));
+    if (musclesHit.size > 0 && !isPureRun && !isPureWalk) {
+      descriptionBlocks.push(`🎯 Muscles: ${[...musclesHit].slice(0, 6).join(", ")}`);
+    }
     if (lines.length) descriptionBlocks.push(lines.join("\n"));
     descriptionBlocks.push("Logged with Fit Me");
 
@@ -350,7 +405,7 @@
     if (cardioMeters > 50) {
       payload.distance = Math.round(cardioMeters);
     }
-    if (hasTreadmill && isPureRun) {
+    if (hasTreadmill && (isPureRun || isPureWalk)) {
       payload.trainer = 1;
     }
     return payload;
@@ -375,20 +430,53 @@
     return data;
   }
 
+  async function fetchStravaActivities(accessToken, afterEpochSec, perPage = 30) {
+    const auth = loadAuth();
+    const cfg = getEffectiveConfig(auth);
+    const qs = new URLSearchParams({
+      after: String(Math.max(0, Math.floor(afterEpochSec))),
+      per_page: String(perPage),
+    });
+    const endpoint = cfg.proxyUrl
+      ? `${cfg.proxyUrl}/activities?${qs.toString()}`
+      : `https://www.strava.com/api/v3/athlete/activities?${qs.toString()}`;
+    const resp = await fetch(endpoint, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !Array.isArray(data)) {
+      const msg = (data && (data.message || data.error)) || `Strava fetch error (${resp.status})`;
+      const err = new Error(msg);
+      err.status = resp.status;
+      throw err;
+    }
+    return data;
+  }
+
   async function syncWorkoutToStrava(workout, ctx, opts = {}) {
     if (!workout) return { ok: false, error: "Missing workout" };
-    if (workout.stravaActivityId) {
+    if (workout.stravaActivityId || workout.source === "strava") {
       return {
         ok: true,
         alreadySynced: true,
-        activityId: workout.stravaActivityId,
-        url: workout.stravaUrl || `https://www.strava.com/activities/${workout.stravaActivityId}`,
+        activityId: workout.stravaActivityId || "",
+        url: workout.stravaUrl || (workout.stravaActivityId ? `https://www.strava.com/activities/${workout.stravaActivityId}` : ""),
       };
     }
 
+    const auth = loadAuth();
     const status = getStatus();
     if (!status.connected) {
       return { ok: false, notConnected: true, error: "Strava not connected" };
+    }
+
+    // Conflict prevention: never push GPX-imported runs back, and respect Skip Outdoor Runs setting
+    if (!opts.manual && workout.source === "gpx") {
+      return { ok: false, skipped: true, reason: "gpx" };
+    }
+    if (!opts.manual && workout.source === "outdoor-run" && auth.skipOutdoorRunPush) {
+      return { ok: false, skipped: true, reason: "outdoor_run_skipped" };
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -431,6 +519,228 @@
     }
   }
 
+  // Helper: detect if a Fit Me session is a Running/Cardio-focused scheduled session
+  function isRunningSession(sess, ctx) {
+    if (!sess) return false;
+    if (/run|tempo|interval|sprint|stride|endurance|5k|10k|zone\s*2|jog|hill|walk/i.test(sess.name || "")) {
+      return true;
+    }
+    const getEx = ctx && typeof ctx.getExerciseById === "function" ? ctx.getExerciseById : null;
+    const isRunEx = ctx && typeof ctx.isRunningEx === "function" ? ctx.isRunningEx : null;
+    if (getEx && Array.isArray(sess.exercises)) {
+      return sess.exercises.some((item) => {
+        const ex = getEx(item.exerciseId);
+        if (!ex) return false;
+        if (isRunEx) return isRunEx(ex);
+        return ex.category === "cardio";
+      });
+    }
+    return false;
+  }
+
+  // Helper: match a pulled Strava run to an unfinished scheduled Running session on the same weekday
+  function matchScheduledRunSession(actDate, state, ctx) {
+    if (!ctx || typeof ctx.getActivePlan !== "function" || typeof ctx.getSessionById !== "function") return null;
+    const plan = ctx.getActivePlan();
+    if (!plan || !plan.schedule) return null;
+    const dayIdx = actDate.getDay();
+    const dayIso = `${actDate.getFullYear()}-${String(actDate.getMonth() + 1).padStart(2, "0")}-${String(actDate.getDate()).padStart(2, "0")}`;
+    const ids = Array.isArray(plan.schedule[dayIdx]) ? plan.schedule[dayIdx] : [];
+    const history = Array.isArray(state.workoutHistory) ? state.workoutHistory : [];
+
+    for (const sid of ids) {
+      const sess = ctx.getSessionById(sid);
+      if (!sess || !isRunningSession(sess, ctx)) continue;
+      const alreadyDoneThatDay = history.some((w) => {
+        if (!w || w.isDemo || w.sessionId !== sid) return false;
+        const wd = new Date(w.date);
+        if (isNaN(wd.getTime())) return false;
+        const wIso = `${wd.getFullYear()}-${String(wd.getMonth() + 1).padStart(2, "0")}-${String(wd.getDate()).padStart(2, "0")}`;
+        return wIso === dayIso;
+      });
+      if (!alreadyDoneThatDay) return sess;
+    }
+    return null;
+  }
+
+  function inferHrZone(avgHr) {
+    const hr = Number(avgHr) || 0;
+    if (!hr) return "Z2";
+    if (hr < 125) return "Z1";
+    if (hr < 145) return "Z2";
+    if (hr < 160) return "Z3";
+    if (hr < 174) return "Z4";
+    return "Z5";
+  }
+
+  function inferRunExerciseId(sportType, distKm, speedKph) {
+    if (sportType === "Walk") return "incline-treadmill-walk";
+    if (speedKph >= 12.5) return "tempo-run";
+    if (distKm >= 10) return "outdoor-easy-run";
+    return "easy-recovery-run";
+  }
+
+  // Step 4: Pull Runs/Walks recorded via Samsung Health / Watch -> Strava into Fit Me automatically!
+  let pullInFlight = false;
+  async function pullRecentRunsFromStrava(ctx, opts = {}) {
+    if (pullInFlight) return { ok: false, busy: true, imported: 0 };
+    const auth = loadAuth();
+    const status = getStatus();
+    if (!status.connected) return { ok: false, notConnected: true, imported: 0 };
+    if (!opts.force && !auth.autoPullRuns) return { ok: false, disabled: true, imported: 0 };
+    if (!hasReadScope(auth)) {
+      return { ok: false, needsReauth: true, imported: 0 };
+    }
+    if (!opts.force && auth.lastPullAt && Date.now() - auth.lastPullAt < PULL_THROTTLE_MS) {
+      return { ok: true, throttled: true, imported: 0 };
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { ok: false, offline: true, imported: 0 };
+    }
+    const state = ctx && typeof ctx.getState === "function" ? ctx.getState() : null;
+    if (!state || !Array.isArray(state.workoutHistory)) return { ok: false, imported: 0 };
+
+    pullInFlight = true;
+    try {
+      const token = await ensureValidAccessToken();
+      const lookbackDays = Number(opts.lookbackDays) || 14;
+      const afterEpochSec = Math.floor((Date.now() - lookbackDays * 86400 * 1000) / 1000);
+      const activities = await fetchStravaActivities(token, afterEpochSec, 30);
+
+      const RUN_SPORTS = new Set(["Run", "TrailRun", "VirtualRun", "Walk"]);
+      const Storage = window.FitStorage;
+      const defaultShoeId = (state.runningShoes && state.runningShoes[0] && state.runningShoes[0].id) || undefined;
+      let imported = 0;
+      let matchedScheduleCount = 0;
+      const touchedDates = new Set();
+
+      // Sort oldest -> newest so multi-run days match cleanly in order
+      const sorted = [...activities].sort(
+        (a, b) => new Date(a.start_date || a.start_date_local || 0) - new Date(b.start_date || b.start_date_local || 0)
+      );
+
+      for (const act of sorted) {
+        if (!act || !act.id) continue;
+        const sport = String(act.sport_type || act.type || "");
+        if (!RUN_SPORTS.has(sport)) continue;
+
+        const actIdStr = String(act.id);
+        const alreadyById = state.workoutHistory.some((w) => w && String(w.stravaActivityId || "") === actIdStr);
+        if (alreadyById) continue;
+
+        const distMeters = Number(act.distance) || 0;
+        const durSec = Math.max(60, Math.round(Number(act.moving_time) || Number(act.elapsed_time) || 0));
+        const distKm = Math.round((distMeters / 1000) * 100) / 100;
+        const startDate = new Date(act.start_date || act.start_date_local || Date.now());
+        if (isNaN(startDate.getTime())) continue;
+        const endDate = new Date(startDate.getTime() + durSec * 1000);
+
+        // Fuzzy duplicate guard against a manually logged run on the same day with very close distance & duration
+        const actDayStr = `${startDate.getFullYear()}-${startDate.getMonth()}-${startDate.getDate()}`;
+        const fuzzyDup = state.workoutHistory.some((w) => {
+          if (!w || w.isDemo) return false;
+          const wd = new Date(w.date);
+          if (isNaN(wd.getTime())) return false;
+          if (`${wd.getFullYear()}-${wd.getMonth()}-${wd.getDate()}` !== actDayStr) return false;
+          const durDiff = Math.abs((Number(w.durationSec) || 0) - durSec);
+          if (durDiff > 300) return false;
+          const wKm = (w.entries || []).reduce((acc, en) => {
+            return (
+              acc +
+              (en.sets || []).reduce((sAcc, s) => {
+                if (Number(s.distanceKm) > 0) return sAcc + Number(s.distanceKm);
+                if (Number(s.speedKph) > 0 && Number(s.durationSec) > 0) return sAcc + (Number(s.speedKph) * Number(s.durationSec)) / 3600;
+                return sAcc;
+              }, 0)
+            );
+          }, 0);
+          return distKm > 0 && wKm > 0 && Math.abs(wKm - distKm) / Math.max(distKm, 0.5) < 0.12;
+        });
+        if (fuzzyDup) continue;
+
+        const speedKph = distKm > 0 && durSec > 0 ? Math.round((distKm / (durSec / 3600)) * 10) / 10 : 0;
+        const matchedSess = matchScheduledRunSession(startDate, state, ctx);
+        const hrZone = inferHrZone(act.average_heartrate);
+        const exId = inferRunExerciseId(sport, distKm, speedKph);
+        const cleanTitle = String(act.name || (sport === "Walk" ? "Strava Walk" : "Strava Run")).trim();
+        const displayTitle = matchedSess ? `${matchedSess.name} (${distKm.toFixed(2)} km)` : `${cleanTitle}${distKm > 0 ? ` (${distKm.toFixed(2)} km)` : ""}`;
+
+        const pulledWorkout = {
+          id: Storage ? Storage.uid("wo") : `wo_strava_${actIdStr}`,
+          sessionId: matchedSess ? matchedSess.id : `strava-run-${sport.toLowerCase()}`,
+          sessionName: displayTitle,
+          date: endDate.toISOString(),
+          durationSec: durSec,
+          totalVolume: 0,
+          totalSets: 1,
+          source: "strava",
+          runType: sport === "Walk" ? "walk" : speedKph >= 12.5 ? "tempo" : distKm >= 10 ? "long" : "easy",
+          hrZone,
+          avgHeartrate: act.average_heartrate ? Math.round(Number(act.average_heartrate)) : undefined,
+          elevationGainM: act.total_elevation_gain ? Math.round(Number(act.total_elevation_gain)) : undefined,
+          shoeId: sport !== "Walk" ? defaultShoeId : undefined,
+          stravaActivityId: actIdStr,
+          stravaUrl: `https://www.strava.com/activities/${actIdStr}`,
+          stravaSyncedAt: new Date().toISOString(),
+          entries: [
+            {
+              exerciseId: exId,
+              countType: "timer",
+              sets: [
+                {
+                  durationSec: durSec,
+                  speedKph,
+                  distanceKm: distKm,
+                  weight: 0,
+                  hrZone,
+                  completed: true,
+                },
+              ],
+            },
+          ],
+        };
+
+        state.workoutHistory.push(pulledWorkout);
+        touchedDates.add(pulledWorkout.date);
+        imported += 1;
+        if (matchedSess) matchedScheduleCount += 1;
+      }
+
+      const curAuth = loadAuth();
+      saveAuth({ ...curAuth, lastPullAt: Date.now() });
+
+      if (imported > 0) {
+        state.workoutHistory.sort((a, b) => new Date(a.date) - new Date(b.date));
+        if (ctx && typeof ctx.save === "function") ctx.save();
+        if (window.FitFirebaseSync && typeof window.FitFirebaseSync.saveWorkoutMonthForDate === "function") {
+          touchedDates.forEach((d) => window.FitFirebaseSync.saveWorkoutMonthForDate(d, state.workoutHistory));
+        }
+        if (ctx && typeof ctx.render === "function") ctx.render();
+        if (!opts.silent && ctx && typeof ctx.toast === "function") {
+          ctx.toast(
+            isVi()
+              ? `🟠 Đã kéo ${imported} bài chạy từ Strava${matchedScheduleCount ? ` (tự đánh dấu xong ${matchedScheduleCount} lịch tập)` : ""}!`
+              : `🟠 Pulled ${imported} run${imported > 1 ? "s" : ""} from Strava${matchedScheduleCount ? ` (${matchedScheduleCount} scheduled checked off)` : ""}!`
+          );
+        }
+      } else if (opts.force && !opts.silent && ctx && typeof ctx.toast === "function") {
+        ctx.toast(isVi() ? "Strava đã đồng bộ mới nhất — chưa có bài chạy mới." : "Strava is up to date — no new runs found.");
+      }
+
+      return { ok: true, imported, matchedScheduleCount };
+    } catch (err) {
+      if (err && (err.status === 401 || err.status === 403)) {
+        return { ok: false, needsReauth: true, imported: 0, error: err.message };
+      }
+      if (opts.force && ctx && typeof ctx.toast === "function") {
+        ctx.toast(isVi() ? `Không kéo được từ Strava: ${err.message}` : `Strava pull failed: ${err.message}`);
+      }
+      return { ok: false, imported: 0, error: err && err.message ? err.message : "Pull failed" };
+    } finally {
+      pullInFlight = false;
+    }
+  }
+
   let retryInFlight = false;
   async function retryPendingSyncs(ctx) {
     if (retryInFlight) return 0;
@@ -440,7 +750,7 @@
     const state = ctx && typeof ctx.getState === "function" ? ctx.getState() : null;
     if (!state || !Array.isArray(state.workoutHistory)) return 0;
 
-    const pending = state.workoutHistory.filter((w) => w && w.stravaPending && !w.stravaActivityId && !w.isDemo);
+    const pending = state.workoutHistory.filter((w) => w && w.stravaPending && !w.stravaActivityId && !w.isDemo && w.source !== "strava");
     if (!pending.length) return 0;
 
     retryInFlight = true;
@@ -472,6 +782,8 @@
       refreshToken: "",
       expiresAt: 0,
       athlete: null,
+      grantedScope: "",
+      lastPullAt: 0,
     });
   }
 
@@ -480,7 +792,17 @@
     saveAuth({ ...prev, autoSync: Boolean(enabled) });
   }
 
-  // Settings Modal UI for Strava Connection & Auto-Sync
+  function setAutoPullRuns(enabled) {
+    const prev = loadAuth();
+    saveAuth({ ...prev, autoPullRuns: Boolean(enabled) });
+  }
+
+  function setSkipOutdoorRunPush(enabled) {
+    const prev = loadAuth();
+    saveAuth({ ...prev, skipOutdoorRunPush: Boolean(enabled) });
+  }
+
+  // Settings Modal UI for 2-Way Strava Sync
   function openStravaModal(ctx, onDone) {
     const draw = () => {
       const auth = loadAuth();
@@ -489,7 +811,13 @@
       const state = ctx.getState();
       const pendingCount = (state.workoutHistory || []).filter((w) => w && w.stravaPending && !w.stravaActivityId && !w.isDemo).length;
       const syncedCount = (state.workoutHistory || []).filter((w) => w && w.stravaActivityId).length;
+      const pulledCount = (state.workoutHistory || []).filter((w) => w && w.source === "strava").length;
       const callbackDomain = window.location.hostname || "localhost";
+      const lastPullText = status.lastPullAt
+        ? new Date(status.lastPullAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+        : isVi()
+          ? "Chưa kéo lần nào"
+          : "Never pulled yet";
 
       ctx.openModal(
         `
@@ -497,17 +825,17 @@
           <div class="flex-row" style="gap:8px;align-items:center">
             <span class="strava-badge-icon" aria-hidden="true">S</span>
             <div>
-              <h3 class="modal-title">Strava Auto-Sync</h3>
+              <h3 class="modal-title">Strava 2-Way Sync</h3>
               <div class="small muted">${
                 isVi()
-                  ? "Cấp quyền 1 lần duy nhất — tự động đẩy mọi buổi tập"
-                  : "Authorize once — auto-sync every finished workout"
+                  ? "Đẩy Gym/Calis → Strava • Kéo bài chạy ← Strava (Samsung Health/Watch)"
+                  : "Push Gym/Calis → Strava • Pull Watch/Samsung Health runs ← Strava"
               }</div>
             </div>
           </div>
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
-        <div class="modal-body" style="gap:12px">
+        <div class="modal-body" style="gap:10px">
           ${
             status.connected
               ? `<div class="card-flat strava-connected-card">
@@ -518,27 +846,79 @@
                          <span class="badge" style="color:#fc4c02;border-color:rgba(252,76,2,0.4);font-size:10px">✓ ${isVi() ? "Đã kết nối" : "Connected"}</span>
                        </div>
                        <div class="small muted" style="margin-top:2px">
-                         ${syncedCount} ${isVi() ? "buổi đã sync" : `workout${syncedCount === 1 ? "" : "s"} synced`}${
-                           pendingCount > 0 ? ` • ${pendingCount} ${isVi() ? "đang chờ mạng" : "queued offline"}` : ""
+                         ${syncedCount} ${isVi() ? "buổi đã sync" : `synced`}${pulledCount ? ` • ${pulledCount} ${isVi() ? "bài chạy kéo về" : "pulled"}` : ""}${
+                           pendingCount > 0 ? ` • ${pendingCount} ${isVi() ? "chờ mạng" : "queued"}` : ""
                          }
                        </div>
                      </div>
                      <button type="button" class="btn btn-danger btn-sm" id="strava-disconnect-btn">${isVi() ? "Ngắt" : "Disconnect"}</button>
                    </div>
                  </div>
+
+                 ${
+                   !status.canPullActivities
+                     ? `<div class="card-flat" style="border-color:rgba(252,76,2,0.45);background:rgba(252,76,2,0.08);display:flex;flex-direction:column;gap:8px">
+                          <div class="small"><strong>${isVi() ? "⚡ Bật kéo bài chạy tự động từ Strava" : "⚡ Enable Auto-Pull Runs from Strava"}</strong></div>
+                          <div class="small muted">${
+                            isVi()
+                              ? "Cấp thêm quyền đọc bài chạy 1 lần để Fit Me tự động lấy bài chạy Samsung Health / Watch từ Strava và tick hoàn thành lịch tuần."
+                              : "Grant read permission once so Fit Me automatically imports your Samsung Health / Watch runs from Strava and checks off your schedule."
+                          }</div>
+                          <button type="button" class="btn btn-strava btn-sm btn-block" id="strava-upgrade-scope-btn">${
+                            isVi() ? "Cấp quyền 2 chiều (1 lần)" : "Enable 2-Way Sync (1-time)"
+                          }</button>
+                        </div>`
+                     : `<div class="card-flat flex-between" style="gap:8px;align-items:center">
+                          <div style="min-width:0;flex:1">
+                            <strong class="small">🏃 ${isVi() ? "Kéo bài chạy từ Strava" : "Pull Runs from Strava"}</strong>
+                            <div class="small muted">${isVi() ? "Lần cuối:" : "Last synced:"} ${esc(lastPullText)}</div>
+                          </div>
+                          <button type="button" class="btn btn-strava-outline btn-sm" id="strava-pull-now-btn">↻ ${isVi() ? "Kéo ngay" : "Pull Now"}</button>
+                        </div>`
+                 }
+
                  <div class="card-flat flex-between" style="gap:10px;align-items:center">
                    <div style="min-width:0;flex:1">
-                     <strong class="small">${isVi() ? "Tự động sync khi kết thúc buổi tập" : "Auto-sync when finishing workout"}</strong>
+                     <strong class="small">${isVi() ? "Tự đẩy Gym / Calis / Hybrid → Strava" : "Auto-push Gym / Calis / Hybrid → Strava"}</strong>
                      <div class="small muted">${
                        isVi()
-                         ? "Tự làm mới token ngầm (refresh token), không bao giờ hỏi lại quyền"
-                         : "Silently renews token in background — never asks permission again"
+                         ? "Tự làm mới token ngầm, không bao giờ hỏi lại quyền"
+                         : "Silently renews token in background — never re-prompts"
                      }</div>
                    </div>
                    <button type="button" class="btn ${status.autoSync ? "btn-primary" : "btn-secondary"} btn-sm" id="strava-autosync-toggle">${
                      status.autoSync ? (isVi() ? "Bật" : "On") : isVi() ? "Tắt" : "Off"
                    }</button>
                  </div>
+
+                 <div class="card-flat flex-between" style="gap:10px;align-items:center">
+                   <div style="min-width:0;flex:1">
+                     <strong class="small">${isVi() ? "Tự kéo bài chạy Strava → lịch Fit Me" : "Auto-pull Strava runs → Fit Me schedule"}</strong>
+                     <div class="small muted">${
+                       isVi()
+                         ? "Chạy bằng Samsung Health / Watch → tự đánh dấu ✓ xong lịch chạy trên Fit Me"
+                         : "Samsung Health / Watch runs auto-check off scheduled run days"
+                     }</div>
+                   </div>
+                   <button type="button" class="btn ${status.autoPullRuns ? "btn-primary" : "btn-secondary"} btn-sm" id="strava-autopull-toggle">${
+                     status.autoPullRuns ? (isVi() ? "Bật" : "On") : isVi() ? "Tắt" : "Off"
+                   }</button>
+                 </div>
+
+                 <div class="card-flat flex-between" style="gap:10px;align-items:center">
+                   <div style="min-width:0;flex:1">
+                     <strong class="small">${isVi() ? "Bỏ qua đẩy Outdoor Run (chống trùng Watch)" : "Skip pushing Outdoor Runs (Watch mode)"}</strong>
+                     <div class="small muted">${
+                       isVi()
+                         ? "Bật nếu đồng hồ / Samsung Health đã tự sync bài chạy lên Strava"
+                         : "Keep On if Samsung Health / Watch already uploads your runs"
+                     }</div>
+                   </div>
+                   <button type="button" class="btn ${status.skipOutdoorRunPush ? "btn-primary" : "btn-secondary"} btn-sm" id="strava-skiprun-toggle">${
+                     status.skipOutdoorRunPush ? (isVi() ? "Bật" : "On") : isVi() ? "Tắt" : "Off"
+                   }</button>
+                 </div>
+
                  ${
                    pendingCount > 0
                      ? `<button type="button" class="btn btn-secondary btn-block" id="strava-retry-pending">↻ ${
@@ -550,8 +930,8 @@
                    <div class="small" style="line-height:1.5">
                      ${
                        isVi()
-                         ? "Kết nối Strava <strong>1 lần duy nhất</strong>. Sau khi cấp quyền, Fit Me lưu <code>refresh_token</code> trên máy để tự động đồng bộ bài chạy (km, pace) và bài tập tạ/Calisthenics (set, volume, PR) mà <strong>không cần hỏi quyền lại</strong>."
-                         : "Connect Strava <strong>once</strong>. Fit Me stores a long-lived <code>refresh_token</code> locally to silently sync runs (km, pace) and strength sessions (sets, volume, PRs) automatically — <strong>no re-prompts</strong>."
+                         ? "Kết nối Strava <strong>1 lần duy nhất</strong> để đồng bộ 2 chiều: tự đẩy buổi tập Gym/Calis/Hybrid lên Strava và tự kéo bài chạy từ <strong>Samsung Health / đồng hồ</strong> về tick hoàn thành lịch tuần Fit Me."
+                         : "Connect Strava <strong>once</strong> for 2-way sync: auto-push Gym/Calis/Hybrid sessions to Strava and auto-pull <strong>Samsung Health / Watch</strong> runs into your Fit Me weekly schedule."
                      }
                    </div>
                    <button type="button" class="btn btn-strava btn-block" id="strava-connect-btn" ${cfg.isConfigured ? "" : "disabled"}>
@@ -611,6 +991,25 @@
               }
             };
           }
+          const upgradeBtn = root.querySelector("#strava-upgrade-scope-btn");
+          if (upgradeBtn) {
+            upgradeBtn.onclick = () => {
+              try {
+                startOAuth({ forcePrompt: true });
+              } catch (err) {
+                ctx.toast(err.message || "Strava setup incomplete");
+              }
+            };
+          }
+          const pullNowBtn = root.querySelector("#strava-pull-now-btn");
+          if (pullNowBtn) {
+            pullNowBtn.onclick = async () => {
+              pullNowBtn.disabled = true;
+              pullNowBtn.textContent = isVi() ? "Đang kéo..." : "Pulling...";
+              await pullRecentRunsFromStrava(ctx, { force: true });
+              draw();
+            };
+          }
           const disBtn = root.querySelector("#strava-disconnect-btn");
           if (disBtn) {
             disBtn.onclick = () => {
@@ -624,6 +1023,22 @@
           if (autoBtn) {
             autoBtn.onclick = () => {
               setAutoSync(!status.autoSync);
+              if (typeof onDone === "function") onDone();
+              draw();
+            };
+          }
+          const autoPullBtn = root.querySelector("#strava-autopull-toggle");
+          if (autoPullBtn) {
+            autoPullBtn.onclick = () => {
+              setAutoPullRuns(!status.autoPullRuns);
+              if (typeof onDone === "function") onDone();
+              draw();
+            };
+          }
+          const skipRunBtn = root.querySelector("#strava-skiprun-toggle");
+          if (skipRunBtn) {
+            skipRunBtn.onclick = () => {
+              setSkipOutdoorRunPush(!status.skipOutdoorRunPush);
               if (typeof onDone === "function") onDone();
               draw();
             };
@@ -664,10 +1079,13 @@
     startOAuth,
     handleOAuthCallback,
     syncWorkoutToStrava,
+    pullRecentRunsFromStrava,
     retryPendingSyncs,
     buildStravaActivityPayload,
     disconnect,
     setAutoSync,
+    setAutoPullRuns,
+    setSkipOutdoorRunPush,
     openStravaModal,
   };
 })();

@@ -2,6 +2,14 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v156 — 2027-01-01 (`feat/strava-2way-sync-bodymap`)
+### Added
+- **2-Way Strava Sync for Samsung Health / Watch Runners (`js/strava-sync.js`, `scripts/strava-worker.js`)**: upgraded OAuth scope to `read,activity:read_all,activity:write` and added `GET /activities` proxy support so Fit Me automatically pulls recent Strava `Run` / `TrailRun` / `VirtualRun` / `Walk` sessions (recorded via Samsung Health → Health Sync, Garmin, or Apple Watch), auto-checks off matching scheduled running sessions (`✓ Finished`) on `Plan`, updates `Running Mileage` & shoe wear, and tags entries with `from Strava` (never re-uploading them back).
+- **Strava-Style Post-Workout Muscle Heat Body Map & 1-Tap PNG Card (`js/body-map.js`, `js/app.js`, `styles.css`)**: renders a compact Front + Back anatomical Muscle Heat Body Map (`🔥 Muscles Worked Today`, Strava coral-orange `#fc4c02` / amber palette, with Upper Traps synced to `Back`) right inside `Workout Complete!`, plus 1-tap `📸 Save Card` / `📸 Card` (in `Workout Complete!` and `Report → History`) exporting a crisp 1080×1350 dark PNG card ready to share or attach on Strava.
+
+### Changed
+- **Zero-Conflict Strava Activity Mapping & Watch Mode (`js/strava-sync.js`, `js/health-hub.js`)**: uses exact `distanceKm * 1000` (eliminating speed rounding drift), classifies pure incline walks as `Walk` (`trainer: 1`), classifies run-dominant Hybrid workouts (≥ 50% time or ≥ 2 km running, e.g. `Threshold Tempo & Core`) as `Run` so Strava counts running mileage while keeping full exercise sets & `🎯 Muscles` in `description`, skips re-uploading `.gpx` imports, and adds `Auto-pull Strava runs` + `Skip pushing Outdoor Runs (Watch mode)` toggles in `Strava 2-Way Sync` Settings.
+
 ## v155 — 2027-01-01 (`feat/strava-samsung-health-sync`)
 ### Added
 - **Strava 1-Time OAuth & Automatic Post-Workout Sync (`js/strava-sync.js`)**: connect Strava once (`read,activity:write`) to store a device-local `refresh_token` (`localStorage` only — never synced to Firestore) and silently renew expired 6-hour `access_token`s in the background without ever re-prompting for permission.
