@@ -17,6 +17,7 @@
   ];
   const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const DAYS_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const WEEK_DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Display & calculate Mon -> Sun while keeping stored 0..6 keys compatible
   const SESSION_COLORS = ["#f97316", "#38bdf8", "#a855f7", "#22c55e", "#a3e635", "#f43f5e", "#eab308", "#06b6d4"];
   const SUPERSET_COLORS = ["#38bdf8", "#a855f7", "#f43f5e", "#eab308", "#06b6d4", "#22c55e"];
 
@@ -41,6 +42,7 @@
   // Ephemeral UI state
   let ui = {
     tab: "plan", // plan | training | exercises | report
+    trainingDiscipline: "all", // all | gym | calisthenics | running | hybrid
     exSearch: "",
     exCategory: "all", // all | gym | calisthenics | custom
     exArea: "All",
@@ -451,10 +453,11 @@
     }
   }
 
-  // Date helpers (Sun-start week)
+  // Date helpers (Mon-start week: Mon -> Sun)
   function startOfWeekSun(date = new Date()) {
     const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    d.setDate(d.getDate() - d.getDay());
+    const diff = (d.getDay() + 6) % 7; // Mon=0, Tue=1, ..., Sun=6
+    d.setDate(d.getDate() - diff);
     d.setHours(0, 0, 0, 0);
     return d;
   }
@@ -1027,6 +1030,15 @@
     if (e.key === "Escape") closeCustomSelect();
   });
   window.addEventListener("resize", closeCustomSelect);
+  window.addEventListener(
+    "scroll",
+    (e) => {
+      if (activeSelectMenu && !activeSelectMenu.menu.contains(e.target)) {
+        closeCustomSelect();
+      }
+    },
+    true
+  );
 
   function enhanceSelects(scope) {
     if (!scope) return;
@@ -1741,9 +1753,62 @@
     });
   }
 
-  // Fitness Level Advisor Modal (Deadlift kg, Push-Ups, Pull-Ups, 5K Run -> Easy / Medium / Hard)
-  function openLevelAdvisorModal(onApplyLevel) {
+  const DISCIPLINE_META = {
+    gym: { id: "gym", icon: "🏋️", label: "Gym", short: "Gym", color: "#a3e635" },
+    calisthenics: { id: "calisthenics", icon: "🤸", label: "Calisthenics", short: "Calis", color: "#06b6d4" },
+    running: { id: "running", icon: "🏃", label: "Running", short: "Running", color: "#22c55e" },
+    hybrid: { id: "hybrid", icon: "⚡", label: "Hybrid", short: "Hybrid", color: "#f97316" },
+  };
+
+  function getActiveGoalId() {
+    return (state.nutrition && state.nutrition.target && state.nutrition.target.goal) || "recomp";
+  }
+
+  function getSessionDiscipline(sess) {
+    if (!sess) return "gym";
+    if (sess.discipline && DISCIPLINE_META[sess.discipline]) return sess.discipline;
+    const list = Array.isArray(sess.exercises) ? sess.exercises : [];
+    if (!list.length) return "gym";
+    let runCnt = 0;
+    let calisCnt = 0;
+    let gymCnt = 0;
+    list.forEach((cfg) => {
+      const ex = getExerciseById(cfg.exerciseId);
+      if (isRunningEx(ex)) runCnt += 1;
+      else if (isCalisthenicsEx(ex)) calisCnt += 1;
+      else gymCnt += 1;
+    });
+    if (runCnt > 0 && runCnt >= list.length * 0.45 && gymCnt === 0) return "running";
+    if (runCnt > 0 && (gymCnt > 0 || calisCnt > 0)) {
+      // Pure running workout with 1–2 core/ankle drills still counts as Running
+      const nonRunCoreOrAnkle = list.filter((cfg) => {
+        const ex = getExerciseById(cfg.exerciseId);
+        return ex && !isRunningEx(ex) && ["Core", "Calves", "Back"].includes(ex.focusArea);
+      }).length;
+      if (runCnt + nonRunCoreOrAnkle === list.length && runCnt >= 1 && gymCnt <= 1) return "running";
+      return "hybrid";
+    }
+    if (runCnt > 0) return "running";
+    if (calisCnt > 0 && gymCnt > 0) {
+      if (sess.isDefault) return "gym";
+      if (calisCnt >= list.length * 0.7) return "calisthenics";
+      if (gymCnt >= list.length * 0.6) return "gym";
+      return "hybrid";
+    }
+    if (calisCnt > 0) return "calisthenics";
+    return "gym";
+  }
+
+  // Per-Discipline Difficulty Advisor Modal (Gym, Calisthenics, Running + Active Goal)
+  function openLevelAdvisorModal(onApply, opts = {}) {
     const prof = state.settings.fitnessProfile || { deadliftKg: "", pushups: "", pullups: "", run5kMin: "" };
+    const goalId = getActiveGoalId();
+    const goalLabel =
+      window.FitNutritionEngine && typeof window.FitNutritionEngine.getGoalLabel === "function"
+        ? window.FitNutritionEngine.getGoalLabel(goalId)
+        : goalId;
+    const applyLabel = opts.applyLabel || "Apply to All Sessions";
+
     function computeAndDraw(root) {
       const dl = Number(root.querySelector("#lv-dl").value) || 0;
       const pu = Number(root.querySelector("#lv-pu").value) || 0;
@@ -1756,61 +1821,66 @@
         run5kMin: r5,
       });
       const colorMap = { easy: "#22c55e", medium: "#f59e0b", hard: "#f43f5e" };
-      const labelMap = { easy: "EASY (Beginner)", medium: "MEDIUM (Intermediate)", hard: "HARD (Advanced)" };
-      const previewMap = {
-        easy: "−1 set/ex • +2 higher reps • Beginner-friendly movements • 75s rest between exercises",
-        medium: "Standard 3–4 sets • 8–12 rep range • Balanced compounds & accessories • 90s rest",
-        hard: "+1 set/ex • Heavier lower reps (−2) • Advanced compound & skill variations • 120s rest",
-      };
+      const lblMap = { easy: "Easy", medium: "Medium", hard: "Hard" };
+      const pill = (icon, name, lv, detail) => `
+        <div class="lv-disc-pill" style="border-color:${colorMap[lv]}44">
+          <span class="small muted">${icon} ${name}</span>
+          <strong style="color:${colorMap[lv]};font-size:15px">${lblMap[lv]}</strong>
+          ${detail ? `<span class="small dim" style="font-size:10.5px">${esc(detail)}</span>` : ""}
+        </div>
+      `;
       const box = root.querySelector("#lv-result");
       box.innerHTML = `
-        <span class="small muted bold">Recommended Mode</span>
-        <strong style="font-size:20px;color:${colorMap[res.level]}">${labelMap[res.level]}</strong>
-        <span class="small muted">${esc(res.reason)}</span>
-        <div class="small dim" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border)"><strong>Changes applied:</strong> ${esc(previewMap[res.level])}</div>
+        <div class="flex-between" style="width:100%;gap:6px;margin-bottom:4px">
+          <span class="small muted bold">Recommended by Discipline</span>
+          <span class="badge badge-accent" style="font-size:10.5px">🎯 ${esc(goalLabel)}</span>
+        </div>
+        <div class="lv-disc-grid">
+          ${pill("🏋️", "Gym", res.levels.gym, res.details.gym)}
+          ${pill("🤸", "Calis", res.levels.calisthenics, res.details.calisthenics)}
+          ${pill("🏃", "Run", res.levels.running, res.details.running)}
+        </div>
+        <div class="small dim" style="margin-top:4px">Auto-scales sets, reps, rest &amp; run speeds per exercise for your Goal.</div>
       `;
       root.dataset.recLevel = res.level;
+      root._advResult = res;
     }
 
     openModal(
       `
       <div class="modal-header">
         <div>
-          <h3 class="modal-title">Suggest Workout Difficulty</h3>
-          <div class="small muted">Gym, Calisthenics &amp; Running benchmarks</div>
+          <h3 class="modal-title">${esc(opts.title || "Workout Difficulty & Auto-Tune")}</h3>
+          <div class="small muted">${esc(opts.subtitle || "Tailored per discipline + your active Goal")}</div>
         </div>
         <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body" style="gap:10px">
         <div class="form-row-2">
           <div class="form-group">
-            <label class="form-label">Deadlift Working Weight (kg)</label>
+            <label class="form-label">🏋️ Deadlift (kg)</label>
             <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-dl" placeholder="e.g., 80" value="${esc(prof.deadliftKg || "")}"/>
-            <span class="small dim">&lt;70 Easy • 70–119 Med • 120+ Hard</span>
           </div>
           <div class="form-group">
-            <label class="form-label">5K Run Time (min)</label>
+            <label class="form-label">🏃 5K Run (min)</label>
             <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-5k" placeholder="e.g., 25" value="${esc(prof.run5kMin || "")}"/>
-            <span class="small dim">30+ Easy • 23–29 Med • ≤22 Hard</span>
           </div>
         </div>
         <div class="form-row-2">
           <div class="form-group">
-            <label class="form-label">Max Push-Ups (reps)</label>
+            <label class="form-label">🤸 Max Push-Ups</label>
             <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-pu" placeholder="e.g., 20" value="${esc(prof.pushups || "")}"/>
-            <span class="small dim">Easy: &lt;15 • Med: 15–29 • Hard: 30+</span>
           </div>
           <div class="form-group">
-            <label class="form-label">Max Pull-Ups (reps)</label>
+            <label class="form-label">🤸 Max Pull-Ups</label>
             <input type="text" inputmode="none" readonly class="text-input numpad-field" id="lv-pull" placeholder="e.g., 6" value="${esc(prof.pullups ?? "")}"/>
-            <span class="small dim">Easy: &lt;5 • Med: 5–11 • Hard: 12+</span>
           </div>
         </div>
         <div class="level-result-box" id="lv-result"></div>
       </div>
-      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div class="modal-footer" style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px">
         <button class="btn btn-secondary" data-close-modal>Close</button>
-        <button class="btn btn-primary" id="lv-apply-btn">Apply to Default Sessions</button>
+        <button class="btn btn-primary" id="lv-apply-btn">${esc(applyLabel)}</button>
       </div>
       `,
       (root) => {
@@ -1829,17 +1899,44 @@
           computeAndDraw(root);
         };
         dlIn.onclick = () => openNumpad({ label: "Deadlift Weight (kg)", value: dlIn.value, unitSuffix: "kg", allowDecimal: true, step: 5, inputEl: dlIn, onDone: (n) => { dlIn.value = n > 0 ? String(n) : ""; update(); } });
-        r5In.onclick = () => openNumpad({ label: "5K Run Time (minutes)", value: r5In.value, unitSuffix: "min", allowDecimal: true, step: 1, inputEl: r5In, onDone: (n) => { r5In.value = n > 0 ? String(n) : ""; update(); } });
+        r5In.onclick = () => openNumpad({ label: "5K Run Time (min)", value: r5In.value, unitSuffix: "min", allowDecimal: true, step: 1, inputEl: r5In, onDone: (n) => { r5In.value = n > 0 ? String(n) : ""; update(); } });
         puIn.onclick = () => openNumpad({ label: "Max Push-Ups", value: puIn.value, unitSuffix: "reps", allowDecimal: false, step: 1, inputEl: puIn, onDone: (n) => { puIn.value = n > 0 ? String(Math.round(n)) : ""; update(); } });
         pullIn.onclick = () => openNumpad({ label: "Max Pull-Ups", value: pullIn.value, unitSuffix: "reps", allowDecimal: false, step: 1, inputEl: pullIn, onDone: (n) => { pullIn.value = n >= 0 ? String(Math.round(n)) : ""; update(); } });
         computeAndDraw(root);
+        if (typeof opts.onCancel === "function") {
+          root.querySelectorAll("[data-close-modal]").forEach((btn) => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              opts.onCancel();
+            };
+          });
+        }
         root.querySelector("#lv-apply-btn").onclick = () => {
           const level = root.dataset.recLevel || "medium";
-          closeModal();
-          if (onApplyLevel) onApplyLevel(level);
+          const adv = root._advResult || Defaults.suggestDifficulty(state.settings.fitnessProfile || {});
+          if (typeof opts.onCancel !== "function") closeModal();
+          if (onApply) onApply(level, adv);
         };
       }
     );
+  }
+
+  function tuneSessionDifficulty(sess, overrideLevel = null, silent = false) {
+    if (!sess) return;
+    const disc = getSessionDiscipline(sess);
+    const goal = getActiveGoalId();
+    const res = Defaults.autoPrescribeSessionExercises(sess.exercises || [], allExercises(), {
+      fitnessProfile: state.settings.fitnessProfile || {},
+      goal,
+      overrideLevel,
+    });
+    sess.exercises = res.exercises;
+    sess.restBetweenExSec = res.restBetweenExSec;
+    sess.difficulty = overrideLevel || res.levels[disc] || res.levels.gym || "medium";
+    save();
+    if (!silent) {
+      toast(`Tuned "${sess.name}" (${sess.difficulty.toUpperCase()})`);
+    }
   }
 
   function regenerateDefaultSession(sess, difficulty, silent = false) {
@@ -2054,8 +2151,95 @@
     render();
   }
 
+  function isNutritionModuleEnabled() {
+    return Boolean(state && state.settings && state.settings.enableNutrition === true);
+  }
+
+  function syncBottomNavLayout() {
+    const nav = document.querySelector(".bottom-nav");
+    const nutBtn = document.querySelector('.nav-item[data-tab="nutrition"]');
+    const enabled = isNutritionModuleEnabled();
+    if (nutBtn) nutBtn.classList.toggle("hidden", !enabled);
+    if (nav) nav.classList.toggle("nav-cols-4", !enabled);
+    if (!enabled && ui.tab === "nutrition") {
+      ui.tab = "plan";
+      document.querySelectorAll(".nav-item").forEach((btn) => {
+        const active = btn.dataset.tab === "plan";
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-current", active ? "page" : "false");
+      });
+    }
+  }
+
+  function getNutritionCtx() {
+    return {
+      getState: () => state,
+      getActivePlan,
+      save,
+      openModal,
+      closeModal,
+      toast,
+      enhanceSelects,
+      openNumpad,
+      openExerciseDetail,
+      openReportOverview: () => {
+        ui.reportTab = "overview";
+        switchTab("report");
+      },
+      openInBodyHistory: () => {
+        ui.reportTab = "inbody";
+        switchTab("report");
+      },
+      openBodyMeasurements: (onDone) => {
+        if (window.FitHealthHub && typeof window.FitHealthHub.openBodyMeasurementsModal === "function") {
+          window.FitHealthHub.openBodyMeasurementsModal(getHealthCtx(), onDone);
+        }
+      },
+      getAllExercises: allExercises,
+      getSessions: () => state.sessions || [],
+      addExerciseToSession: (sessionId, exerciseId) => {
+        const s = getSessionById(sessionId);
+        const ex = getExerciseById(exerciseId);
+        if (!s || !ex) return false;
+        if (!Array.isArray(s.exercises)) s.exercises = [];
+        if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
+          return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
+        }
+        const isRun = isRunningEx(ex);
+        const isTread = isTreadmillEx(ex);
+        const rDef = isRun ? getRunningDefaults(ex) : null;
+        const entry = isRun
+          ? {
+              exerciseId: ex.id,
+              sets: ex.id === "treadmill-sprint-intervals" ? 6 : 1,
+              targetWeight: 0,
+              setWeights: [0],
+              targetSec: rDef.sec,
+              targetSpeedKph: rDef.speedKph,
+              ...(isTread ? { targetInclinePct: rDef.inclinePct } : {}),
+              restSec: ex.id === "treadmill-sprint-intervals" ? 60 : 0,
+            }
+          : {
+              exerciseId: ex.id,
+              sets: 3,
+              targetWeight: 0,
+              setWeights: [0, 0, 0],
+              restSec: 60,
+              ...(ex.countType === "timer" ? { targetSec: 45 } : { targetReps: 10 }),
+            };
+        s.exercises.push(entry);
+        save();
+        return { sessionName: s.name, exerciseName: ex.name };
+      },
+    };
+  }
+
   // Navigation
   function switchTab(tab, opts = {}) {
+    if (tab === "nutrition" && !isNutritionModuleEnabled()) {
+      tab = "report";
+      ui.reportTab = "inbody";
+    }
     if (!opts.fromPop && tab !== ui.tab) {
       if (ui.tabStack[ui.tabStack.length - 1] !== ui.tab) ui.tabStack.push(ui.tab);
       if (ui.tabStack.length > 20) ui.tabStack.shift();
@@ -2067,7 +2251,12 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-current", active ? "page" : "false");
     });
-    const subKey = tab === "report" && ui.reportTab === "history" ? "sub.history" : `sub.${tab}`;
+    const subKey =
+      tab === "report" && ui.reportTab === "history"
+        ? "sub.history"
+        : tab === "report" && ui.reportTab === "inbody"
+          ? "sub.inbody"
+          : `sub.${tab}`;
     document.getElementById("header-subtitle").textContent = tr(subKey);
     render();
     document.getElementById("app-main").scrollTop = 0;
@@ -2075,6 +2264,7 @@
   }
 
   function render() {
+    syncBottomNavLayout();
     const main = document.getElementById("app-main");
     updateActiveBanner();
     if (ui.tab === "plan") {
@@ -2086,67 +2276,16 @@
     } else if (ui.tab === "exercises") {
       document.getElementById("header-subtitle").textContent = tr("sub.exercises");
       renderExercisesView(main);
-    } else if (ui.tab === "nutrition" && window.FitNutritionUI) {
+    } else if (ui.tab === "nutrition" && window.FitNutritionUI && isNutritionModuleEnabled()) {
       document.getElementById("header-subtitle").textContent = tr("sub.nutrition");
-      window.FitNutritionUI.renderNutritionView(main, {
-        getState: () => state,
-        getActivePlan,
-        save,
-        openModal,
-        closeModal,
-        toast,
-        enhanceSelects,
-        openNumpad,
-        openExerciseDetail,
-        openReportOverview: () => {
-          ui.reportTab = "overview";
-          switchTab("report");
-        },
-        openBodyMeasurements: (onDone) => {
-          if (window.FitHealthHub && typeof window.FitHealthHub.openBodyMeasurementsModal === "function") {
-            window.FitHealthHub.openBodyMeasurementsModal(getHealthCtx(), onDone);
-          }
-        },
-        getAllExercises: allExercises,
-        getSessions: () => state.sessions || [],
-        addExerciseToSession: (sessionId, exerciseId) => {
-          const s = getSessionById(sessionId);
-          const ex = getExerciseById(exerciseId);
-          if (!s || !ex) return false;
-          if (!Array.isArray(s.exercises)) s.exercises = [];
-          if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
-            return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
-          }
-          const isRun = isRunningEx(ex);
-          const isTread = isTreadmillEx(ex);
-          const rDef = isRun ? getRunningDefaults(ex) : null;
-          const entry = isRun
-            ? {
-                exerciseId: ex.id,
-                sets: ex.id === "treadmill-sprint-intervals" ? 6 : 1,
-                targetWeight: 0,
-                setWeights: [0],
-                targetSec: rDef.sec,
-                targetSpeedKph: rDef.speedKph,
-                ...(isTread ? { targetInclinePct: rDef.inclinePct } : {}),
-                restSec: ex.id === "treadmill-sprint-intervals" ? 60 : 0,
-              }
-            : {
-                exerciseId: ex.id,
-                sets: 3,
-                targetWeight: 0,
-                setWeights: [0, 0, 0],
-                restSec: 60,
-                ...(ex.countType === "timer" ? { targetSec: 45 } : { targetReps: 10 }),
-              };
-          s.exercises.push(entry);
-          save();
-          return { sessionName: s.name, exerciseName: ex.name };
-        },
-      });
+      window.FitNutritionUI.renderNutritionView(main, getNutritionCtx());
     } else if (ui.tab === "report") {
       document.getElementById("header-subtitle").textContent =
-        ui.reportTab === "history" ? tr("sub.history") : tr("sub.report");
+        ui.reportTab === "history"
+          ? tr("sub.history")
+          : ui.reportTab === "inbody"
+            ? tr("sub.inbody")
+            : tr("sub.report");
       renderReportView(main);
     }
     enhanceSelects(main);
@@ -2180,6 +2319,9 @@
       toast,
       getExerciseById,
       openExerciseDetail,
+      openSessionFromDraft: (tplDraft) => openSessionBuilder(null, null, tplDraft),
+      getActiveGoalId,
+      allExercises,
     };
   }
 
@@ -2199,7 +2341,7 @@
     const heroDone = todaySessions.length > 0 && todaySessions.every((x) => isFinishedOn(x.id, todayIdx));
     const weekStreak = computeWeeklyStreak(state.workoutHistory);
 
-    const scheduleRows = DAYS_SHORT.map((label, dayIdx) => {
+    const scheduleRows = WEEK_DAY_ORDER.map((dayIdx) => {
       const ids = (plan.schedule && plan.schedule[dayIdx]) || [];
       const isToday = dayIdx === todayIdx;
       const chipsHtml = ids.length
@@ -2249,13 +2391,6 @@
               ${weekStreak > 0 ? `<span class="streak-badge">🔥 ${weekStreak}w streak</span>` : ""}
               ${heroDone ? '<span class="finished-badge">✓ Finished</span>' : ""}
             </div>
-            ${
-              todaySessions.length === 1
-                ? `<button class="btn btn-sm ${heroDone ? "btn-secondary" : "btn-primary"}" data-start-session="${esc(heroSess.id)}">${heroDone ? "Train Again" : "Start Now"}</button>`
-                : todaySessions.length === 0
-                  ? `<button class="btn btn-sm btn-secondary" data-go-tab="training">Pick Session</button>`
-                  : ""
-            }
           </div>
           <div class="hero-body">
             ${
@@ -2274,7 +2409,7 @@
                                </div>
                                <span class="small muted">${s.exercises.length} ex • ~${estimateSessionMin(s)} min</span>
                              </div>
-                             <button type="button" class="btn btn-sm ${fin ? "btn-secondary" : "btn-primary"}" data-start-session="${esc(s.id)}">${fin ? "Again" : "Start"}</button>
+                             <button type="button" class="btn btn-sm ${fin ? "btn-secondary" : "btn-primary"}" data-start-session="${esc(s.id)}">${fin ? "Again" : "▶ Start"}</button>
                            </div>
                          `;
                        })
@@ -2287,7 +2422,12 @@
                          ? `Done today — nice work! ${heroSess.exercises.length} exercises completed.`
                          : `${heroSess.exercises.length} exercises • ~${estimateSessionMin(heroSess)} min planned today`
                        : esc(plan.goal || "Recharge today or jump into any training session.")
-                   }</p>`
+                   }</p>
+                   ${
+                     todaySessions.length === 1
+                       ? `<button type="button" class="btn ${heroDone ? "btn-secondary" : "btn-primary"} hero-start-cta" data-start-session="${esc(heroSess.id)}">${heroDone ? "↻ Train Again" : "▶ Start Workout"}</button>`
+                       : `<button type="button" class="btn btn-secondary hero-start-cta" data-go-tab="training">Pick a Training Session</button>`
+                   }`
             }
           </div>
           <div class="hero-stats">
@@ -2304,38 +2444,34 @@
               <div class="mini-stat-val">${state.workoutHistory.length}</div>
             </div>
           </div>
+          ${
+            !isNutritionModuleEnabled() && window.FitNutritionUI && typeof window.FitNutritionUI.renderInBodyHeroPillHtml === "function"
+              ? window.FitNutritionUI.renderInBodyHeroPillHtml(state)
+              : ""
+          }
         </div>
 
         ${
-          window.FitNutritionUI
+          window.FitHealthHub && typeof window.FitHealthHub.renderCompactStatusStripHtml === "function"
+            ? window.FitHealthHub.renderCompactStatusStripHtml(state)
+            : ""
+        }
+
+        ${
+          isNutritionModuleEnabled() && window.FitNutritionUI
             ? window.FitNutritionUI.renderHomeWidgetHtml({ getState: () => state, getActivePlan, save, openModal, closeModal, toast })
             : ""
         }
 
-        ${
-          window.FitHealthHub
-            ? window.FitHealthHub.renderDailyHealthCardHtml(state)
-            : ""
-        }
-
-        <div class="card compact-plan-card">
-          <div class="flex-between" style="margin-bottom:8px;gap:8px">
-            <h3 class="section-title" style="margin:0">Training Plans</h3>
-            <button class="btn btn-secondary btn-sm" id="btn-new-plan">+ New</button>
+        <div class="plan-inline-bar">
+          <div style="min-width:0;flex:1">
+            <h3 class="section-title" style="margin:0">Weekly Schedule</h3>
           </div>
-          <div class="plan-toolbar-inline">
-            <select class="select-input" id="plan-select" style="flex:1;min-width:0">
+          <div class="plan-inline-controls">
+            <select class="select-input plan-inline-select" id="plan-select" style="flex:1;min-width:0" aria-label="Active training plan">
               ${state.plans.map((p) => `<option value="${esc(p.id)}" ${p.id === plan.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
             </select>
-            <button class="btn btn-secondary btn-sm" id="btn-edit-plan" style="flex-shrink:0">Edit</button>
-            ${state.plans.length > 1 ? `<button class="btn btn-danger btn-sm" id="btn-del-plan" style="flex-shrink:0">Delete</button>` : ""}
-          </div>
-        </div>
-
-        <div class="section-header">
-          <div>
-            <h3 class="section-title">Weekly Schedule</h3>
-            <p class="section-sub">Tap "+ Add" on any day to assign a training session</p>
+            <button type="button" class="icon-btn plan-manage-btn" id="btn-manage-plans" title="Manage Training Plans" aria-label="Manage Training Plans">⋯</button>
           </div>
         </div>
         <div class="schedule-list">${scheduleRows}</div>
@@ -2356,89 +2492,24 @@
     const quickLogMealBtn = container.querySelector("#home-quick-log-meal");
     if (quickLogMealBtn && window.FitNutritionUI && typeof window.FitNutritionUI.openAddFoodModal === "function") {
       quickLogMealBtn.onclick = () => {
-        const nutCtx = { getState: () => state, getActivePlan, save, openModal, closeModal, toast, enhanceSelects, openNumpad };
         const slotId = window.FitNutritionUI.guessCurrentMealSlotId ? window.FitNutritionUI.guessCurrentMealSlotId() : "lunch";
-        window.FitNutritionUI.openAddFoodModal(nutCtx, slotId, Storage.todayIsoDate(), () => render());
+        window.FitNutritionUI.openAddFoodModal(getNutritionCtx(), slotId, Storage.todayIsoDate(), () => render());
       };
     }
     const quickAiMealBtn = container.querySelector("#home-quick-ai-meal");
     if (quickAiMealBtn && window.FitNutritionUI && typeof window.FitNutritionUI.openAiQuickLogModal === "function") {
       quickAiMealBtn.onclick = () => {
-        const nutCtx = { getState: () => state, getActivePlan, save, openModal, closeModal, toast, enhanceSelects, openNumpad };
-        window.FitNutritionUI.openAiQuickLogModal(nutCtx, Storage.todayIsoDate(), () => render());
+        window.FitNutritionUI.openAiQuickLogModal(getNutritionCtx(), Storage.todayIsoDate(), () => render());
       };
     }
     const openIbBtn = container.querySelector("#home-open-inbody-alerts");
     if (openIbBtn) openIbBtn.onclick = () => {
-      const nutCtx = {
-        getState: () => state,
-        getActivePlan,
-        save,
-        openModal,
-        closeModal,
-        toast,
-        enhanceSelects,
-        openNumpad,
-        openExerciseDetail,
-        openReportOverview: () => {
-          ui.reportTab = "overview";
-          switchTab("report");
-        },
-        openBodyMeasurements: (onDone) => {
-          if (window.FitHealthHub && typeof window.FitHealthHub.openBodyMeasurementsModal === "function") {
-            window.FitHealthHub.openBodyMeasurementsModal(getHealthCtx(), onDone);
-          }
-        },
-        getAllExercises: allExercises,
-        getSessions: () => state.sessions || [],
-        addExerciseToSession: (sessionId, exerciseId) => {
-          const s = getSessionById(sessionId);
-          const ex = getExerciseById(exerciseId);
-          if (!s || !ex) return false;
-          if (!Array.isArray(s.exercises)) s.exercises = [];
-          if (s.exercises.some((x) => x && x.exerciseId === ex.id)) {
-            return { alreadyExists: true, sessionName: s.name, exerciseName: ex.name };
-          }
-          const isRun = isRunningEx(ex);
-          const isTread = isTreadmillEx(ex);
-          const rDef = isRun ? getRunningDefaults(ex) : null;
-          const entry = isRun
-            ? {
-                exerciseId: ex.id,
-                sets: ex.id === "treadmill-sprint-intervals" ? 6 : 1,
-                targetWeight: 0,
-                setWeights: [0],
-                targetSec: rDef.sec,
-                targetSpeedKph: rDef.speedKph,
-                ...(isTread ? { targetInclinePct: rDef.inclinePct } : {}),
-                restSec: ex.id === "treadmill-sprint-intervals" ? 60 : 0,
-              }
-            : {
-                exerciseId: ex.id,
-                sets: 3,
-                targetWeight: 0,
-                setWeights: [0, 0, 0],
-                restSec: 60,
-                ...(ex.countType === "timer" ? { targetSec: 45 } : { targetReps: 10 }),
-              };
-          s.exercises.push(entry);
-          save();
-          return { sessionName: s.name, exerciseName: ex.name };
-        },
-        openInBodyHistory: () => {
-          if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) {
-            window.FitNutritionUI.setSubTab("inbody", { scrollToAlerts: true });
-          }
-          switchTab("nutrition");
-        },
-      };
+      const nutCtx = getNutritionCtx();
       if (window.FitNutritionUI && typeof window.FitNutritionUI.openInBodyAlertsSheet === "function") {
         window.FitNutritionUI.openInBodyAlertsSheet(nutCtx);
       } else {
-        if (window.FitNutritionUI && window.FitNutritionUI.setSubTab) {
-          window.FitNutritionUI.setSubTab("inbody", { scrollToAlerts: true });
-        }
-        switchTab("nutrition");
+        ui.reportTab = "inbody";
+        switchTab("report");
       }
     };
     container.querySelectorAll("[data-start-session]").forEach((b) => {
@@ -2456,39 +2527,30 @@
         toast(`Removed session from ${DAYS_SHORT[d]}`);
       };
     });
-    document.getElementById("plan-select").onchange = (e) => {
-      state.settings.activePlanId = e.target.value;
-      save();
-      render();
-    };
-    document.getElementById("btn-new-plan").onclick = () => openPlanModal(null);
-    document.getElementById("btn-edit-plan").onclick = () => openPlanModal(plan);
-    const delBtn = document.getElementById("btn-del-plan");
-    if (delBtn) {
-      delBtn.onclick = () => {
-        showConfirmModal({
-          title: "Delete Plan?",
-          message: `Remove "${plan.name}" and its weekly schedule?`,
-          confirmText: "Delete",
-          danger: true,
-          onConfirm: () => {
-            state.plans = state.plans.filter((p) => p.id !== plan.id);
-            state.settings.activePlanId = state.plans[0].id;
-            save();
-            render();
-            toast("Plan deleted");
-          },
-        });
+    const planSel = document.getElementById("plan-select");
+    if (planSel) {
+      planSel.onchange = (e) => {
+        state.settings.activePlanId = e.target.value;
+        save();
+        render();
       };
+    }
+    const managePlansBtn = document.getElementById("btn-manage-plans");
+    if (managePlansBtn) {
+      managePlansBtn.onclick = () => openPlanModal(plan);
     }
   }
 
   function openPlanModal(existing) {
+    const canDelete = Boolean(existing && state.plans.length > 1);
     openModal(
       `
       <div class="modal-header">
         <h3 class="modal-title">${existing ? "Edit Plan" : "Create Training Plan"}</h3>
-        <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        <div class="flex-row" style="gap:6px;align-items:center">
+          ${existing ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-plan-add-new">+ New Plan</button>` : ""}
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
       </div>
       <div class="modal-body">
         <div class="form-group">
@@ -2500,12 +2562,40 @@
           <input class="text-input" id="plan-goal-in" placeholder="e.g., Train 4 days a week for strength &amp; lean muscle" value="${esc(existing ? existing.goal || "" : "")}" />
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-close-modal>Cancel</button>
-        <button class="btn btn-primary" id="btn-save-plan">${existing ? "Save Changes" : "Create Plan"}</button>
+      <div class="modal-footer" style="justify-content:space-between">
+        <div>
+          ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" id="btn-plan-delete">Delete</button>` : ""}
+        </div>
+        <div class="flex-row" style="gap:8px">
+          <button class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button class="btn btn-primary" id="btn-save-plan">${existing ? "Save Changes" : "Create Plan"}</button>
+        </div>
       </div>
       `,
       (root) => {
+        const addNewBtn = root.querySelector("#btn-plan-add-new");
+        if (addNewBtn) {
+          addNewBtn.onclick = () => openPlanModal(null);
+        }
+        const delPlanBtn = root.querySelector("#btn-plan-delete");
+        if (delPlanBtn && existing) {
+          delPlanBtn.onclick = () => {
+            showConfirmModal({
+              title: "Delete Plan?",
+              message: `Remove "${existing.name}" and its weekly schedule?`,
+              confirmText: "Delete",
+              danger: true,
+              onConfirm: () => {
+                state.plans = state.plans.filter((p) => p.id !== existing.id);
+                state.settings.activePlanId = state.plans[0].id;
+                save();
+                closeModal();
+                render();
+                toast("Plan deleted");
+              },
+            });
+          };
+        }
         root.querySelector("#btn-save-plan").onclick = () => {
           const name = root.querySelector("#plan-name-in").value.trim();
           const goal = root.querySelector("#plan-goal-in").value.trim();
@@ -2591,13 +2681,20 @@
   // 2. TRAINING VIEW (5 default sessions + custom sessions + history)
   // =========================================================================
   function renderTrainingView(container) {
-    const favoriteSessions = state.sessions.filter((s) => s.isFavorite);
-    const defaultSessions = state.sessions.filter((s) => s.isDefault && !s.isFavorite);
-    const customSessions = state.sessions.filter((s) => !s.isDefault && !s.isFavorite);
-    const totalDefaultCount = state.sessions.filter((s) => s.isDefault).length;
-    const totalCustomCount = state.sessions.filter((s) => !s.isDefault).length;
+    const activeFilter = ui.trainingDiscipline || "all";
+    const discCounts = { all: state.sessions.length, gym: 0, calisthenics: 0, running: 0, hybrid: 0 };
+    state.sessions.forEach((s) => {
+      const d = getSessionDiscipline(s);
+      if (discCounts[d] != null) discCounts[d] += 1;
+    });
+
+    const filtered = state.sessions.filter((s) => activeFilter === "all" || getSessionDiscipline(s) === activeFilter);
+    const favoriteSessions = filtered.filter((s) => s.isFavorite);
+    const regularSessions = filtered.filter((s) => !s.isFavorite);
 
     const renderSessionCard = (s) => {
+      const disc = getSessionDiscipline(s);
+      const dMeta = DISCIPLINE_META[disc] || DISCIPLINE_META.gym;
       const preview = s.exercises
         .slice(0, 4)
         .map((cfg) => {
@@ -2622,7 +2719,7 @@
       const areaBadges = areas.slice(0, 3).map((a) => `<span class="badge badge-accent">${esc(a)}</span>`).join("") +
         (areas.length > 3 ? `<span class="badge badge-accent">+${areas.length - 3}</span>` : "");
       return `
-        <article class="session-card ${s.isFavorite ? "is-favorite" : ""}" style="--sess-color:${esc(s.color || "#a3e635")}">
+        <article class="session-card ${s.isFavorite ? "is-favorite" : ""}" style="--sess-color:${esc(s.color || dMeta.color)}">
           <div class="session-card-head">
             <div style="min-width:0;flex:1">
               <h3 class="session-card-title">${esc(s.name)}</h3>
@@ -2630,30 +2727,30 @@
             </div>
             <div class="session-head-right">
               <button type="button" class="fav-star-btn ${s.isFavorite ? "active" : ""}" data-fav-session="${esc(s.id)}" aria-label="${s.isFavorite ? "Remove from favorites" : "Add to favorites"}" title="${s.isFavorite ? "Unstar session" : "Favorite session"}">${s.isFavorite ? "★" : "☆"}</button>
-              <span class="badge">${s.isDefault ? "Default" : "Custom"}</span>
+              <span class="badge" style="border-color:${dMeta.color}44;color:${dMeta.color}">${dMeta.icon} ${esc(dMeta.short)}</span>
             </div>
           </div>
           <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
             ${areaBadges}
             <span class="small muted">${s.exercises.length} ex • ~${estimateSessionMin(s)} min</span>
           </div>
-          ${
-            s.isDefault
-              ? `<div class="diff-bar">
-                   <div class="segmented diff-seg">
-                     ${["easy", "medium", "hard"]
-                       .map(
-                         (d) =>
-                           `<button type="button" data-diff="${d}" data-diff-sess="${esc(s.id)}" class="${(s.difficulty || "medium") === d ? "active" : ""}">${
-                             d === "easy" ? "Easy" : d === "medium" ? "Medium" : "Hard"
-                           }</button>`
-                       )
-                       .join("")}
-                   </div>
-                   <button type="button" class="btn btn-secondary btn-sm" data-regen-sess="${esc(s.id)}" title="Regenerate exercises matching difficulty">↻ Regenerate</button>
-                 </div>`
-              : ""
-          }
+          <div class="diff-bar">
+            <div class="segmented diff-seg">
+              ${["easy", "medium", "hard"]
+                .map(
+                  (d) =>
+                    `<button type="button" data-diff="${d}" data-diff-sess="${esc(s.id)}" class="${(s.difficulty || "medium") === d ? "active" : ""}">${
+                      d === "easy" ? "Easy" : d === "medium" ? "Medium" : "Hard"
+                    }</button>`
+                )
+                .join("")}
+            </div>
+            ${
+              s.isDefault
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-regen-sess="${esc(s.id)}" title="Swap exercises matching difficulty">↻ Swap</button>`
+                : ""
+            }
+          </div>
           <div class="session-ex-preview">
             ${preview || '<span class="small dim">No exercises yet. Tap Edit to add exercises.</span>'}
             ${moreCount ? `<div class="small dim mt-4">+ ${moreCount} more exercise${moreCount > 1 ? "s" : ""}</div>` : ""}
@@ -2668,53 +2765,58 @@
       `;
     };
 
+    const filterChipsHtml = [
+      ["all", `All (${discCounts.all})`],
+      ["gym", `🏋️ Gym (${discCounts.gym})`],
+      ["calisthenics", `🤸 Calis (${discCounts.calisthenics})`],
+      ["running", `🏃 Running (${discCounts.running})`],
+      ["hybrid", `⚡ Hybrid (${discCounts.hybrid})`],
+    ]
+      .map(
+        ([k, lbl]) =>
+          `<button type="button" class="filter-chip ${activeFilter === k ? "active" : ""}" data-train-disc="${k}">${esc(lbl)}</button>`
+      )
+      .join("");
+
     container.innerHTML = `
       <section class="view-section">
-        <div class="section-header flex-wrap" style="gap:8px">
-          <div>
-            <h2 class="section-title">${favoriteSessions.length ? `★ Favorites (${favoriteSessions.length})` : `Default Sessions (${defaultSessions.length})`}</h2>
-            <p class="section-sub">${favoriteSessions.length ? "Your pinned sessions (default &amp; custom) stay right on top" : "Choose Easy / Medium / Hard &amp; regenerate balanced workouts"}</p>
+        <div class="section-header" style="gap:8px;align-items:center">
+          <div style="min-width:0;flex:1">
+            <h2 class="section-title" style="margin:0">Training Sessions (${state.sessions.length})</h2>
           </div>
-          <div class="flex-row flex-wrap" style="gap:6px">
-            <button class="btn btn-primary btn-sm" id="btn-quick-log-run">🏃 Log Run</button>
-            <button class="btn btn-secondary btn-sm" id="btn-skill-trees">🤸 Skill Trees</button>
-            <button class="btn btn-secondary btn-sm" id="btn-session-templates">⊞ Templates</button>
-            <button class="btn btn-secondary btn-sm" id="btn-level-guide">◎ Level Guide</button>
-          </div>
+          <button class="btn btn-primary btn-sm" id="btn-new-session" style="flex-shrink:0">+ New Session</button>
         </div>
+
+        <div class="chip-scroll training-tools-bar">
+          <button class="btn btn-secondary btn-sm" id="btn-quick-log-run">🏃 Log Run</button>
+          <button class="btn btn-secondary btn-sm" id="btn-skill-trees">🤸 Skill Trees</button>
+          <button class="btn btn-secondary btn-sm" id="btn-session-templates">⊞ Templates</button>
+          <button class="btn btn-secondary btn-sm" id="btn-level-guide">◎ Difficulty</button>
+        </div>
+
+        <div class="chip-scroll">${filterChipsHtml}</div>
+
         ${
           favoriteSessions.length
-            ? `<div class="sessions-grid">${favoriteSessions.map(renderSessionCard).join("")}</div>
-               <div class="section-header" style="margin-top:8px">
-                 <div>
-                   <h2 class="section-title">Default Sessions (${defaultSessions.length})</h2>
-                   <p class="section-sub">Choose Easy / Medium / Hard &amp; regenerate balanced workouts</p>
+            ? `<div class="small bold muted" style="margin-top:2px">★ Favorites (${favoriteSessions.length})</div>
+               <div class="sessions-grid">${favoriteSessions.map(renderSessionCard).join("")}</div>`
+            : ""
+        }
+
+        ${
+          regularSessions.length
+            ? `${favoriteSessions.length ? `<div class="small bold muted" style="margin-top:6px">Sessions (${regularSessions.length})</div>` : ""}
+               <div class="sessions-grid">${regularSessions.map(renderSessionCard).join("")}</div>`
+            : !favoriteSessions.length
+            ? `<div class="empty-state">
+                 <strong>No ${activeFilter === "all" ? "" : DISCIPLINE_META[activeFilter]?.label + " "}sessions yet</strong>
+                 <span>Create one from scratch or pick a ready-made template.</span>
+                 <div class="flex-row" style="gap:8px;margin-top:4px">
+                   <button class="btn btn-primary btn-sm" id="btn-new-session-empty">+ New Session</button>
+                   <button class="btn btn-secondary btn-sm" id="btn-tpl-empty">⊞ Templates</button>
                  </div>
                </div>`
             : ""
-        }
-        ${
-          defaultSessions.length
-            ? `<div class="sessions-grid">${defaultSessions.map(renderSessionCard).join("")}</div>`
-            : `<div class="empty-state" style="padding:14px"><span class="small muted">All default sessions are pinned in ★ Favorites above.</span></div>`
-        }
-
-        <div class="section-header flex-wrap" style="margin-top:8px;gap:8px">
-          <div>
-            <h2 class="section-title">Custom Sessions (${customSessions.length})</h2>
-            <p class="section-sub">Build workouts tailored to your goals &amp; equipment</p>
-          </div>
-          <button class="btn btn-primary btn-sm" id="btn-new-session">+ Custom Session</button>
-        </div>
-        ${
-          customSessions.length
-            ? `<div class="sessions-grid">${customSessions.map(renderSessionCard).join("")}</div>`
-            : totalCustomCount > 0
-            ? `<div class="empty-state" style="padding:14px"><span class="small muted">All custom sessions are pinned in ★ Favorites above.</span></div>`
-            : `<div class="empty-state">
-                <span>No custom sessions yet. Combine any of the ${allExercises().length} exercises into your own routine.</span>
-                <button class="btn btn-secondary btn-sm" id="btn-new-session-empty">+ Create Custom Session</button>
-              </div>`
         }
       </section>
     `;
@@ -2723,6 +2825,8 @@
     document.getElementById("btn-new-session").onclick = openNew;
     const tplBtn = document.getElementById("btn-session-templates");
     if (tplBtn) tplBtn.onclick = () => openSessionTemplatesModal();
+    const tplEmptyBtn = document.getElementById("btn-tpl-empty");
+    if (tplEmptyBtn) tplEmptyBtn.onclick = () => openSessionTemplatesModal();
     const qRunBtn = document.getElementById("btn-quick-log-run");
     if (qRunBtn && window.FitHealthHub) {
       qRunBtn.onclick = () => window.FitHealthHub.openOutdoorRunModal(getHealthCtx(), () => render());
@@ -2734,17 +2838,25 @@
     const guideBtn = document.getElementById("btn-level-guide");
     if (guideBtn) {
       guideBtn.onclick = () =>
-        openLevelAdvisorModal((level) => {
-          state.sessions.filter((s) => s.isDefault).forEach((s) => regenerateDefaultSession(s, level, true));
+        openLevelAdvisorModal((_, adv) => {
+          state.sessions.forEach((s) => tuneSessionDifficulty(s, null, true));
           render();
-          toast(`All default sessions updated to ${level.toUpperCase()}`);
+          toast(
+            `Tuned all sessions (Gym: ${adv.levels.gym}, Calis: ${adv.levels.calisthenics}, Run: ${adv.levels.running})`
+          );
         });
     }
+    container.querySelectorAll("[data-train-disc]").forEach((b) => {
+      b.onclick = () => {
+        ui.trainingDiscipline = b.dataset.trainDisc;
+        render();
+      };
+    });
     container.querySelectorAll("[data-diff-sess]").forEach((b) => {
       b.onclick = () => {
         const s = getSessionById(b.dataset.diffSess);
         if (!s) return;
-        regenerateDefaultSession(s, b.dataset.diff);
+        tuneSessionDifficulty(s, b.dataset.diff);
         render();
       };
     });
@@ -2790,10 +2902,8 @@
         const s = getSessionById(b.dataset.delSession);
         if (!s) return;
         showConfirmModal({
-          title: s.isDefault ? "Delete Default Session?" : "Delete Custom Session?",
-          message: s.isDefault
-            ? `"${s.name}" will be removed from your list and weekly plans. You can recreate it anytime from Templates.`
-            : `"${s.name}" will also be removed from your weekly plans.`,
+          title: "Delete Session?",
+          message: `"${s.name}" will be removed from your sessions and weekly plans.`,
           confirmText: "Delete",
           danger: true,
           onConfirm: () => {
@@ -2933,93 +3043,129 @@
     draw();
   }
 
-  function openSessionTemplatesModal() {
-    let selectedDiff = state.settings.level || "medium";
+  function openSessionTemplatesModal(opts = {}) {
+    const onPickTemplate = typeof opts.onPickTemplate === "function" ? opts.onPickTemplate : null;
+    let selectedDiff = null; // null = Auto from benchmarks & goal
+    let selectedDisc = opts.initialDiscipline || "all";
     const draw = () => {
-      const gymTemplates = Defaults.DEFAULT_SESSIONS || [];
+      const gymTemplates = (Defaults.DEFAULT_SESSIONS || []).map((t) => ({ ...t, discipline: t.discipline || "gym" }));
       const hybridTemplates = Defaults.HYBRID_TEMPLATES || [];
-      const allTemplates = [...gymTemplates, ...hybridTemplates];
+      const allTemplates = [...hybridTemplates, ...gymTemplates];
+      const discCounts = { all: allTemplates.length, gym: 0, calisthenics: 0, running: 0, hybrid: 0 };
+      allTemplates.forEach((t) => {
+        const d = getSessionDiscipline(t);
+        if (discCounts[d] != null) discCounts[d] += 1;
+      });
+      const shown = allTemplates.filter((t) => selectedDisc === "all" || getSessionDiscipline(t) === selectedDisc);
+
       const renderRow = (tpl) => {
+        const disc = getSessionDiscipline(tpl);
+        const dMeta = DISCIPLINE_META[disc] || DISCIPLINE_META.gym;
         const exists = state.sessions.some((s) => s.id === tpl.id);
         const areas = getSessionFocusAreas(tpl).slice(0, 3).join(", ");
+        const ctaLabel = onPickTemplate ? "Use" : exists ? "+ Copy" : "+ Add";
         return `
-          <div class="card-flat flex-between" style="gap:10px;padding:10px 12px;border-left:3px solid ${esc(tpl.color || "#a3e635")}">
+          <div class="card-flat flex-between" style="gap:10px;padding:10px 12px;border-left:3px solid ${esc(tpl.color || dMeta.color)}">
             <div style="min-width:0;flex:1">
               <div class="flex-row flex-wrap" style="gap:5px;align-items:center">
                 <strong class="small">${esc(tpl.name)}</strong>
-                ${exists ? `<span class="badge badge-accent" style="font-size:10px;padding:1px 6px">Added</span>` : `<span class="badge" style="font-size:10px;padding:1px 6px">Available</span>`}
+                <span class="badge" style="font-size:10px;padding:1px 6px;border-color:${dMeta.color}44;color:${dMeta.color}">${dMeta.icon} ${esc(dMeta.short)}</span>
+                ${!onPickTemplate && exists ? `<span class="badge badge-accent" style="font-size:10px;padding:1px 6px">Added</span>` : ""}
               </div>
               <div class="small muted">${esc(areas)} • ${tpl.exercises.length} ex</div>
             </div>
-            <button type="button" class="btn ${exists ? "btn-secondary" : "btn-primary"} btn-sm" data-tpl-add="${esc(tpl.id)}">${exists ? "+ Copy" : "+ Add"}</button>
+            <button type="button" class="btn ${onPickTemplate || !exists ? "btn-primary" : "btn-secondary"} btn-sm" data-tpl-add="${esc(tpl.id)}">${ctaLabel}</button>
           </div>
         `;
       };
+
+      const discTabs = [
+        ["all", `All (${discCounts.all})`],
+        ["running", `🏃 Running (${discCounts.running})`],
+        ["gym", `🏋️ Gym (${discCounts.gym})`],
+        ["calisthenics", `🤸 Calis (${discCounts.calisthenics})`],
+        ["hybrid", `⚡ Hybrid (${discCounts.hybrid})`],
+      ]
+        .map(([k, lbl]) => `<button type="button" class="filter-chip ${selectedDisc === k ? "active" : ""}" data-tpl-disc="${k}">${esc(lbl)}</button>`)
+        .join("");
+
       openModal(
         `
         <div class="modal-header">
-          <h3 class="modal-title">Session Templates</h3>
+          <h3 class="modal-title">${onPickTemplate ? "Pick a Template" : "Session Templates"}</h3>
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
         </div>
-        <div class="modal-body" style="gap:10px">
+        <div class="modal-subbar">
+          <div class="chip-scroll">${discTabs}</div>
           <div class="flex-between flex-wrap" style="gap:8px">
             <div class="segmented diff-seg">
-              ${["easy", "medium", "hard"]
-                .map((d) => `<button type="button" data-tpl-diff="${d}" class="${selectedDiff === d ? "active" : ""}">${d === "easy" ? "Easy" : d === "medium" ? "Medium" : "Hard"}</button>`)
+              ${[
+                ["auto", "Auto"],
+                ["easy", "Easy"],
+                ["medium", "Medium"],
+                ["hard", "Hard"],
+              ]
+                .map(([d, lbl]) => `<button type="button" data-tpl-diff="${d}" class="${(selectedDiff || "auto") === d ? "active" : ""}">${lbl}</button>`)
                 .join("")}
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="tpl-level-guide">◎ Level Guide</button>
           </div>
-          <p class="small muted" style="margin:0">Add Hybrid, Running, Calisthenics, or Gym split templates tailored to your difficulty.</p>
-          <div class="small bold muted" style="margin-top:4px">🏃 Hybrid, Running &amp; Calisthenics (${hybridTemplates.length})</div>
-          <div class="history-list" style="gap:8px">${hybridTemplates.map(renderRow).join("")}</div>
-          <div class="small bold muted" style="margin-top:6px">🏋️ Default Gym Splits (${gymTemplates.length})</div>
-          <div class="history-list" style="gap:8px">${gymTemplates.map(renderRow).join("")}</div>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="history-list" style="gap:8px">${shown.map(renderRow).join("")}</div>
         </div>
         `,
         (root) => {
-          root.querySelectorAll("[data-tpl-diff]").forEach((b) => {
+          if (typeof opts.onCancel === "function") {
+            root.querySelectorAll("[data-close-modal]").forEach((btn) => {
+              btn.onclick = (e) => {
+                e.stopPropagation();
+                opts.onCancel();
+              };
+            });
+          }
+          root.querySelectorAll("[data-tpl-disc]").forEach((b) => {
             b.onclick = () => {
-              selectedDiff = b.dataset.tplDiff;
+              selectedDisc = b.dataset.tplDisc;
               draw();
             };
           });
-          const gBtn = root.querySelector("#tpl-level-guide");
-          if (gBtn) {
-            gBtn.onclick = () =>
-              openLevelAdvisorModal((level) => {
-                selectedDiff = level;
-                draw();
-                toast(`Template difficulty set to ${level.toUpperCase()}`);
-              });
-          }
+          root.querySelectorAll("[data-tpl-diff]").forEach((b) => {
+            b.onclick = () => {
+              selectedDiff = b.dataset.tplDiff === "auto" ? null : b.dataset.tplDiff;
+              draw();
+            };
+          });
           root.querySelectorAll("[data-tpl-add]").forEach((b) => {
             b.onclick = () => {
               const tpl = allTemplates.find((t) => t.id === b.dataset.tplAdd);
               if (!tpl) return;
-              const isHybridTpl = tpl.templateGroup === "hybrid";
-              const exists = state.sessions.some((s) => s.id === tpl.id);
               const cloned = JSON.parse(JSON.stringify(tpl));
+              const disc = getSessionDiscipline(cloned);
+              cloned.discipline = disc;
+              const tuned = Defaults.autoPrescribeSessionExercises(cloned.exercises || [], allExercises(), {
+                fitnessProfile: state.settings.fitnessProfile || {},
+                goal: getActiveGoalId(),
+                overrideLevel: selectedDiff,
+              });
+              cloned.exercises = tuned.exercises;
+              cloned.restBetweenExSec = tuned.restBetweenExSec;
+              cloned.difficulty = selectedDiff || tuned.levels[disc] || "medium";
+
+              if (onPickTemplate) {
+                onPickTemplate(cloned);
+                return;
+              }
+              const exists = state.sessions.some((s) => s.id === tpl.id);
               if (exists) {
                 cloned.id = Storage.uid("sess");
-                cloned.name = `${tpl.name} (${selectedDiff[0].toUpperCase() + selectedDiff.slice(1)})`;
+                cloned.name = `${tpl.name} (${cloned.difficulty[0].toUpperCase() + cloned.difficulty.slice(1)})`;
                 cloned.isDefault = false;
-              } else {
-                cloned.isDefault = !isHybridTpl;
-              }
-              cloned.difficulty = selectedDiff;
-              if (!isHybridTpl && typeof Defaults.regenerateSessionExercises === "function") {
-                const regen = Defaults.regenerateSessionExercises(tpl.id, selectedDiff, allExercises(), []);
-                if (regen && Array.isArray(regen.exercises) && regen.exercises.length) {
-                  cloned.exercises = regen.exercises;
-                  cloned.restBetweenExSec = regen.restBetweenExSec;
-                }
               }
               state.sessions.push(cloned);
               save();
               render();
               draw();
-              toast(`Added "${cloned.name}" (${selectedDiff.toUpperCase()})`);
+              toast(`Added "${cloned.name}" (${cloned.difficulty.toUpperCase()})`);
             };
           });
         }
@@ -3028,22 +3174,29 @@
     draw();
   }
 
-  function openSessionBuilder(existing, onCreated) {
+  function openSessionBuilder(existing, onCreated, initialDraft = null) {
     const draft = existing
       ? JSON.parse(JSON.stringify(existing))
-      : {
-          id: Storage.uid("sess"),
-          name: "",
-          description: "",
-          focus: "Full Body",
-          focusAreas: ["Full Body"],
-          color: SESSION_COLORS[Math.floor(Math.random() * SESSION_COLORS.length)],
-          restBetweenExSec: 90,
-          isDefault: false,
-          warmup: Defaults.getWarmupForFocus("Full Body"),
-          cooldown: Defaults.getStretchesForFocus("Full Body"),
-          exercises: [],
-        };
+      : initialDraft
+        ? {
+            id: Storage.uid("sess"),
+            isDefault: false,
+            isFavorite: false,
+            ...JSON.parse(JSON.stringify(initialDraft)),
+          }
+        : {
+            id: Storage.uid("sess"),
+            name: "",
+            description: "",
+            focus: "Full Body",
+            focusAreas: ["Full Body"],
+            color: SESSION_COLORS[Math.floor(Math.random() * SESSION_COLORS.length)],
+            restBetweenExSec: 90,
+            isDefault: false,
+            warmup: Defaults.getWarmupForFocus("Full Body"),
+            cooldown: Defaults.getStretchesForFocus("Full Body"),
+            exercises: [],
+          };
     if (draft.restBetweenExSec == null) draft.restBetweenExSec = 90;
     draft.focusAreas = getSessionFocusAreas(draft);
     draft.focus = draft.focusAreas[0] || "Full Body";
@@ -3338,6 +3491,11 @@
               : ""
           }
           <div class="sb-meta-pills">
+            ${(() => {
+              const curDisc = getSessionDiscipline(draft);
+              const dM = DISCIPLINE_META[curDisc] || DISCIPLINE_META.gym;
+              return `<button type="button" class="sb-meta-pill" id="sb-disc-cycle" title="Tap to switch category (Gym / Calis / Running / Hybrid)">${dM.icon} <strong>${esc(dM.short)}</strong> ↻</button>`;
+            })()}
             <button type="button" class="sb-meta-pill ${showFocusPicker ? "active" : ""}" id="sb-focus-toggle">
               Focus: <strong>${esc(focusSummary)}</strong> ${showFocusPicker ? "▴" : "▾"}
             </button>
@@ -3357,13 +3515,20 @@
               : ""
           }
         </div>
-        <div class="flex-between flex-wrap" style="gap:6px;margin-top:2px">
-          <span class="form-label">Selected (${draft.exercises.length})</span>
-          <div class="flex-row" style="gap:5px;flex-wrap:wrap">
-            ${draft.exercises.length >= 2 ? `<button type="button" class="btn ${compactReorder ? "btn-primary" : "btn-secondary"} btn-sm" id="sb-compact-toggle">${compactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
-            ${draft.exercises.length >= 2 && !compactReorder ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px">
+          <div class="flex-between" style="gap:8px;align-items:center">
+            <span class="form-label" style="margin:0">Selected (${draft.exercises.length})</span>
             <button type="button" class="btn btn-primary btn-sm" id="sb-go-picker">+ Add</button>
           </div>
+          ${
+            draft.exercises.length >= 1
+              ? `<div class="flex-row" style="gap:6px;flex-wrap:wrap">
+                   ${!compactReorder ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-auto-tune" title="Suggest sets, reps, rest &amp; run speeds based on your Goal &amp; benchmarks">✨ Auto-Tune</button>` : ""}
+                   ${draft.exercises.length >= 2 ? `<button type="button" class="btn ${compactReorder ? "btn-primary" : "btn-secondary"} btn-sm" id="sb-compact-toggle">${compactReorder ? "✓ Done" : "⋮⋮ Reorder"}</button>` : ""}
+                   ${draft.exercises.length >= 2 && !compactReorder ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-superset-btn" style="gap:5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Superset</button>` : ""}
+                 </div>`
+              : ""
+          }
         </div>
         <div class="history-list">${exRows || '<div class="empty-state"><span>No exercises added yet.</span><button type="button" class="btn btn-secondary btn-sm" id="sb-empty-add">Browse Exercises</button></div>'}</div>
       `;
@@ -3485,8 +3650,11 @@
       openModal(
         `
         <div class="modal-header">
-          <h3 class="modal-title">${existing ? "Edit Session" : "Create Custom Session"}</h3>
-          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+          <h3 class="modal-title">${existing ? "Edit Session" : "Create Session"}</h3>
+          <div class="flex-row" style="gap:6px;align-items:center">
+            ${!existing ? `<button type="button" class="btn btn-secondary btn-sm" id="sb-use-template">⊞ Use Template</button>` : ""}
+            <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+          </div>
         </div>
         <div class="modal-tabs">
           <button type="button" class="modal-tab-btn ${builderTab === "setup" ? "active" : ""}" data-sb-tab="setup">Session (${draft.exercises.length})</button>
@@ -3612,6 +3780,66 @@
           if (goPicker) goPicker.onclick = () => { builderTab = "picker"; draw(); };
           const emptyAdd = root.querySelector("#sb-empty-add");
           if (emptyAdd) emptyAdd.onclick = () => { builderTab = "picker"; draw(); };
+          const discCycleBtn = root.querySelector("#sb-disc-cycle");
+          if (discCycleBtn) {
+            discCycleBtn.onclick = () => {
+              const order = ["gym", "calisthenics", "running", "hybrid"];
+              const cur = getSessionDiscipline(draft);
+              draft.discipline = order[(order.indexOf(cur) + 1) % order.length];
+              draw();
+            };
+          }
+          const useTplBtn = root.querySelector("#sb-use-template");
+          if (useTplBtn) {
+            useTplBtn.onclick = () => {
+              openSessionTemplatesModal({
+                onCancel: () => draw(),
+                onPickTemplate: (tpl) => {
+                  draft.name = tpl.name;
+                  draft.description = tpl.description || "";
+                  draft.focus = tpl.focus || "Full Body";
+                  draft.focusAreas = getSessionFocusAreas(tpl);
+                  draft.discipline = tpl.discipline || getSessionDiscipline(tpl);
+                  draft.color = tpl.color || draft.color;
+                  draft.difficulty = tpl.difficulty || "medium";
+                  draft.restBetweenExSec = tpl.restBetweenExSec ?? 90;
+                  draft.exercises = JSON.parse(JSON.stringify(tpl.exercises || []));
+                  draft.exercises.forEach(ensureSetWeights);
+                  draft.warmup = JSON.parse(JSON.stringify(tpl.warmup || getCombinedDrillsForFocus(draft.focusAreas, "warmup")));
+                  draft.cooldown = JSON.parse(JSON.stringify(tpl.cooldown || getCombinedDrillsForFocus(draft.focusAreas, "cooldown")));
+                  builderTab = "setup";
+                  draw();
+                  toast(`Loaded template "${tpl.name}"`);
+                },
+              });
+            };
+          }
+          const autoTuneBtn = root.querySelector("#sb-auto-tune");
+          if (autoTuneBtn) {
+            autoTuneBtn.onclick = () => {
+              openLevelAdvisorModal(
+                (_, adv) => {
+                  const res = Defaults.autoPrescribeSessionExercises(draft.exercises || [], allExercises(), {
+                    fitnessProfile: state.settings.fitnessProfile || {},
+                    goal: getActiveGoalId(),
+                  });
+                  draft.exercises = res.exercises;
+                  draft.exercises.forEach(ensureSetWeights);
+                  draft.restBetweenExSec = res.restBetweenExSec;
+                  const disc = getSessionDiscipline(draft);
+                  draft.difficulty = res.levels[disc] || adv.level || "medium";
+                  draw();
+                  toast(`Auto-tuned ${draft.exercises.length} exercises for ${getActiveGoalId().replace("_", " ")}`);
+                },
+                {
+                  title: "Auto-Tune Session",
+                  subtitle: `Tailor your ${draft.exercises.length} exercise(s) to your Goal & benchmarks`,
+                  applyLabel: "Apply to This Session",
+                  onCancel: () => draw(),
+                }
+              );
+            };
+          }
 
           const colorToggle = root.querySelector("#sb-color-toggle");
           if (colorToggle) colorToggle.onclick = () => { showColorPicker = !showColorPicker; draw(); };
@@ -4014,12 +4242,17 @@
               return toast("Add at least one exercise");
             }
             draft.focus = draft.focusAreas[0] || "Full Body";
+            draft.discipline = draft.discipline || getSessionDiscipline(draft);
+            const discMeta = DISCIPLINE_META[draft.discipline] || DISCIPLINE_META.gym;
             if (existing) {
               Object.assign(existing, draft);
               toast(`Updated "${draft.name}"`);
             } else {
-              state.sessions.push(draft);
-              toast(`Created "${draft.name}"`);
+              state.sessions.unshift(draft);
+              if (ui.trainingDiscipline !== "all" && ui.trainingDiscipline !== draft.discipline) {
+                ui.trainingDiscipline = "all";
+              }
+              toast(`Created "${draft.name}" (${discMeta.icon} ${discMeta.short}) — pinned at top`);
             }
             save();
             closeModal();
@@ -4371,22 +4604,64 @@
         </div>
       `;
 
+      const recStats = getExerciseRecords(ex.id);
+      const isRun = isRunningEx(ex);
+      const isCalis = isCalisthenicsEx(ex);
+      const bestRecSessionId = (() => {
+        let bestId = null;
+        let bestScore = 0;
+        records.forEach((r) => {
+          const score = isRun
+            ? Math.max(0, ...r.sets.map((s) => Number(s.speedKph) || 0))
+            : ex.countType === "timer"
+              ? r.maxSec
+              : Math.max(
+                  0,
+                  ...r.sets.map((s) => {
+                    const effW = isCalis ? getEffectiveLoadKg(ex, s.weight) : Number(s.weight) || 0;
+                    return effW > 0 && s.reps ? estimate1RM(effW, s.reps) : Number(s.reps) || 0;
+                  })
+                );
+          if (score > bestScore) {
+            bestScore = score;
+            bestId = r.workoutId;
+          }
+        });
+        return bestId;
+      })();
+
       const recordsHtml = `
-        <div class="kpi-grid-2">
+        <div class="kpi-grid-3">
           <div class="kpi-card">
-            <div class="kpi-label">Logged Sessions</div>
+            <div class="kpi-label">Sessions</div>
             <div class="kpi-value">${records.length}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">${ex.countType === "timer" ? "Best Hold" : bestWeight > 0 || !records.length ? "Best Weight" : "Best Reps"}</div>
+            <div class="kpi-label">${isRun ? "Best Speed" : ex.countType === "timer" ? "Best Hold" : recStats.best1RM > 0 ? "Est. 1RM" : "Best Reps"}</div>
+            <div class="kpi-value" style="color:var(--accent)">${
+              !records.length
+                ? "—"
+                : isRun
+                  ? `${recStats.bestSpeedKph.toFixed(1)} kph`
+                  : ex.countType === "timer"
+                    ? `${bestSec}s`
+                    : recStats.best1RM > 0
+                      ? Storage.formatWeight(recStats.best1RM, unit, 1)
+                      : `${bestReps}`
+            }</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">${isRun ? "Best Pace" : ex.countType === "timer" ? "Best Load" : isCalis ? "Max +Load" : "Best Load"}</div>
             <div class="kpi-value">${
               !records.length
                 ? "—"
-                : ex.countType === "timer"
-                ? `${bestSec}s`
-                : bestWeight > 0
-                ? Storage.formatWeight(bestWeight, unit)
-                : `${bestReps} reps`
+                : isRun
+                  ? formatPaceFromKph(recStats.bestSpeedKph)
+                  : isCalis
+                    ? formatCalisWeightInput(bestWeight, unit)
+                    : bestWeight > 0
+                      ? Storage.formatWeight(bestWeight, unit)
+                      : "BW"
             }</div>
           </div>
         </div>
@@ -4396,9 +4671,8 @@
             : ""
         }
         ${(() => {
-          const rec = getExerciseRecords(ex.id);
-          const mode = isRunningEx(ex) ? "speed" : ex.countType === "timer" ? "timer" : rec.bestWeightKg > 0 ? "weight" : "reps";
-          return renderExerciseProgressSvg(rec.points, unit, mode);
+          const mode = isRun ? "speed" : ex.countType === "timer" ? "timer" : recStats.bestWeightKg > 0 ? "weight" : "reps";
+          return renderExerciseProgressSvg(recStats.points, unit, mode);
         })()}
         <div class="card-flat">
           <div class="form-label" style="margin-bottom:8px">Quick-Log a Set</div>
@@ -4418,17 +4692,32 @@
               ? records
                   .map((r) => {
                     const dt = new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+                    const isPrSession = r.workoutId === bestRecSessionId;
                     const setChips = r.sets
-                      .map((s) =>
-                        s.durationSec != null
-                          ? `${s.durationSec}s${s.weight > 0 ? ` @ ${Storage.formatWeight(s.weight, unit)}` : ""}`
-                          : `${s.reps} × ${s.weight > 0 ? Storage.formatWeight(s.weight, unit) : "BW"}`
-                      )
+                      .map((s) => {
+                        const rpeTxt = s.rpe ? ` (RPE ${s.rpe})` : "";
+                        if (s.speedKph > 0 && s.durationSec != null) {
+                          return `${Storage.formatSecs(s.durationSec)} @ ${s.speedKph} kph${rpeTxt}`;
+                        }
+                        const wtTxt = isCalis
+                          ? Math.abs(Number(s.weight) || 0) < 0.05
+                            ? "BW"
+                            : `BW ${Number(s.weight) > 0 ? "+" : ""}${Storage.formatWeight(s.weight, unit)}`
+                          : s.weight > 0
+                            ? Storage.formatWeight(s.weight, unit)
+                            : "BW";
+                        return s.durationSec != null
+                          ? `${Storage.formatSecs(s.durationSec)}${s.weight ? ` @ ${wtTxt}` : ""}${rpeTxt}`
+                          : `${s.reps} × ${wtTxt}${rpeTxt}`;
+                      })
                       .join(" • ");
                     return `
                       <div class="history-item" style="flex-direction:column;align-items:flex-start;gap:4px">
-                        <div class="flex-between" style="width:100%">
-                          <strong>${dt}</strong>
+                        <div class="flex-between" style="width:100%;gap:6px">
+                          <div class="flex-row" style="gap:6px;align-items:center">
+                            <strong>${dt}</strong>
+                            ${isPrSession ? '<span class="badge badge-accent" style="font-size:10px;padding:1px 6px">🏆 PR</span>' : ""}
+                          </div>
                           <span class="small muted">${esc(r.sessionName)}</span>
                         </div>
                         <div class="small" style="color:var(--accent)">${esc(setChips)}</div>
@@ -4957,19 +5246,20 @@
       perWeek = Math.round((totalCount / weeks) * 10) / 10;
     }
 
-    // This Week (Sun -> Sat)
+    // This Week (Mon -> Sun)
     const now = new Date();
     const weekStart = startOfWeekSun(now);
-    const dayMins = DAYS_SHORT.map((_, d) => {
+    const todayMonIdx = (now.getDay() + 6) % 7;
+    const dayMins = WEEK_DAY_ORDER.map((_, offset) => {
       const targetDate = new Date(weekStart);
-      targetDate.setDate(weekStart.getDate() + d);
+      targetDate.setDate(weekStart.getDate() + offset);
       const sec = allWo
         .filter((w) => isSameLocalDay(new Date(w.date), targetDate))
         .reduce((sum, w) => sum + (w.durationSec || 0), 0);
       return Math.round(sec / 60);
     });
     const maxDayMin = Math.max(30, ...dayMins);
-    const todayMin = dayMins[now.getDay()];
+    const todayMin = dayMins[todayMonIdx];
     const weekTotalMin = dayMins.reduce((a, b) => a + b, 0);
     const weeklyAvgMin = Math.round(weekTotalMin / 7);
 
@@ -5108,12 +5398,37 @@
         .join("");
     };
 
+    const inbodyScanCount = Array.isArray(state.inbodyScans) ? state.inbodyScans.length : 0;
     const subTabBar = `
       <div class="segmented" style="align-self:flex-start">
         <button type="button" data-rep-tab="overview" class="${ui.reportTab === "overview" ? "active" : ""}">Overview</button>
+        <button type="button" data-rep-tab="inbody" class="${ui.reportTab === "inbody" ? "active" : ""}">Body &amp; Goal${inbodyScanCount ? ` (${inbodyScanCount})` : ""}</button>
         <button type="button" data-rep-tab="history" class="${ui.reportTab === "history" ? "active" : ""}">History (${allWo.length})</button>
       </div>
     `;
+
+    if (ui.reportTab === "inbody") {
+      container.innerHTML = `
+        <section class="view-section">
+          <div class="flex-between flex-wrap" style="gap:8px">
+            ${subTabBar}
+          </div>
+          <div id="report-inbody-host" class="nutrition-section"></div>
+        </section>
+      `;
+      container.querySelectorAll("[data-rep-tab]").forEach((b) => {
+        b.onclick = () => {
+          ui.reportTab = b.dataset.repTab;
+          if (ui.reportTab !== "overview") pushBackGuard();
+          render();
+        };
+      });
+      const host = container.querySelector("#report-inbody-host");
+      if (host && window.FitNutritionUI && typeof window.FitNutritionUI.renderInBodyStandalone === "function") {
+        window.FitNutritionUI.renderInBodyStandalone(host, getNutritionCtx(), () => render());
+      }
+      return;
+    }
 
     if (ui.reportTab === "history") {
       container.innerHTML = `
@@ -5271,29 +5586,23 @@
             : ""
         }
 
-        <!-- 1c. CARBON FOOTPRINT & ECO-SCORE (opt-in in Settings) -->
-        ${
-          window.FitNutritionUI && typeof window.FitNutritionUI.renderEcoReportCardHtml === "function"
-            ? window.FitNutritionUI.renderEcoReportCardHtml(state)
-            : ""
-        }
-
-        <!-- 2. THIS WEEK (Sun -> Sat, Today min, Weekly avg min) -->
+        <!-- 2. THIS WEEK (Mon -> Sun, Today min, Weekly avg min) -->
         <div class="card">
           <div class="section-header" style="margin-bottom:10px">
             <div>
               <h2 class="section-title">This Week</h2>
-              <p class="section-sub">Sun → Sat • Daily active minutes</p>
+              <p class="section-sub">Mon → Sun • Daily active minutes</p>
             </div>
             <span class="badge badge-accent">${weekTotalMin} min total</span>
           </div>
           <div class="week-chart">
-            ${DAYS_SHORT.map((d, i) => {
-              const pct = Math.round((dayMins[i] / maxDayMin) * 100);
-              const isToday = i === now.getDay();
+            ${WEEK_DAY_ORDER.map((dayIdx, offset) => {
+              const d = DAYS_SHORT[dayIdx];
+              const pct = Math.round((dayMins[offset] / maxDayMin) * 100);
+              const isToday = offset === todayMonIdx;
               return `
                 <div class="week-bar-col ${isToday ? "is-today" : ""}">
-                  <span class="week-bar-val">${dayMins[i] ? dayMins[i] + "m" : ""}</span>
+                  <span class="week-bar-val">${dayMins[offset] ? dayMins[offset] + "m" : ""}</span>
                   <div class="week-bar-track"><div class="week-bar-fill" style="height:${pct}%"></div></div>
                   <span class="week-bar-day">${d}</span>
                 </div>
@@ -5860,6 +6169,88 @@
     );
   }
 
+  function getWorkoutAdvisoryData(wo) {
+    if (!wo) return { hasAny: false, readyHtml: "", ibHtml: "", summaryText: "" };
+    const readyHtml = window.FitHealthHub ? window.FitHealthHub.renderWorkoutReadinessBannerHtml(state) : "";
+    const sessMeta = getSessionById(wo.sessionId) || { name: wo.sessionName };
+    const ibHtml = window.FitNutritionUI ? window.FitNutritionUI.renderWorkoutAlertsBannerHtml(state, sessMeta) : "";
+    if (!readyHtml && !ibHtml) return { hasAny: false, readyHtml: "", ibHtml: "", summaryText: "" };
+
+    const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+    const fmtArea = (id) =>
+      String(id || "")
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+    const summaryParts = [];
+    const hLog = state.healthLogs && state.healthLogs[Storage.todayIsoDate()];
+    if (hLog) {
+      if (Array.isArray(hLog.soreness) && hLog.soreness.length) {
+        const names = hLog.soreness.slice(0, 2).map(fmtArea).join(", ");
+        summaryParts.push(`🩹 ${names}${hLog.soreness.length > 2 ? ` +${hLog.soreness.length - 2}` : ""}`);
+      } else if (hLog.readiness != null && hLog.readiness <= 2) {
+        summaryParts.push(`😴 ${isViMode ? "Sẵn sàng thấp" : "Low readiness"} (${hLog.readiness}/5)`);
+      }
+    }
+    const ibSummary = state.nutrition && state.nutrition.latestInbodySummary;
+    if (ibHtml && ibSummary && window.FitInBodyEngine && typeof window.FitInBodyEngine.getAlertsForWorkout === "function") {
+      const rel = window.FitInBodyEngine.getAlertsForWorkout(ibSummary, sessMeta);
+      if (rel.length) {
+        summaryParts.push(`🩺 ${rel.length} ${isViMode ? "lưu ý InBody" : `InBody tip${rel.length > 1 ? "s" : ""}`}`);
+      }
+    }
+    return {
+      hasAny: true,
+      readyHtml,
+      ibHtml,
+      summaryText: summaryParts.join(" · ") || (isViMode ? "Lưu ý buổi tập" : "Session notes"),
+    };
+  }
+
+  function openWorkoutAdvisorySheet(wo, isInitialBrief = false) {
+    const data = getWorkoutAdvisoryData(wo);
+    if (!data.hasAny) return;
+    const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+    const ack = () => {
+      if (wo) {
+        wo.advisoryAcked = true;
+        persistActiveWorkout();
+      }
+      closeModal();
+    };
+    openModal(
+      `
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">${isInitialBrief ? (isViMode ? "⚡ Lưu ý trước khi tập" : "⚡ Before You Start") : (isViMode ? "🩺 Lưu ý buổi tập" : "🩺 Session Notes & Warnings")}</h3>
+          <div class="small muted">${esc(wo.sessionName)}</div>
+        </div>
+        <button type="button" class="icon-btn" id="wo-adv-close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="gap:10px">
+        ${data.readyHtml}
+        ${data.ibHtml}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-block" id="wo-adv-ack">${
+          isInitialBrief
+            ? isViMode
+              ? "✓ Đã hiểu, Bắt đầu tập"
+              : "✓ Got it, Let's Train"
+            : isViMode
+              ? "Đóng"
+              : "Done"
+        }</button>
+      </div>
+      `,
+      (root) => {
+        const ackBtn = root.querySelector("#wo-adv-ack");
+        if (ackBtn) ackBtn.onclick = ack;
+        const xBtn = root.querySelector("#wo-adv-close");
+        if (xBtn) xBtn.onclick = ack;
+      }
+    );
+  }
+
   function startWorkout(sessionId) {
     const sess = getSessionById(sessionId);
     if (!sess) return;
@@ -5880,6 +6271,8 @@
         entries: sess.exercises.map((cfg) => buildWorkoutEntry(cfg, sess.id)),
       };
       ui.workoutMinimized = false;
+      ui.woAdvisoryOpen = false;
+      ui.woAdvisoryDismissed = false;
       // Auto-expand the first exercise (and its superset group if any) for zero-friction logging
       ui.woExpandedEx = {};
       if (ui.activeWorkout.entries.length > 0) {
@@ -5896,6 +6289,9 @@
       ensureWorkoutTick();
       renderWorkoutOverlay();
       updateActiveBanner();
+      if (!ui.activeWorkout.advisoryAcked && getWorkoutAdvisoryData(ui.activeWorkout).hasAny) {
+        openWorkoutAdvisorySheet(ui.activeWorkout, true);
+      }
     };
     if (ui.activeWorkout) {
       showConfirmModal({
@@ -7392,6 +7788,7 @@
                         ${plateHint ? `<button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button>` : ""}
                         ${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button><button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button>` : ""}
                         ${!inSsBlock ? `<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">Rest: ${Storage.formatSecs(entry.restSec)} ✎</button>` : ""}
+                        <button type="button" class="inline-rest-link wo-history-pill" data-wo-history="${esc(entry.exerciseId)}" title="View exercise history &amp; 1RM trend">📈 History</button>
                         <button type="button" class="inline-rest-link ${entry.note || lastNote ? "has-note" : ""}" data-wo-note-toggle="${exIdx}" style="display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Note</button>
                       </div>
                     </div>
@@ -7510,16 +7907,23 @@
             <button class="btn btn-secondary btn-sm" id="wo-add-ex-top">+ Exercise</button>
           </div>
         </div>
-        ${
-          window.FitHealthHub
-            ? window.FitHealthHub.renderWorkoutReadinessBannerHtml(state)
-            : ""
-        }
-        ${
-          window.FitNutritionUI
-            ? window.FitNutritionUI.renderWorkoutAlertsBannerHtml(state, getSessionById(wo.sessionId) || { name: wo.sessionName })
-            : ""
-        }
+        ${(() => {
+          if (ui.woAdvisoryDismissed) return "";
+          const adv = getWorkoutAdvisoryData(wo);
+          if (!adv.hasAny) return "";
+          const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+          return `
+            <div class="wo-advisory-wrap">
+              <div class="wo-advisory-bar">
+                <button type="button" class="wo-advisory-toggle" id="wo-advisory-toggle">
+                  <span class="wo-advisory-text">${esc(adv.summaryText)}</span>
+                  <span class="small muted" style="flex-shrink:0;font-weight:600">${isViMode ? "Xem ›" : "View ›"}</span>
+                </button>
+                <button type="button" class="wo-advisory-dismiss" id="wo-advisory-dismiss" title="Hide for this workout" aria-label="Hide notes">✕</button>
+              </div>
+            </div>
+          `;
+        })()}
         ${renderPhaseCard("warmup", "Pre-Workout Warm-Up", "WARM-UP")}
         ${exCards}
         ${renderPhaseCard("cooldown", "Post-Workout Stretching", "COOL-DOWN & STRETCH")}
@@ -7963,6 +8367,19 @@
     }
 
     ov.querySelectorAll("[data-wo-info]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.woInfo)));
+    ov.querySelectorAll("[data-wo-history]").forEach((b) => (b.onclick = () => openExerciseDetail(b.dataset.woHistory, "records")));
+    const advToggle = ov.querySelector("#wo-advisory-toggle");
+    if (advToggle) {
+      advToggle.onclick = () => openWorkoutAdvisorySheet(wo, false);
+    }
+    const advDismiss = ov.querySelector("#wo-advisory-dismiss");
+    if (advDismiss) {
+      advDismiss.onclick = () => {
+        ui.woAdvisoryDismissed = true;
+        ui.woAdvisoryOpen = false;
+        renderWorkoutOverlay();
+      };
+    }
     if (ui.woCompactReorder) {
       bindDragReorder(ov, ".compact-reorder-row", (fromIdx, toIdx) => {
         const [moved] = wo.entries.splice(fromIdx, 1);
@@ -8707,6 +9124,45 @@
   }
 
   function commitFinishWorkout(wo, totalSets, totalVolume) {
+    const unit = state.settings.unit;
+    // Detect PRs BEFORE appending this workout to history
+    const newPrs = [];
+    const sessionMuscles = new Set();
+    (wo.entries || []).forEach((en) => {
+      const ex = getExerciseById(en.exerciseId);
+      if (!ex) return;
+      const done = (en.sets || []).filter((s) => s.completed && s.tag !== "W");
+      if (!done.length) return;
+      if (ex.focusArea && ex.focusArea !== "Full Body") sessionMuscles.add(ex.focusArea);
+      const prev = getExerciseRecords(en.exerciseId);
+      if (!prev.points.length) return; // Require at least 1 prior session to celebrate a beaten PR
+      if (isRunningEx(ex)) {
+        const curSpd = Math.max(0, ...done.map((s) => Number(s.speedKph) || 0));
+        if (curSpd > prev.bestSpeedKph + 0.05) {
+          newPrs.push({ name: ex.name, detail: `${curSpd.toFixed(1)} kph (${formatPaceFromKph(curSpd)})` });
+        }
+      } else if (ex.countType === "timer") {
+        const curSec = Math.max(0, ...done.map((s) => Number(s.durationSec) || 0));
+        if (curSec > prev.bestSec) {
+          newPrs.push({ name: ex.name, detail: `${Storage.formatSecs(curSec)} hold` });
+        }
+      } else {
+        const isCalis = isCalisthenicsEx(ex);
+        const cur1rm = Math.max(
+          0,
+          ...done.map((s) => {
+            const effW = isCalis ? getEffectiveLoadKg(ex, s.weight) : Number(s.weight) || 0;
+            return estimate1RM(effW, s.reps);
+          })
+        );
+        const curReps = Math.max(0, ...done.map((s) => Number(s.reps) || 0));
+        if (cur1rm > 0 && cur1rm > prev.best1RM + 0.4) {
+          newPrs.push({ name: ex.name, detail: `Est. 1RM ${Storage.formatWeight(cur1rm, unit, 1)}` });
+        } else if (prev.best1RM <= 0 && curReps > prev.bestReps) {
+          newPrs.push({ name: ex.name, detail: `${curReps} reps` });
+        }
+      }
+    });
 
     const durationSec = Math.max(10, Math.floor((Date.now() - wo.startTime) / 1000));
     const finishedDate = new Date().toISOString();
@@ -8733,6 +9189,29 @@
     renderWorkoutOverlay();
     updateActiveBanner();
     if (state.settings.soundEnabled) Audio.playWorkoutDone();
+
+    // Weekly MAV muscle volume impact for muscles hit today
+    const weekStart = startOfWeekSun();
+    const weekWo = state.workoutHistory.filter((w) => new Date(w.date) >= weekStart);
+    const weekFreq = computeMuscleFrequency(weekWo);
+    const volChipsHtml = [...sessionMuscles]
+      .map((m) => {
+        const sets = weekFreq.counts[m] || 0;
+        const zone = sets >= 20 ? "high" : sets >= 10 ? "opt" : "low";
+        const lbl = sets >= 20 ? "High" : sets >= 10 ? "MAV ✓" : `${sets}/10`;
+        return `<span class="post-wo-vol-pill is-${zone}"><strong>${esc(m)}</strong> ${sets}s · ${lbl}</span>`;
+      })
+      .join("");
+
+    const prBannerHtml = newPrs.length
+      ? `<div class="pr-celebration-card">
+           <div class="small bold" style="color:var(--accent);margin-bottom:4px">🏆 ${newPrs.length} New PR${newPrs.length > 1 ? "s" : ""} Hit Today!</div>
+           ${newPrs
+             .slice(0, 4)
+             .map((p) => `<div class="small"><strong>${esc(p.name)}</strong> — ${esc(p.detail)}</div>`)
+             .join("")}
+         </div>`
+      : "";
 
     let cardioSec = 0;
     let cardioKm = 0;
@@ -8802,9 +9281,18 @@
         <button class="icon-btn" data-close-modal>✕</button>
       </div>
       <div class="modal-body" style="text-align:center">
-        <div style="font-size:44px;line-height:1">${pureCardio ? "🏃" : "💪"}</div>
+        <div style="font-size:44px;line-height:1">${newPrs.length ? "🏆" : pureCardio ? "🏃" : "💪"}</div>
         <h2 style="margin:4px 0 0">${esc(wo.sessionName)}</h2>
         ${summaryKpis}
+        ${prBannerHtml}
+        ${
+          volChipsHtml
+            ? `<div style="text-align:left;margin-top:4px">
+                 <div class="small muted bold" style="margin-bottom:5px">Weekly Muscle Volume (MAV 10–20 sets)</div>
+                 <div class="post-wo-vol-pills">${volChipsHtml}</div>
+               </div>`
+            : ""
+        }
         <div class="small muted">${totalSets} completed ${totalSets === 1 ? "set" : "sets"} saved to your Exercise Records &amp; Body Map.</div>
       </div>
       <div class="modal-footer">
@@ -9234,10 +9722,10 @@
         </div>
         <div class="flex-between card-flat" style="gap:10px;align-items:center">
           <div style="min-width:0;flex:1">
-            <strong>${esc(tr("settings.eco"))}</strong>
-            <div class="small muted">${esc(tr("settings.ecoDesc"))}</div>
+            <strong>${esc(tr("settings.nutritionMod"))}</strong>
+            <div class="small muted">${esc(tr("settings.nutritionModDesc"))}</div>
           </div>
-          <button class="btn ${state.settings.showEco ? "btn-primary" : "btn-secondary"} btn-sm" id="set-eco">${esc(state.settings.showEco ? tr("settings.on") : tr("settings.off"))}</button>
+          <button class="btn ${state.settings.enableNutrition ? "btn-primary" : "btn-secondary"} btn-sm" id="set-nutrition-mod">${esc(state.settings.enableNutrition ? tr("settings.on") : tr("settings.off"))}</button>
         </div>
         <div class="flex-between card-flat" style="gap:10px;align-items:center">
           <div style="min-width:0;flex:1">
@@ -9330,11 +9818,12 @@
           save();
           openSettingsModal();
         };
-        const ecoBtn = root.querySelector("#set-eco");
-        if (ecoBtn) {
-          ecoBtn.onclick = () => {
-            state.settings.showEco = !state.settings.showEco;
+        const nutModBtn = root.querySelector("#set-nutrition-mod");
+        if (nutModBtn) {
+          nutModBtn.onclick = () => {
+            state.settings.enableNutrition = !state.settings.enableNutrition;
             save();
+            syncBottomNavLayout();
             render();
             openSettingsModal();
           };
@@ -9404,6 +9893,7 @@
   function init() {
     applyTheme();
     applyLanguage();
+    syncBottomNavLayout();
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.onclick = () => switchTab(btn.dataset.tab);
     });

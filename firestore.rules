@@ -67,6 +67,7 @@ rules_version = '2';
 //           - language: string ('auto' | 'en' | 'vi')
 //           - targetWeight: number (> 0, <= 1000) or null
 //           - soundEnabled: bool
+//           - enableNutrition: bool
 //           - showEco: bool
 //           - onboardingDone: bool
 //           - trainingStyle: string ('gym' | 'hybrid' | 'calisthenics' | 'running')
@@ -330,6 +331,7 @@ service cloud.firestore {
           'language',
           'targetWeight',
           'soundEnabled',
+          'enableNutrition',
           'showEco',
           'onboardingDone',
           'trainingStyle',
@@ -347,6 +349,7 @@ service cloud.firestore {
           settings.targetWeight == null ||
           (settings.targetWeight is number && settings.targetWeight > 0 && settings.targetWeight <= 1000)) &&
         (!('soundEnabled' in settings) || settings.soundEnabled is bool) &&
+        (!('enableNutrition' in settings) || settings.enableNutrition is bool) &&
         (!('showEco' in settings) || settings.showEco is bool) &&
         (!('onboardingDone' in settings) || settings.onboardingDone is bool) &&
         (!('trainingStyle' in settings) ||
