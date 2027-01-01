@@ -69,6 +69,8 @@
       // Settings Modal
       "settings.title": "Settings & Backup",
       "sync.title": "Google Cloud Sync",
+      "settings.strava": "Strava Auto-Sync",
+      "settings.stravaDesc": "Connect once to auto-upload finished workouts",
       "settings.language": "Language",
       "settings.languageDesc": "Auto follows your device language ({lang})",
       "settings.langAuto": "Auto",
@@ -301,6 +303,8 @@
       // Settings Modal
       "settings.title": "Cài đặt & Sao lưu",
       "sync.title": "Đồng bộ Google Cloud",
+      "settings.strava": "Tự động đồng bộ Strava",
+      "settings.stravaDesc": "Cấp quyền 1 lần — tự đẩy bài tập sau khi hoàn thành",
       "settings.language": "Ngôn ngữ",
       "settings.languageDesc": "Tự động theo ngôn ngữ máy ({lang})",
       "settings.langAuto": "Theo máy",

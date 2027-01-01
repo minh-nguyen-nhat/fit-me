@@ -66,7 +66,7 @@
   };
 
   // =========================================================================
-  // 1. COMPACT 1-LINE DAILY STATUS STRIP (Gym-First Plan View)
+  // 1. COMPACT DAILY CHECK-IN & HYDRATION CARD (Gym-First Plan View)
   // =========================================================================
   function renderCompactStatusStripHtml(state, isoDate = Storage.todayIsoDate()) {
     const log = ensureHealthLog(state, isoDate);
@@ -74,31 +74,54 @@
     const soreNames = (log.soreness || []).map(soreLabel);
     const waterL = ((Number(log.waterMl) || 0) / 1000).toFixed(1).replace(/\.0$/, "");
     const goalL = ((Number(log.waterGoalMl) || 2500) / 1000).toFixed(1).replace(/\.0$/, "");
+    const hasCheckin = Boolean(rMeta || log.sleepHours != null || soreNames.length);
 
-    const readinessText = rMeta
-      ? `${rMeta.icon} ${log.readiness}/5${log.sleepHours != null ? ` · ${log.sleepHours}h` : ""}`
-      : log.sleepHours != null
-        ? `😴 ${log.sleepHours}h`
-        : isVi()
-          ? "⚡ Check-in"
-          : "⚡ Check-in";
+    const pills = [];
+    if (rMeta) {
+      pills.push(
+        `<button type="button" class="status-pill-btn" data-open-readiness-alt style="border-color:${rMeta.color}44;color:${rMeta.color}">` +
+          `${rMeta.icon} ${isVi() ? "Thể lực" : "Readiness"} <strong>${log.readiness}/5</strong>` +
+          `</button>`
+      );
+    }
+    if (log.sleepHours != null) {
+      pills.push(
+        `<button type="button" class="status-pill-btn" data-open-readiness-alt>` +
+          `😴 ${isVi() ? "Ngủ" : "Sleep"} <strong>${log.sleepHours}h</strong>` +
+          `</button>`
+      );
+    }
+    if (soreNames.length) {
+      const sorePreview = `${soreNames.slice(0, 2).join(", ")}${soreNames.length > 2 ? ` +${soreNames.length - 2}` : ""}`;
+      pills.push(
+        `<button type="button" class="status-pill-btn is-warn" data-open-readiness-alt>` +
+          `🩹 ${isVi() ? "Đau:" : "Sore:"} ${esc(sorePreview)}` +
+          `</button>`
+      );
+    }
 
     return `
       <div class="daily-status-strip">
-        <div class="status-strip-pills">
-          <button type="button" class="status-pill-btn" id="btn-open-readiness" style="${rMeta ? `border-color:${rMeta.color}44;color:${rMeta.color}` : ""}">
-            ${esc(readinessText)}
+        <div class="daily-checkin-head">
+          <button type="button" class="daily-checkin-title-btn" id="btn-open-readiness" title="${esc(isVi() ? "Cập nhật thể lực, giấc ngủ & vùng đau mỏi" : "Update readiness, sleep & soreness")}">
+            <span>⚡ ${isVi() ? "Check-in hôm nay" : "Daily Check-in"}</span>
+            <span class="daily-checkin-edit-hint">${hasCheckin ? "✎" : "+"}</span>
           </button>
-          ${
-            soreNames.length
-              ? `<button type="button" class="status-pill-btn is-warn" data-open-readiness-alt>🩹 ${esc(soreNames.slice(0, 2).join(", "))}${soreNames.length > 2 ? ` +${soreNames.length - 2}` : ""}</button>`
-              : ""
-          }
-          <button type="button" class="status-pill-btn is-water" data-open-readiness-alt title="${esc(isVi() ? "Chạm để chỉnh lượng nước & mục tiêu" : "Tap to adjust hydration & goal")}">
-            💧 <strong>${waterL}</strong>/${goalL}L
-          </button>
+          <div class="daily-checkin-water">
+            <button type="button" class="status-pill-btn is-water" data-open-readiness-alt title="${esc(isVi() ? "Chạm để chỉnh mục tiêu nước" : "Tap to adjust hydration goal")}">
+              💧 <strong>${waterL}</strong>/${goalL}L
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm status-water-quick" data-water-delta="250" title="${esc(isVi() ? "Thêm nhanh 250ml nước" : "Quick add 250ml water")}">+250ml</button>
+          </div>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm status-water-quick" data-water-delta="250" title="${esc(isVi() ? "Thêm nhanh 250ml nước" : "Quick add 250ml water")}">+250ml</button>
+        ${
+          hasCheckin
+            ? `<div class="status-strip-pills">${pills.join("")}</div>`
+            : `<button type="button" class="daily-checkin-empty-btn" data-open-readiness-alt>
+                 <span>${isVi() ? "Chấm nhanh thể lực, giấc ngủ & vùng đau mỏi trước khi tập" : "Log today's readiness, sleep & sore spots before training"}</span>
+                 <span aria-hidden="true">→</span>
+               </button>`
+        }
       </div>
     `;
   }
@@ -865,7 +888,7 @@
             const title = customTitle || `${isVi() ? rt.vi : rt.en} (${distKm} km • ${hrZone})`;
             const nowTime = new Date().toISOString().slice(10);
 
-            state.workoutHistory.push({
+            const savedRun = {
               id: Storage.uid("wo"),
               sessionId: `outdoor-run-${rt.id}`,
               sessionName: title,
@@ -893,7 +916,8 @@
                   ],
                 },
               ],
-            });
+            };
+            state.workoutHistory.push(savedRun);
             ctx.save();
             ctx.closeModal();
             if (onDone) onDone();
@@ -902,6 +926,12 @@
                 ? `🏃 Đã lưu ${distKm} km (${formatPace(totSec / distKm)})!`
                 : `🏃 Logged ${distKm} km (${formatPace(totSec / distKm)})!`
             );
+            if (window.FitStravaSync) {
+              const st = window.FitStravaSync.getStatus();
+              if (st.connected && st.autoSync) {
+                window.FitStravaSync.syncWorkoutToStrava(savedRun, ctx);
+              }
+            }
           };
         }
       );

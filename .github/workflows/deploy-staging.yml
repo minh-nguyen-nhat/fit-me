@@ -59,6 +59,18 @@ jobs:
             echo "window.FIT_ME_GEMINI_API_KEY = \"\";" > js/gemini-config.js
           fi
 
+      - name: Generate Strava config from secret or variable
+        env:
+          STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID || vars.STRAVA_CLIENT_ID }}
+          STRAVA_PROXY_URL: ${{ secrets.STRAVA_PROXY_URL || vars.STRAVA_PROXY_URL }}
+        run: |
+          cat > js/strava-config.js <<EOF
+          window.FIT_ME_STRAVA_CONFIG = {
+            clientId: "${STRAVA_CLIENT_ID}",
+            proxyUrl: "${STRAVA_PROXY_URL}"
+          };
+          EOF
+
       - name: Deploy to Firebase Hosting Preview Channel
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
