@@ -5530,7 +5530,13 @@
             b.textContent = "Syncing...";
             const res = await window.FitStravaSync.syncWorkoutToStrava(woObj, getStravaCtx(), { manual: true });
             if (!res.ok) {
-              toast(res.queuedOffline ? "Offline — queued for Strava auto-sync" : `Strava sync failed: ${res.error || "Error"}`);
+              toast(
+                res.processing
+                  ? "Processing on Strava — will finalize automatically"
+                  : res.queuedOffline
+                    ? "Offline — queued for Strava auto-sync"
+                    : `Strava sync failed: ${res.error || "Error"}`
+              );
             }
             render();
           };
@@ -9447,13 +9453,19 @@
           stBox.innerHTML = `<span>🔄 Syncing to Strava...</span>`;
           const res = await window.FitStravaSync.syncWorkoutToStrava(savedWorkout, getStravaCtx(), { silent: true, manual });
           if (res.ok) {
-            stBox.innerHTML = `<a href="${esc(res.url)}" target="_blank" rel="noopener" class="strava-synced-link">✓ Synced to Strava ↗</a>`;
+            const detail =
+              res.structured && res.setCount > 0
+                ? ` (${res.setCount} sets${res.unmappedExercises && res.unmappedExercises.length ? `, ${res.unmappedExercises.length} in notes` : ""})`
+                : "";
+            stBox.innerHTML = `<a href="${esc(res.url)}" target="_blank" rel="noopener" class="strava-synced-link">✓ Synced to Strava${esc(detail)} ↗</a>`;
           } else if (res.skipped) {
             stBox.innerHTML = `<div class="flex-between" style="width:100%;gap:8px"><span class="small muted">Skipped (Watch mode)</span><button type="button" class="btn btn-strava-outline btn-sm" id="wo-strava-force-btn">Sync Anyway</button></div>`;
             const forceBtn = stBox.querySelector("#wo-strava-force-btn");
             if (forceBtn) forceBtn.onclick = () => runStravaUpload(true);
           } else if (res.queuedOffline) {
-            stBox.innerHTML = `<span class="small muted">⏳ Offline — queued to auto-sync to Strava when online</span>`;
+            stBox.innerHTML = `<span class="small muted">${
+              res.processing ? "⏳ Processing on Strava — will finalize automatically" : "⏳ Offline — queued to auto-sync to Strava when online"
+            }</span>`;
           } else {
             stBox.innerHTML = `<div class="flex-between" style="width:100%;gap:8px"><span class="small" style="color:var(--danger)">Strava sync failed</span><button type="button" class="btn btn-secondary btn-sm" id="wo-strava-retry-btn">Retry</button></div>`;
             const retryBtn = stBox.querySelector("#wo-strava-retry-btn");

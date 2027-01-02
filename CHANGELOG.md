@@ -2,6 +2,12 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v157 — 2027-01-02 (`feat/strava-structured-exercises`)
+### Added
+- **Structured Strava Exercise Sync (`js/strava-exercise-map.js`, `js/strava-sync.js`, `scripts/strava-worker.js`)**: Gym, Calisthenics, and strength-dominant Hybrid workouts now upload via Strava's official Strength Training JSON format (`POST /api/v3/uploads`, `data_type=json`, `version: "1.0"`) with automatic upload status polling (`GET /api/v3/uploads/:id`) so Strava natively creates structured exercises with per-set `exercise_type`, `repetitions`, `weight` (kg), `duration` (sec), `distance` (m), and `start_time` instead of text-only descriptions.
+- **Verified 322-Exercise Strava Catalog Map (`js/strava-exercise-map.js`)**: maps **299 / 322** curated Fit Me exercises to verified official Strava `exercise_type` enums (out of Strava's 656 official enums, including Strava synonyms such as `SERRATUS_SHRUG` / `SCAPULAR_RETRACTION`, weight-aware variants for weighted/assisted chin-ups & dips, plus 51 common gym/calis aliases for user-created custom exercises), while cleanly recording the **23** truly absent exercises in the activity description and mapping standalone Elliptical / Stationary Bike workouts to native `Elliptical` / `VirtualRide` sport types.
+- **Cloudflare Worker `/uploads` Proxy & Graceful Fallback (`scripts/strava-worker.js`, `js/strava-sync.js`)**: added `POST /uploads` (multipart forwarding) and `GET /uploads/:id` polling routes to the Cloudflare Worker proxy, with duplicate-upload recovery, resumable `stravaUploadId` polling, and automatic fallback to `POST /activities` if an older worker proxy hasn't been redeployed yet.
+
 ## v156 — 2027-01-01 (`feat/strava-2way-sync-bodymap`)
 ### Added
 - **2-Way Strava Sync for Samsung Health / Watch Runners (`js/strava-sync.js`, `scripts/strava-worker.js`)**: upgraded OAuth scope to `read,activity:read_all,activity:write` and added `GET /activities` proxy support so Fit Me automatically pulls recent Strava `Run` / `TrailRun` / `VirtualRun` / `Walk` sessions (recorded via Samsung Health → Health Sync, Garmin, or Apple Watch), auto-checks off matching scheduled running sessions (`✓ Finished`) on `Plan`, updates `Running Mileage` & shoe wear, and tags entries with `from Strava` (never re-uploading them back).
