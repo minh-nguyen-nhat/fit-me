@@ -69,8 +69,8 @@
       // Settings Modal
       "settings.title": "Settings & Backup",
       "sync.title": "Google Cloud Sync",
-      "settings.strava": "Strava Auto-Sync",
-      "settings.stravaDesc": "Connect once to auto-upload finished workouts",
+      "settings.strava": "Strava 2-Way Sync",
+      "settings.stravaDesc": "Activity sync only: Fit Me ↔ Strava (exercises, sets, reps, weight & runs)",
       "settings.language": "Language",
       "settings.languageDesc": "Auto follows your device language ({lang})",
       "settings.langAuto": "Auto",
@@ -93,13 +93,13 @@
       "settings.on": "On",
       "settings.off": "Off",
       "settings.export": "Export Backup (JSON)",
-      "settings.exportDesc": "Save plans, custom exercises & logs",
+      "settings.exportDesc": "Download offline snapshot of plans, custom exercises & logs",
       "settings.exportBtn": "Export",
       "settings.import": "Import Backup (JSON)",
-      "settings.importDesc": "Restore a previously exported file",
+      "settings.importDesc": "Restore a saved JSON backup (local or cross-account)",
       "settings.importBtn": "Import",
       "settings.reset": "Reset All Data",
-      "settings.resetDesc": "Clear history, logs, and custom items",
+      "settings.resetDesc": "Clear local data (also syncs reset if signed in to Google)",
       "settings.resetBtn": "Reset",
 
       // Home Widget
@@ -303,8 +303,8 @@
       // Settings Modal
       "settings.title": "Cài đặt & Sao lưu",
       "sync.title": "Đồng bộ Google Cloud",
-      "settings.strava": "Tự động đồng bộ Strava",
-      "settings.stravaDesc": "Cấp quyền 1 lần — tự đẩy bài tập sau khi hoàn thành",
+      "settings.strava": "Đồng bộ 2 chiều Strava",
+      "settings.stravaDesc": "Chỉ đồng bộ buổi tập: Fit Me ↔ Strava (bài tập, sets, reps, tạ & bài chạy)",
       "settings.language": "Ngôn ngữ",
       "settings.languageDesc": "Tự động theo ngôn ngữ máy ({lang})",
       "settings.langAuto": "Theo máy",
@@ -327,13 +327,13 @@
       "settings.on": "Bật",
       "settings.off": "Tắt",
       "settings.export": "Xuất sao lưu (JSON)",
-      "settings.exportDesc": "Lưu kế hoạch, bài tập tự tạo & lịch sử",
+      "settings.exportDesc": "Tải file sao lưu offline kế hoạch, bài tự tạo & lịch sử",
       "settings.exportBtn": "Xuất file",
       "settings.import": "Nhập sao lưu (JSON)",
-      "settings.importDesc": "Khôi phục từ file đã xuất trước đó",
+      "settings.importDesc": "Khôi phục từ file JSON đã lưu (offline hoặc chuyển máy)",
       "settings.importBtn": "Nhập file",
       "settings.reset": "Đặt lại dữ liệu",
-      "settings.resetDesc": "Xóa toàn bộ lịch sử, log & mục tự tạo",
+      "settings.resetDesc": "Xóa dữ liệu trên máy (đồng bộ xóa lên Cloud nếu đang đăng nhập Google)",
       "settings.resetBtn": "Đặt lại",
 
       // Home Widget
@@ -539,9 +539,14 @@
     // Header, Sync, Install PWA
     "Google Cloud Sync": "Đồng bộ Google Cloud",
     "Sign in with Google": "Đăng nhập bằng Google",
+    "Back up & auto-sync your Fit Me account (plans, workout history, PRs, custom exercises & settings) across devices.":
+      "Sao lưu & tự đồng bộ toàn bộ tài khoản Fit Me (lịch tập, lịch sử, PR, bài tự tạo & cài đặt) giữa các thiết bị.",
+    "Auto-syncs automatically across devices":
+      "Tự động đồng bộ giữa các thiết bị",
     "Sign in with Google to auto-sync workouts, plans, custom exercises & weight logs across your devices.":
       "Đăng nhập Google để tự động đồng bộ lịch tập, kế hoạch, bài tập tự tạo & cân nặng giữa các thiết bị.",
     "Sign Out": "Đăng xuất",
+    "↻ Sync": "↻ Đồng bộ",
     "↑ Push Now": "↑ Đẩy lên Cloud",
     "↓ Pull Cloud": "↓ Tải từ Cloud",
     "Synced": "Đã đồng bộ",

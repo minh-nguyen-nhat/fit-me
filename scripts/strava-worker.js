@@ -1,10 +1,12 @@
 /**
- * Fit Me — Free Cloudflare Worker Proxy for 2-Way Strava OAuth & Auto-Sync
+ * Fit Me — Free Cloudflare Worker Proxy for 2-Way Strava OAuth & Structured Exercise Sync
  *
  * Keeps STRAVA_CLIENT_SECRET 100% server-side and enables:
- *   1. POST /token       — 1-time OAuth code exchange & silent refresh_token renewals
- *   2. POST /activities  — Push finished Fit Me workouts (Gym / Calis / Hybrid / Run) to Strava
- *   3. GET  /activities  — Pull recent Runs/Walks from Strava (Samsung Health / Garmin / Watch) into Fit Me
+ *   1. POST /token        — 1-time OAuth code exchange & silent refresh_token renewals
+ *   2. POST /uploads      — Upload structured Strength Training JSON (sets, reps, weight, exercise_type)
+ *   3. GET  /uploads/:id  — Poll Strava upload processing status to retrieve activity_id
+ *   4. POST /activities   — Push Runs/Walks or fallback log-only activities to Strava
+ *   5. GET  /activities   — Pull recent Runs/Walks from Strava (Samsung Health / Garmin / Watch) into Fit Me
  *
  * Quick 2-minute deploy (Cloudflare Workers Free Tier: 100,000 req/day, no credit card):
  *   1. Create Worker "fit-me-strava-proxy" in Cloudflare Dashboard -> Edit code -> paste this file -> Deploy
@@ -87,7 +89,49 @@ export default {
         return jsonResp(data, upstream.status, cors);
       }
 
-      // 2. Push Fit Me Workout -> Strava Activity
+      // 2. Upload Structured Strength Training JSON (sets, reps, weight, exercise_type) -> Strava
+      if (request.method === "POST" && path === "/uploads") {
+        const auth = request.headers.get("Authorization") || "";
+        if (!auth.startsWith("Bearer ")) {
+          return jsonResp({ error: "Missing Bearer access token" }, 401, cors);
+        }
+        const contentType = request.headers.get("Content-Type") || "";
+        const bodyBuf = await request.arrayBuffer();
+        const upstreamHeaders = { Authorization: auth };
+        if (contentType) upstreamHeaders["Content-Type"] = contentType;
+        const upstream = await fetch("https://www.strava.com/api/v3/uploads", {
+          method: "POST",
+          headers: upstreamHeaders,
+          body: bodyBuf,
+        });
+        const rawText = await upstream.text();
+        try {
+          return jsonResp(JSON.parse(rawText), upstream.status, cors);
+        } catch {
+          return jsonResp({ error: rawText || `Strava upload error (${upstream.status})` }, upstream.status, cors);
+        }
+      }
+
+      // 3. Poll Upload Processing Status -> Retrieve Created activity_id
+      const uploadStatusMatch = request.method === "GET" ? path.match(/^\/uploads\/(\d+)$/) : null;
+      if (uploadStatusMatch) {
+        const auth = request.headers.get("Authorization") || "";
+        if (!auth.startsWith("Bearer ")) {
+          return jsonResp({ error: "Missing Bearer access token" }, 401, cors);
+        }
+        const upstream = await fetch(`https://www.strava.com/api/v3/uploads/${uploadStatusMatch[1]}`, {
+          method: "GET",
+          headers: { Authorization: auth },
+        });
+        const rawText = await upstream.text();
+        try {
+          return jsonResp(JSON.parse(rawText), upstream.status, cors);
+        } catch {
+          return jsonResp({ error: rawText || `Strava upload poll error (${upstream.status})` }, upstream.status, cors);
+        }
+      }
+
+      // 4. Push Fit Me Workout (Run / Walk / Fallback) -> Strava Activity
       if (request.method === "POST" && path === "/activities") {
         const auth = request.headers.get("Authorization") || "";
         if (!auth.startsWith("Bearer ")) {
@@ -106,7 +150,7 @@ export default {
         return jsonResp(data, upstream.status, cors);
       }
 
-      // 3. Pull Recent Athlete Activities (Strava -> Fit Me for Samsung Health / Watch runs)
+      // 5. Pull Recent Athlete Activities (Strava -> Fit Me for Samsung Health / Watch runs)
       if (request.method === "GET" && path === "/activities") {
         const auth = request.headers.get("Authorization") || "";
         if (!auth.startsWith("Bearer ")) {
