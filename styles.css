@@ -5369,6 +5369,30 @@ html[data-theme="light"] .nut-home-alert-pill {
   flex-shrink: 0;
 }
 
+.google-badge-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 800;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.btn-sync-outline {
+  background: rgba(101, 163, 13, 0.12);
+  color: var(--accent);
+  border: 1px solid rgba(101, 163, 13, 0.4);
+  font-weight: 700;
+}
+
 .btn-strava {
   background: #fc4c02;
   color: #ffffff;

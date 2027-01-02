@@ -9629,9 +9629,9 @@
               <div class="small dim">${esc(st.error || lastText)} • Auto-syncs automatically across devices</div>
             </div>
           </div>
-          <div class="flex-row flex-wrap" style="gap:6px">
-            <button type="button" class="btn btn-primary btn-sm" id="sync-now-btn" style="flex:1">↻ Sync</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="sync-signout-btn">Sign Out</button>
+          <div class="flex-row" style="gap:8px;justify-content:flex-end">
+            <button type="button" class="btn btn-primary btn-sm" id="sync-now-btn">↻ Sync</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="sync-signout-btn">Sign Out</button>
           </div>
         </div>
       `;
@@ -9645,17 +9645,126 @@
         </div>
         <div class="small muted">Back up &amp; auto-sync your Fit Me account (plans, workout history, PRs, custom exercises &amp; settings) across devices.</div>
         ${st.error ? `<div class="small" style="color:#fb7185">${esc(st.error)}</div>` : ""}
-        <button type="button" class="btn btn-google btn-block" id="sync-signin-btn">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-          </svg>
-          Sign in with Google
-        </button>
+        <div class="flex-row" style="justify-content:flex-end">
+          <button type="button" class="btn btn-google btn-sm" id="sync-signin-btn">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+            </svg>
+            Sign in with Google
+          </button>
+        </div>
       </div>
     `;
+  }
+
+  function renderGoogleSyncSettingsRowHtml(isViMode) {
+    const sync = window.FitFirebaseSync;
+    const st = sync ? sync.getStatus() : { state: "idle", user: null };
+    const googleLogoSvg = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+    </svg>`;
+
+    if (st.user) {
+      const initial = (st.user.displayName || "G").slice(0, 1).toUpperCase();
+      const avatarHtml = st.user.photoURL
+        ? `<img src="${esc(st.user.photoURL)}" class="google-badge-icon" alt="" referrerpolicy="no-referrer"/>`
+        : `<span class="google-badge-icon" aria-hidden="true">${esc(initial)}</span>`;
+      const timeTxt = st.lastSyncAt
+        ? new Date(st.lastSyncAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+        : "";
+      const subText = st.error
+        ? `<span style="color:#fb7185">${esc(st.error)}</span>`
+        : esc(`${st.user.displayName || st.user.email}${timeTxt ? ` · ${timeTxt}` : ""}`);
+      const statusLbl =
+        st.state === "syncing"
+          ? isViMode ? "Đang sync…" : "Syncing…"
+          : st.state === "offline"
+            ? isViMode ? "Ngoại tuyến" : "Offline"
+            : st.state === "error"
+              ? isViMode ? "Lỗi" : "Error"
+              : isViMode ? "Đã đồng bộ" : "Synced";
+      return `
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div class="flex-row" style="gap:10px;align-items:center;min-width:0;flex:1">
+            ${avatarHtml}
+            <div style="min-width:0;flex:1">
+              <strong>${esc(tr("sync.title") || "Google Cloud Sync")}</strong>
+              <div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${subText}</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sync-outline btn-sm" id="set-google-sync">${esc(statusLbl)}</button>
+        </div>
+      `;
+    }
+
+    const subHtml = st.error
+      ? `<span style="color:#fb7185">${esc(st.error)}</span>`
+      : esc(
+          isViMode
+            ? "Sao lưu & tự đồng bộ toàn bộ dữ liệu Fit Me giữa các thiết bị"
+            : "Back up & auto-sync your Fit Me account across devices"
+        );
+    return `
+      <div class="flex-between card-flat" style="gap:10px;align-items:center">
+        <div class="flex-row" style="gap:10px;align-items:center;min-width:0;flex:1">
+          <span class="google-badge-icon" aria-hidden="true">${googleLogoSvg}</span>
+          <div style="min-width:0;flex:1">
+            <strong>${esc(tr("sync.title") || "Google Cloud Sync")}</strong>
+            <div class="small muted">${subHtml}</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="set-google-signin">${esc(isViMode ? "Đăng nhập" : "Sign In")}</button>
+      </div>
+    `;
+  }
+
+  function openGoogleSyncModal(onDone) {
+    const draw = () => {
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">${esc(tr("sync.title") || "Google Cloud Sync")}</h3>
+          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          ${renderSyncCardHtml()}
+        </div>
+        `,
+        (root) => {
+          const signInBtn = root.querySelector("#sync-signin-btn");
+          if (signInBtn && window.FitFirebaseSync) {
+            signInBtn.onclick = async () => {
+              await window.FitFirebaseSync.signInGoogle();
+              if (typeof onDone === "function") onDone();
+            };
+          }
+          const signOutBtn = root.querySelector("#sync-signout-btn");
+          if (signOutBtn && window.FitFirebaseSync) {
+            signOutBtn.onclick = async () => {
+              await window.FitFirebaseSync.signOutGoogle();
+              if (typeof onDone === "function") onDone();
+              else draw();
+            };
+          }
+          const syncNowBtn = root.querySelector("#sync-now-btn");
+          if (syncNowBtn && window.FitFirebaseSync) {
+            syncNowBtn.onclick = async () => {
+              syncNowBtn.disabled = true;
+              await window.FitFirebaseSync.syncNow();
+              syncNowBtn.disabled = false;
+              draw();
+            };
+          }
+        }
+      );
+    };
+    draw();
   }
 
   function openOnboardingModal() {
@@ -9938,7 +10047,7 @@
         <button class="icon-btn" data-close-modal>✕</button>
       </div>
       <div class="modal-body">
-        ${renderSyncCardHtml()}
+        ${renderGoogleSyncSettingsRowHtml(isViMode)}
         ${(() => {
           const st = window.FitStravaSync ? window.FitStravaSync.getStatus() : { connected: false, autoSync: false };
           const statusLbl = st.connected
@@ -10062,22 +10171,13 @@
       </div>
       `,
       (root) => {
-        const signInBtn = root.querySelector("#sync-signin-btn");
-        if (signInBtn && window.FitFirebaseSync) {
-          signInBtn.onclick = () => window.FitFirebaseSync.signInGoogle();
+        const googleSyncBtn = root.querySelector("#set-google-sync");
+        if (googleSyncBtn) {
+          googleSyncBtn.onclick = () => openGoogleSyncModal(() => openSettingsModal());
         }
-        const signOutBtn = root.querySelector("#sync-signout-btn");
-        if (signOutBtn && window.FitFirebaseSync) {
-          signOutBtn.onclick = () => window.FitFirebaseSync.signOutGoogle();
-        }
-        const syncNowBtn = root.querySelector("#sync-now-btn");
-        if (syncNowBtn && window.FitFirebaseSync) {
-          syncNowBtn.onclick = async () => {
-            syncNowBtn.disabled = true;
-            await window.FitFirebaseSync.syncNow();
-            syncNowBtn.disabled = false;
-            openSettingsModal();
-          };
+        const googleSignInBtn = root.querySelector("#set-google-signin");
+        if (googleSignInBtn && window.FitFirebaseSync) {
+          googleSignInBtn.onclick = () => window.FitFirebaseSync.signInGoogle();
         }
         const stravaBtn = root.querySelector("#set-strava");
         if (stravaBtn && window.FitStravaSync) {
@@ -10222,36 +10322,8 @@
       if (!document.hidden && getThemeMode() === "auto") applyTheme();
     });
     document.getElementById("btn-settings").onclick = openSettingsModal;
-    const openSyncModal = () => {
-      openModal(
-        `
-        <div class="modal-header">
-          <h3 class="modal-title">${esc(tr("sync.title") || "Google Cloud Sync")}</h3>
-          <button class="icon-btn" data-close-modal aria-label="Close">✕</button>
-        </div>
-        <div class="modal-body">
-          ${renderSyncCardHtml()}
-        </div>
-        `,
-        (root) => {
-          const signInBtn = root.querySelector("#sync-signin-btn");
-          if (signInBtn && window.FitFirebaseSync) signInBtn.onclick = () => window.FitFirebaseSync.signInGoogle();
-          const signOutBtn = root.querySelector("#sync-signout-btn");
-          if (signOutBtn && window.FitFirebaseSync) signOutBtn.onclick = () => window.FitFirebaseSync.signOutGoogle();
-          const syncNowBtn = root.querySelector("#sync-now-btn");
-          if (syncNowBtn && window.FitFirebaseSync) {
-            syncNowBtn.onclick = async () => {
-              syncNowBtn.disabled = true;
-              await window.FitFirebaseSync.syncNow();
-              syncNowBtn.disabled = false;
-              openSyncModal();
-            };
-          }
-        }
-      );
-    };
     const syncHeaderBtn = document.getElementById("btn-sync-status");
-    if (syncHeaderBtn) syncHeaderBtn.onclick = openSyncModal;
+    if (syncHeaderBtn) syncHeaderBtn.onclick = () => openGoogleSyncModal();
 
     // Handle Strava OAuth callback (1-time connect), silent offline retry queue & automatic 2-way Run Pull
     if (window.FitStravaSync) {
