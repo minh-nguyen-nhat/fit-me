@@ -223,7 +223,17 @@
     if (now - lastBackHandledAt < 80) return;
     lastBackHandledAt = now;
 
-    // 0. Hands-free guided warm-up / stretch runner, then overlays
+    // 0. Hands-free runners (interval, single-set, guided warm-up / stretch), then overlays
+    const givExit = document.querySelector("#guided-interval-root #giv-exit");
+    if (givExit) {
+      givExit.click();
+      return;
+    }
+    const shfExit = document.querySelector("#set-hf-root #shf-exit");
+    if (shfExit) {
+      shfExit.click();
+      return;
+    }
     if (ui.guided) {
       closeGuided(true);
       return;
@@ -262,7 +272,6 @@
       ui.workoutMinimized = true;
       renderWorkoutOverlay();
       updateActiveBanner();
-      toast("Workout minimized (tap top bar to resume)");
       return;
     }
     // 6. Report sub-tab History -> back to Overview
@@ -583,6 +592,43 @@
     const profW = state.nutrition && state.nutrition.profile && Number(state.nutrition.profile.weight_kg);
     return profW > 20 ? profW : 70;
   }
+  function getExerciseUnit(exerciseId) {
+    if (
+      exerciseId &&
+      state.exerciseUnits &&
+      (state.exerciseUnits[exerciseId] === "kg" || state.exerciseUnits[exerciseId] === "lb")
+    ) {
+      return state.exerciseUnits[exerciseId];
+    }
+    return (state.settings && state.settings.unit) || "kg";
+  }
+
+  function toggleExerciseUnit(exerciseId) {
+    if (!exerciseId) return (state.settings && state.settings.unit) || "kg";
+    if (!state.exerciseUnits || typeof state.exerciseUnits !== "object") state.exerciseUnits = {};
+    const cur = getExerciseUnit(exerciseId);
+    const next = cur === "kg" ? "lb" : "kg";
+    if (next === ((state.settings && state.settings.unit) || "kg")) {
+      delete state.exerciseUnits[exerciseId];
+    } else {
+      state.exerciseUnits[exerciseId] = next;
+    }
+    save();
+    return next;
+  }
+
+  function getActiveTimerResumeHandlers() {
+    if (!ui._resumeHandlers) ui._resumeHandlers = new Set();
+    return ui._resumeHandlers;
+  }
+
+  function notifyIfEnabled(title, body, opts = {}) {
+    if (state.settings && state.settings.notificationsEnabled === false) return;
+    if (Audio && typeof Audio.showNotification === "function") {
+      Audio.showNotification(title, body, opts);
+    }
+  }
+
   function getEffectiveLoadKg(ex, weightKg) {
     const w = Number(weightKg) || 0;
     if (isCalisthenicsEx(ex)) {
@@ -859,13 +905,22 @@
     const totalWorkRest = (wS + rS) * rN - rS;
     let idx = 0;
     let remaining = steps[0].secs;
+    let stepEndsAt = Date.now() + remaining * 1000;
     let paused = false;
     let handle = null;
     let wake = null;
-    try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((wl) => (wake = wl)).catch(() => {}); } catch {}
+    const reqWake = () => {
+      try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((wl) => (wake = wl)).catch(() => {}); } catch {}
+    };
+    reqWake();
+    pushBackGuard();
+    if (Audio && typeof Audio.startKeepAlive === "function") {
+      Audio.startKeepAlive({ title: meta.title || "Hands-Free Interval", artist: "Fit Me", duration: steps[0].secs, position: 0 });
+    }
 
     const cleanup = () => {
       if (handle) { clearInterval(handle); handle = null; }
+      getActiveTimerResumeHandlers().delete(syncWallClock);
       try { if (wake) wake.release(); } catch {}
       const old = document.getElementById("guided-interval-root");
       if (old) old.remove();
@@ -941,12 +996,16 @@
           openExerciseDetail(gx.id);
         };
       }
-      root.querySelector("#giv-pause").onclick = () => { paused = !paused; draw(); };
+      root.querySelector("#giv-pause").onclick = () => {
+        paused = !paused;
+        if (!paused) stepEndsAt = Date.now() + remaining * 1000;
+        draw();
+      };
       root.querySelector("#giv-prev").onclick = () => advance(-1);
       root.querySelector("#giv-next").onclick = () => advance(1);
     };
 
-    const advance = (dir) => {
+    const advance = (dir, carryOverMs = 0) => {
       const curStep = steps[idx];
       if (dir > 0 && curStep && curStep.kind === "work" && typeof meta.onRoundDone === "function") {
         meta.onRoundDone(curStep.round - 1);
@@ -955,32 +1014,49 @@
       if (next >= steps.length) {
         cleanup();
         if (state.settings.soundEnabled) Audio.playTimerDone();
-        toast("Interval complete!");
+        notifyIfEnabled("Fit Me", `${meta.title || "Hands-Free"} complete!`, { tag: "fitme-timer-done", renotify: true });
         if (onApplyTotal) onApplyTotal(totalWorkRest);
         else renderWorkoutOverlay();
-        return;
+        return true;
       }
       idx = Math.max(0, next);
-      remaining = steps[idx].secs;
-      if (state.settings.soundEnabled) {
+      stepEndsAt = Date.now() + steps[idx].secs * 1000 - carryOverMs;
+      remaining = Math.max(0, Math.ceil((stepEndsAt - Date.now()) / 1000));
+      if (state.settings.soundEnabled && carryOverMs < 1500) {
         if (steps[idx].kind === "work") Audio.playGo();
         else Audio.playBeep();
       }
-      draw();
+      if (carryOverMs < 1500) draw();
+      return false;
     };
 
-    if (state.settings.soundEnabled) Audio.playBeep();
-    draw();
-    handle = setInterval(() => {
+    let lastTickSec = remaining;
+    const syncWallClock = () => {
       if (paused) return;
-      remaining -= 1;
-      const step = steps[idx];
-      if (remaining > 0 && remaining <= 3 && state.settings.soundEnabled) {
-        Audio.playCountdownTick(remaining === 1);
+      if (document.visibilityState === "visible") reqWake();
+      const now = Date.now();
+      let step = steps[idx];
+      while (stepEndsAt <= now) {
+        const overshoot = now - stepEndsAt;
+        const finished = advance(1, overshoot);
+        if (finished) return;
+        step = steps[idx];
       }
-      if (remaining <= 0) {
-        advance(1);
-        return;
+      const nextRem = Math.max(0, Math.ceil((stepEndsAt - now) / 1000));
+      const changed = nextRem !== lastTickSec;
+      remaining = nextRem;
+      lastTickSec = nextRem;
+      if (changed && remaining > 0 && state.settings.soundEnabled) {
+        if (remaining <= 5) Audio.playCountdownTick(remaining);
+        else if (typeof Audio.playRunTick === "function") Audio.playRunTick(step.kind === "work");
+      }
+      if (Audio && typeof Audio.updateMediaSession === "function") {
+        Audio.updateMediaSession({
+          title: `${step.label} ${Storage.formatClock(remaining)} — ${meta.title || "Interval"}`,
+          artist: `Fit Me • Round ${step.round}/${rN}`,
+          duration: step.secs,
+          position: Math.max(0, step.secs - remaining),
+        });
       }
       const t = document.getElementById("giv-time");
       if (t) t.textContent = Storage.formatClock(remaining);
@@ -990,7 +1066,15 @@
         const frac = Math.max(0, Math.min(1, remaining / Math.max(1, step.secs)));
         ring.style.strokeDashoffset = String(circ * (1 - frac));
       }
-    }, 1000);
+    };
+
+    getActiveTimerResumeHandlers().add(syncWallClock);
+    if (state.settings.soundEnabled) {
+      if (steps[0].kind === "prep" && steps[0].secs <= 5) Audio.playCountdownTick(steps[0].secs);
+      else Audio.playBeep();
+    }
+    draw();
+    handle = setInterval(syncWallClock, 500);
   }
 
   function formatPrevSet(prev, unit) {
@@ -1332,12 +1416,27 @@
     );
   }
 
-  // Barbell & Dumbbell Plate Calculator (25, 20, 15, 10, 5, 2.5, 1.25 kg)
+  // Barbell & Dumbbell Plate Calculator (kg & lb)
   const PLATES_KG = [25, 20, 15, 10, 5, 2.5, 1.25];
   const DB_PLATES_KG = [10, 5, 2.5, 1.25];
+  const PLATES_LB = [45, 35, 25, 10, 5, 2.5];
+  const DB_PLATES_LB = [10, 5, 2.5, 1.25];
+  const TIMER_ICON_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/></svg>`;
+  const CHEVRON_EDIT_SVG = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity:0.72"><polyline points="6 9 12 15 18 9"/></svg>`;
+  const HISTORY_ICON_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>`;
+
+  function getBarWeightInUnit(barKg, unit) {
+    if (unit !== "lb") return barKg;
+    if (barKg === 0) return 0;
+    if (Math.abs(barKg - 20) < 0.2) return 45;
+    if (Math.abs(barKg - 15) < 0.2) return 35;
+    if (Math.abs(barKg - 10) < 0.2) return 25;
+    return Storage.fromKg(barKg, "lb");
+  }
+
   function plateClass(w) {
-    if (w === 25) return "p25kg";
-    if (w === 20) return "p20";
+    if (w >= 45 || w === 25) return "p25kg";
+    if (w === 35 || w === 20) return "p20";
     if (w === 15) return "p15";
     if (w === 10) return "p10";
     if (w === 5) return "p5";
@@ -1381,15 +1480,19 @@
     const wKg = firstActive ? Number(firstActive.weight) || 0 : 0;
     if (isBarbellLike(ex)) {
       const barKg = ex.equipment === "Smith Machine" ? 0 : Number(state.settings.barbellWeightKg ?? 20);
-      const { plates, remainder } = calcPlatesPerSide(wKg, barKg);
-      if (wKg <= barKg) {
-        return `Plates: Bar ${barKg}kg only`;
+      const isLb = unit === "lb";
+      const barDisp = getBarWeightInUnit(barKg, unit);
+      const targetDisp = isLb ? Storage.fromKg(wKg, "lb") : wKg;
+      const plateSet = isLb ? PLATES_LB : PLATES_KG;
+      const { plates, remainder } = calcPlatesPerSide(targetDisp, barDisp, plateSet);
+      if (targetDisp <= barDisp) {
+        return `Plates: Bar ${barDisp}${unit} only`;
       }
-      const grouped = PLATES_KG.map((p) => {
+      const grouped = plateSet.map((p) => {
         const n = plates.filter((x) => x === p).length;
         return n ? `${n > 1 ? n + "×" : ""}${p}` : "";
       }).filter(Boolean).join(" + ");
-      return `Plates/side (${barKg}kg bar): ${grouped || "0"}${remainder > 0.01 ? ` (+${remainder})` : ""}`;
+      return `Plates/side (${barDisp}${unit} bar): ${grouped || "0"}${remainder > 0.1 ? ` (+${remainder})` : ""}`;
     }
     if (isKettlebellLike(ex)) {
       const val = Storage.fromKg(wKg, unit);
@@ -1406,7 +1509,7 @@
     if (!wo) return;
     const entry = wo.entries[exIdx];
     const ex = getExerciseById(entry.exerciseId);
-    const unit = state.settings.unit;
+    const unit = getExerciseUnit(entry.exerciseId);
     const bellsKg = [4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40];
     let selectedKg = Number((entry.sets[setIdx] && entry.sets[setIdx].weight) || 12);
     let bellCount = 1;
@@ -1467,7 +1570,6 @@
             persistActiveWorkout();
             closeModal();
             renderWorkoutOverlay({ focusExIdx: exIdx });
-            toast(`Set ${setIdx + 1} updated to ${Storage.formatWeight(val, unit)}`);
           };
           root.querySelector("#kb-apply-all").onclick = () => {
             const val = selectedKg * bellCount;
@@ -1475,7 +1577,6 @@
             persistActiveWorkout();
             closeModal();
             renderWorkoutOverlay({ focusExIdx: exIdx });
-            toast(`Updated remaining sets to ${Storage.formatWeight(val, unit)}`);
           };
         }
       );
@@ -1489,7 +1590,7 @@
     if (r) r.remove();
   }
 
-  function openDurationPicker({ title = "Duration", hint = "", value = 60, max = 3600, min = 0, onApply }) {
+  function openDurationPicker({ title = "Duration", hint = "", value = 60, max = 3600, min = 0, onApply, secondaryLabel = "", onApplySecondary = null }) {
     closeDurationPicker();
     let total = Math.max(min, Math.min(max, Math.round(Number(value) || 0)));
     const root = document.createElement("div");
@@ -1513,14 +1614,19 @@
         <div class="dur-sheet">
           <h3 class="modal-title" style="margin:0">${esc(title)}</h3>
           ${hint ? `<p class="small muted" style="margin:0">${esc(hint)}</p>` : ""}
-          <div class="dur-cols">${col("h", h, "h")}<span class="dur-sep">:</span>${col("m", m, "min")}<span class="dur-sep">:</span>${col("s", sec, "sec")}</div>
+          <div class="dur-cols">${col("h", h, "hr")}<span class="dur-sep">:</span>${col("m", m, "min")}<span class="dur-sep">:</span>${col("s", sec, "sec")}</div>
           <div class="dur-total">${esc(Storage.formatSecs(total))}</div>
           <div class="dur-presets">
             ${presets.filter((x) => x <= max).map((x) => `<button type="button" class="filter-chip ${x === total ? "active" : ""}" data-dur-preset="${x}">${esc(Storage.formatSecs(x))}</button>`).join("")}
           </div>
+          ${
+            secondaryLabel && typeof onApplySecondary === "function"
+              ? `<button type="button" class="btn btn-secondary btn-sm btn-block" data-dur-secondary>${esc(secondaryLabel)}</button>`
+              : ""
+          }
           <div class="dur-actions">
             <button type="button" class="btn btn-secondary" data-dur-cancel>Cancel</button>
-            <button type="button" class="btn btn-primary" data-dur-ok>Set</button>
+            <button type="button" class="btn btn-primary" data-dur-ok>Apply</button>
           </div>
         </div>`;
       root.querySelectorAll("[data-dur-step]").forEach((b) => {
@@ -1546,6 +1652,14 @@
         closeDurationPicker();
         if (onApply) onApply(v);
       };
+      const secBtn = root.querySelector("[data-dur-secondary]");
+      if (secBtn && typeof onApplySecondary === "function") {
+        secBtn.onclick = () => {
+          const v = total;
+          closeDurationPicker();
+          onApplySecondary(v);
+        };
+      }
     };
     root.onclick = (e) => {
       if (e.target === root) closeDurationPicker();
@@ -1631,19 +1745,32 @@
     pushBackGuard();
 
     const root = document.getElementById("numpad-root");
+    const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+    const localizedLabel = isViMode && window.FitI18n ? window.FitI18n.translateText(label) : label;
+    const localizedUnit = isViMode
+      ? unitSuffix === "reps"
+        ? "lần"
+        : unitSuffix === "sets"
+          ? "set"
+          : unitSuffix
+      : unitSuffix;
     const stepLabel = step % 1 === 0 ? String(step) : String(step);
+    const isNegInit = String(buf).trim().startsWith("-") || Number(buf) < 0;
     const equipHtml = equipButton
-      ? `<button type="button" class="numpad-equip-btn" id="np-equip-btn">◎ ${esc(equipButton.label)}</button>`
+      ? `<button type="button" class="numpad-equip-btn" id="np-equip-btn">◎ ${esc(isViMode && window.FitI18n ? window.FitI18n.translateText(equipButton.label) : equipButton.label)}</button>`
       : allowNegative
-        ? `<button type="button" class="numpad-equip-btn" data-np="neg" title="Toggle +Weighted / -Assisted">± ${Number(buf) < 0 ? "Assisted" : "+Weight"}</button>`
+        ? `<div class="numpad-sign-seg" role="group" aria-label="${isViMode ? "Chế độ mức tạ" : "Weight mode"}">
+            <button type="button" class="numpad-sign-btn ${!isNegInit ? "active is-plus" : ""}" data-np-sign="plus">${isViMode ? "+ Đeo tạ" : "+ Weighted"}</button>
+            <button type="button" class="numpad-sign-btn ${isNegInit ? "active is-minus" : ""}" data-np-sign="minus">${isViMode ? "− Trợ lực" : "− Assisted"}</button>
+          </div>`
         : "";
 
     root.innerHTML = `
       <div class="numpad-sheet">
         <div class="numpad-head">
           <div class="numpad-meta">
-            <div class="numpad-label">${esc(label)}</div>
-            <div class="numpad-display" id="np-display">${esc(buf || "0")}${unitSuffix ? ` <span style="font-size:15px;color:var(--text-muted)">${esc(unitSuffix)}</span>` : ""}</div>
+            <div class="numpad-label">${esc(localizedLabel)}</div>
+            <div class="numpad-display" id="np-display">${esc(buf || "0")}${localizedUnit ? ` <span style="font-size:15px;color:var(--text-muted)">${esc(localizedUnit)}</span>` : ""}</div>
           </div>
           ${equipHtml}
         </div>
@@ -1666,17 +1793,27 @@
           <button type="button" class="numpad-key fn-key" data-np="clear">C</button>
           <button type="button" class="numpad-key" data-np="0">0</button>
           <button type="button" class="numpad-key fn-key" data-np="${allowDecimal ? "." : "00"}">${allowDecimal ? "." : "00"}</button>
-          <button type="button" class="numpad-key done-key" data-np="done">Done</button>
+          <button type="button" class="numpad-key done-key" data-np="done">${isViMode ? "Xong" : "Done"}</button>
         </div>
       </div>
     `;
     root.classList.remove("hidden");
 
+    const syncSignButtons = () => {
+      if (!allowNegative) return;
+      const neg = String(buf).trim().startsWith("-") || Number(buf) < 0;
+      const pBtn = root.querySelector('[data-np-sign="plus"]');
+      const mBtn = root.querySelector('[data-np-sign="minus"]');
+      if (pBtn) pBtn.className = `numpad-sign-btn ${!neg ? "active is-plus" : ""}`;
+      if (mBtn) mBtn.className = `numpad-sign-btn ${neg ? "active is-minus" : ""}`;
+    };
+
     const syncDisplay = () => {
       const disp = root.querySelector("#np-display");
       if (disp) {
-        disp.innerHTML = `${esc(buf || "0")}${unitSuffix ? ` <span style="font-size:15px;color:var(--text-muted)">${esc(unitSuffix)}</span>` : ""}`;
+        disp.innerHTML = `${esc(buf || "0")}${localizedUnit ? ` <span style="font-size:15px;color:var(--text-muted)">${esc(localizedUnit)}</span>` : ""}`;
       }
+      syncSignButtons();
       const num = Number(buf) || 0;
       if (inputEl) inputEl.value = buf === "" ? "0" : buf;
       if (onChange) onChange(num);
@@ -1711,6 +1848,20 @@
       };
     }
 
+    root.querySelectorAll("[data-np-sign]").forEach((btn) => {
+      btn.onclick = () => {
+        if (!allowNegative) return;
+        fresh = false;
+        const n = Math.abs(Number(buf) || 0);
+        if (btn.dataset.npSign === "minus") {
+          buf = n === 0 ? "-" : String(-n);
+        } else {
+          buf = n === 0 ? "0" : String(n);
+        }
+        syncDisplay();
+      };
+    });
+
     root.querySelectorAll("[data-np]").forEach((btn) => {
       btn.onclick = () => {
         const key = btn.dataset.np;
@@ -1725,12 +1876,6 @@
         } else if (key === "back") {
           fresh = false;
           buf = buf.slice(0, -1);
-        } else if (key === "neg" && allowNegative) {
-          fresh = false;
-          const n = Number(buf) || 0;
-          buf = n === 0 ? "-" : String(-n);
-          const negBtn = root.querySelector('[data-np="neg"]');
-          if (negBtn) negBtn.textContent = `± ${buf.startsWith("-") ? "Assisted" : "+Weight"}`;
         } else if (key === "plus") {
           fresh = false;
           const next = Math.round(((Number(buf) || 0) + step) * 100) / 100;
@@ -1970,11 +2115,6 @@
             save();
             closeModal();
             render();
-            toast(
-              isViMode
-                ? `Đã đổi nhãn "${sess.name}" sang ${diffLabel} (giữ nguyên sets/reps/tạ)`
-                : `Set "${sess.name}" to ${diffLabel} (kept your sets, reps & weights)`
-            );
           };
           root.querySelector("#diff-auto-tune").onclick = () => {
             tuneSessionDifficulty(sess, nextDiff);
@@ -2004,9 +2144,6 @@
     sess.restBetweenExSec = res.restBetweenExSec;
     sess.difficulty = overrideLevel || res.levels[disc] || res.levels.gym || "medium";
     save();
-    if (!silent) {
-      toast(`Tuned "${sess.name}" (${sess.difficulty.toUpperCase()})`);
-    }
   }
 
   function regenerateDefaultSession(sess, difficulty, silent = false) {
@@ -2019,7 +2156,6 @@
     if (!Array.isArray(sess.warmup) || !sess.warmup.length) sess.warmup = Defaults.getWarmupForFocus(sess.focus);
     if (!Array.isArray(sess.cooldown) || !sess.cooldown.length) sess.cooldown = Defaults.getStretchesForFocus(sess.focus);
     save();
-    if (!silent) toast(`Regenerated "${sess.name}" (${difficulty.toUpperCase()} • ${sess.exercises.length} exercises)`);
   }
 
   function openPlateCalculatorModal(exIdx, setIdx = 0) {
@@ -2028,21 +2164,30 @@
     const entry = wo.entries[exIdx];
     const ex = getExerciseById(entry.exerciseId);
     const isDB = isDumbbellLike(ex);
-    const unit = state.settings.unit;
+    const unit = getExerciseUnit(entry.exerciseId);
+    const isLb = unit === "lb";
     const curWeightKg = Number((entry.sets[setIdx] && entry.sets[setIdx].weight) || 0);
+    const curWeightUnit = isLb ? Storage.fromKg(curWeightKg, "lb") : curWeightKg;
 
-    let baseKg = isDB
+    const baseKgInit = isDB
       ? Number(state.settings.dumbbellHandleKg ?? 0)
       : ex && ex.equipment === "Smith Machine"
       ? 0
       : Number(state.settings.barbellWeightKg ?? 20);
+    let baseUnit = isDB
+      ? (isLb ? Math.round(Storage.fromKg(baseKgInit, "lb") * 2) / 2 : baseKgInit)
+      : getBarWeightInUnit(baseKgInit, unit);
 
-    const activePlates = isDB ? DB_PLATES_KG : PLATES_KG;
-    let { counts } = calcPlatesPerSide(curWeightKg, baseKg, activePlates);
+    const activePlates = isDB ? (isLb ? DB_PLATES_LB : DB_PLATES_KG) : (isLb ? PLATES_LB : PLATES_KG);
+    let { counts } = calcPlatesPerSide(curWeightUnit, baseUnit, activePlates);
+
+    function currentTotalUnit() {
+      const perSide = activePlates.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
+      return Math.round((baseUnit + perSide * 2) * 100) / 100;
+    }
 
     function currentTotalKg() {
-      const perSideKg = activePlates.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
-      return Math.round((baseKg + perSideKg * 2) * 100) / 100;
+      return isLb ? Storage.toKg(currentTotalUnit(), "lb") : currentTotalUnit();
     }
 
     function draw() {
@@ -2054,7 +2199,9 @@
       const leftPlates = [...plateList].reverse().map((p) => `<div class="bb-plate ${plateClass(p)}">${p}</div>`).join("");
       const rightPlates = plateList.map((p) => `<div class="bb-plate ${plateClass(p)}">${p}</div>`).join("");
       const perSideSum = activePlates.reduce((sum, p) => sum + (counts[p] || 0) * p, 0);
-      const basePresets = isDB ? [0, 1.5, 2, 2.5] : [20, 15, 10, 0];
+      const basePresets = isDB
+        ? (isLb ? [0, 2.5, 5] : [0, 1.5, 2, 2.5])
+        : (isLb ? [45, 35, 25, 0] : [20, 15, 10, 0]);
 
       openModal(
         `
@@ -2073,7 +2220,7 @@
             </div>
             <div class="kpi-card" style="text-align:center">
               <div class="kpi-label">${isDB ? "Both Hands (×2)" : "Each Side"}</div>
-              <div class="kpi-value" style="color:var(--sky)">${isDB ? Storage.formatWeight(totalKg * 2, unit) : `${perSideSum} kg`}</div>
+              <div class="kpi-value" style="color:var(--sky)">${isDB ? Storage.formatWeight(totalKg * 2, unit) : `${perSideSum} ${unit}`}</div>
             </div>
           </div>
 
@@ -2090,13 +2237,13 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">${isDB ? "Adjustable Handle Weight (kg)" : "Bar Weight (kg)"}</label>
+            <label class="form-label">${isDB ? `Adjustable Handle Weight (${unit})` : `Bar Weight (${unit})`}</label>
             <div class="preset-pills">
               ${basePresets
                 .map(
                   (bw) =>
-                    `<button type="button" class="btn ${baseKg === bw ? "btn-primary" : "btn-secondary"} btn-sm" data-bar-wt="${bw}">${
-                      bw === 0 ? "0 kg" : `${bw} kg`
+                    `<button type="button" class="btn ${baseUnit === bw ? "btn-primary" : "btn-secondary"} btn-sm" data-bar-wt="${bw}">${
+                      bw === 0 ? `0 ${unit}` : `${bw} ${unit}`
                     }</button>`
                 )
                 .join("")}
@@ -2105,7 +2252,7 @@
 
           <div class="form-group">
             <div class="flex-between">
-              <label class="form-label">Plates per side (kg)</label>
+              <label class="form-label">Plates per side (${unit})</label>
               <button type="button" class="btn btn-secondary btn-sm" id="pc-clear">Clear plates</button>
             </div>
             <div class="plate-grid">
@@ -2116,8 +2263,8 @@
                     <span class="plate-disc-tag ${plateClass(p)}">${p}</span>
                     <span class="plate-count-num">${n}×</span>
                     <div class="plate-step-btns">
-                      <button type="button" data-pl-dec="${p}" aria-label="Remove ${p}kg">−</button>
-                      <button type="button" data-pl-inc="${p}" aria-label="Add ${p}kg">+</button>
+                      <button type="button" data-pl-dec="${p}" aria-label="Remove ${p}${unit}">−</button>
+                      <button type="button" data-pl-inc="${p}" aria-label="Add ${p}${unit}">+</button>
                     </div>
                   </div>
                 `;
@@ -2133,9 +2280,10 @@
         (root) => {
           root.querySelectorAll("[data-bar-wt]").forEach((b) => {
             b.onclick = () => {
-              baseKg = Number(b.dataset.barWt);
-              if (isDB) state.settings.dumbbellHandleKg = baseKg;
-              else if (ex && ex.equipment === "Barbell") state.settings.barbellWeightKg = baseKg;
+              baseUnit = Number(b.dataset.barWt);
+              const saveKg = isLb ? (baseUnit === 45 ? 20 : baseUnit === 35 ? 15 : baseUnit === 25 ? 10 : Storage.toKg(baseUnit, "lb")) : baseUnit;
+              if (isDB) state.settings.dumbbellHandleKg = saveKg;
+              else if (ex && ex.equipment === "Barbell") state.settings.barbellWeightKg = saveKg;
               save();
               draw();
             };
@@ -2164,7 +2312,6 @@
             persistActiveWorkout();
             closeModal();
             renderWorkoutOverlay({ focusExIdx: exIdx });
-            toast(`Set ${setIdx + 1} updated to ${Storage.formatWeight(tot, unit)}`);
           };
           root.querySelector("#pc-apply-all").onclick = () => {
             const tot = currentTotalKg();
@@ -2174,7 +2321,6 @@
             persistActiveWorkout();
             closeModal();
             renderWorkoutOverlay({ focusExIdx: exIdx });
-            toast(`Updated remaining sets to ${Storage.formatWeight(tot, unit)}`);
           };
         }
       );
@@ -2624,7 +2770,6 @@
             plan.schedule[d].splice(i, 1);
             save();
             render();
-            toast(isVi ? `Đã gỡ khỏi ${DAYS_SHORT[d]}` : `Removed session from ${DAYS_SHORT[d]}`);
           },
         });
       };
@@ -2693,7 +2838,6 @@
                 save();
                 closeModal();
                 render();
-                toast("Plan deleted");
               },
             });
           };
@@ -2705,7 +2849,6 @@
           if (existing) {
             existing.name = name;
             existing.goal = goal;
-            toast("Plan updated");
           } else {
             const np = {
               id: Storage.uid("plan"),
@@ -2716,7 +2859,6 @@
             };
             state.plans.push(np);
             state.settings.activePlanId = np.id;
-            toast(`Created "${name}"`);
           }
           save();
           closeModal();
@@ -2763,7 +2905,6 @@
             save();
             closeModal();
             render();
-            toast(`Added to ${DAYS_FULL[dayIdx]}`);
           };
         });
         root.querySelector("#btn-sched-create-sess").onclick = () => {
@@ -3003,7 +3144,6 @@
         s.isFavorite = !s.isFavorite;
         save();
         render();
-        toast(s.isFavorite ? `★ Added "${s.name}" to Favorites` : `Removed "${s.name}" from Favorites`);
       };
     });
     container.querySelectorAll("[data-start-session]").forEach((b) => (b.onclick = () => startWorkout(b.dataset.startSession)));
@@ -3019,7 +3159,6 @@
         state.sessions.push(copy);
         save();
         render();
-        toast(`Duplicated "${src.name}"`);
       };
     });
     container.querySelectorAll("[data-del-session]").forEach((b) => {
@@ -3040,7 +3179,6 @@
             });
             save();
             render();
-            toast("Session deleted");
           },
         });
       };
@@ -3056,7 +3194,6 @@
             state.workoutHistory = state.workoutHistory.filter((w) => w.id !== b.dataset.delWo);
             save();
             render();
-            toast("Workout log removed");
           },
         });
       };
@@ -3138,7 +3275,6 @@
               exercises.forEach((e) => {
                 if (e.supersetGroup === g) delete e.supersetGroup;
               });
-              toast(`Ungrouped Superset ${g}`);
               onApply();
               closeModal();
             };
@@ -3158,7 +3294,6 @@
             remaining.slice(0, firstPos).forEach((x) => exercises.push(x));
             picked.forEach((x) => exercises.push(x));
             remaining.slice(firstPos).forEach((x) => exercises.push(x));
-            toast(`Created Superset ${label} (${picked.length} exercises)`);
             closeModal();
             onApply();
           };
@@ -3290,7 +3425,6 @@
               save();
               render();
               draw();
-              toast(`Added "${cloned.name}" (${cloned.difficulty.toUpperCase()})`);
             };
           });
         }
@@ -3362,6 +3496,7 @@
         .map((cfg, idx) => {
           ensureSetWeights(cfg);
           const ex = getExerciseById(cfg.exerciseId);
+          const exUnit = getExerciseUnit(cfg.exerciseId);
           const isRun = isRunningEx(ex);
           const isTread = isTreadmillEx(ex);
           const rDef = isRun ? getRunningDefaults(ex) : null;
@@ -3397,7 +3532,7 @@
               (wtKg, sIdx) => `
               <label class="set-wt-pill">
                 <span>S${sIdx + 1}</span>
-                <input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(wtKg || 0, unit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
+                <input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(wtKg || 0, exUnit)}" data-set-wt="${idx}:${sIdx}" aria-label="Set ${sIdx + 1} weight"/>
               </label>`
             )
             .join("");
@@ -3488,8 +3623,8 @@
                           ? `<label>Time<input type="number" data-dur min="5" max="3600" value="${cfg.targetSec || 45}" data-cfg="${idx}:targetSec"/></label>`
                           : `<label>Reps<input type="text" inputmode="none" readonly class="numpad-field" value="${cfg.targetReps || 10}" data-cfg="${idx}:targetReps"/></label>`
                       }
-                      <label>Base (${unit})<input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(cfg.targetWeight || 0, unit)}" data-cfg="${idx}:targetWeight"/></label>
-                      ${inSsBlock ? "" : `<label>Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}`
+                      <label>Base (${exUnit})<input type="text" inputmode="none" readonly class="numpad-field" value="${Storage.fromKg(cfg.targetWeight || 0, exUnit)}" data-cfg="${idx}:targetWeight"/></label>
+                      ${inSsBlock ? "" : `<label>Set Rest<input type="number" data-dur min="0" step="15" value="${cfg.restSec ?? 60}" data-cfg="${idx}:restSec"/></label>`}`
                 }
               </div>
               ${
@@ -3497,12 +3632,12 @@
                   ? `<div class="set-weights-strip">
                       <div class="set-weights-head">
                         <span>Pace ≈ <strong style="color:var(--accent)" data-pace-lbl="${idx}">${formatPaceFromKph(cfg.targetSpeedKph ?? rDef.speedKph)}</strong> • ~<strong data-dist-lbl="${idx}">${formatKm(calcEntryDistanceKm([{ speedKph: cfg.targetSpeedKph ?? rDef.speedKph, durationSec: cfg.targetSec || rDef.sec }]))}</strong>${isTread ? ` • Incline <strong data-incline-lbl="${idx}">${cfg.targetInclinePct ?? rDef.inclinePct}%</strong>` : ""}</span>
-                        ${isTread ? (inSsBlock ? "" : `<button type="button" class="inline-rest-link" data-sb-tread-rest="${idx}">Rest: ${Storage.formatSecs(cfg.restSec ?? 60)} ✎</button>`) : `<span class="muted">Outdoor</span>`}
+                        ${isTread ? (inSsBlock ? "" : `<button type="button" class="inline-rest-link is-rest-editable" data-sb-tread-rest="${idx}">${TIMER_ICON_SVG}<span>Set Rest: <strong>${Storage.formatSecs(cfg.restSec ?? 60)}</strong></span>${CHEVRON_EDIT_SVG}</button>`) : `<span class="muted">Outdoor</span>`}
                       </div>
                     </div>`
                   : `<div class="set-weights-strip">
                       <div class="set-weights-head">
-                        <span>Weight per set (${unit})</span>
+                        <span class="flex-row" style="gap:6px;align-items:center">Weight per set <button type="button" class="wo-unit-pill ${exUnit !== unit ? "is-override" : ""}" data-sb-ex-unit="${esc(cfg.exerciseId)}" title="Switch weight unit for this exercise">${exUnit.toUpperCase()} ⇄</button></span>
                         <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;min-height:22px" data-sync-wt="${idx}">Fill from S1</button>
                       </div>
                       <div class="set-weights-grid">${setWeightPills}</div>
@@ -3624,8 +3759,8 @@
             <button type="button" class="sb-meta-pill ${showFocusPicker ? "active" : ""}" id="sb-focus-toggle">
               Focus: <strong>${esc(focusSummary)}</strong> ${showFocusPicker ? "▴" : "▾"}
             </button>
-            <button type="button" class="sb-meta-pill" id="sb-rest-between-btn">
-              Rest: <strong>${Storage.formatSecs(draft.restBetweenExSec ?? 90)}</strong> ✎
+            <button type="button" class="sb-meta-pill" id="sb-rest-between-btn" style="display:inline-flex;align-items:center;gap:5px">
+              ${TIMER_ICON_SVG}<span>Between Ex: <strong>${Storage.formatSecs(draft.restBetweenExSec ?? 90)}</strong></span>${CHEVRON_EDIT_SVG}
             </button>
           </div>
           ${
@@ -3864,7 +3999,6 @@
               const pk = b.dataset.sbDrillReset;
               draft[pk] = getCombinedDrillsForFocus(draft.focusAreas, pk);
               mobilityCustomized = false;
-              toast(`Reset ${pk === "warmup" ? "Warm-Up" : "Stretching"} for ${draft.focusAreas.join(", ")}`);
               draw();
             };
           });
@@ -3878,7 +4012,6 @@
               if (!Array.isArray(draft[pk])) draft[pk] = [];
               draft[pk].push(item);
               mobilityCustomized = true;
-              toast(`Added ${item.name}`);
               draw();
             };
           });
@@ -3893,7 +4026,6 @@
               if (!Array.isArray(draft[pk])) draft[pk] = [];
               draft[pk].push(Defaults.enrichDrill({ name, durationSec: sec, tip: "Custom mobility drill" }, pk));
               mobilityCustomized = true;
-              toast(`Added "${name}"`);
               draw();
             };
           });
@@ -3934,7 +4066,6 @@
                   draft.cooldown = JSON.parse(JSON.stringify(tpl.cooldown || getCombinedDrillsForFocus(draft.focusAreas, "cooldown")));
                   builderTab = "setup";
                   draw();
-                  toast(`Loaded template "${tpl.name}"`);
                 },
               });
             };
@@ -3954,7 +4085,6 @@
                   const disc = getSessionDiscipline(draft);
                   draft.difficulty = res.levels[disc] || adv.level || "medium";
                   draw();
-                  toast(`Auto-tuned ${draft.exercises.length} exercises for ${getActiveGoalId().replace("_", " ")}`);
                 },
                 {
                   title: "Auto-Tune Session",
@@ -3975,17 +4105,33 @@
             restBetweenBtn.onclick = () => {
               openDurationPicker({
                 title: "Rest Between Exercises",
-                hint: draft.name || "Session default",
+                hint: "Applies when switching exercises. Use the button below to also apply to every exercise's set rest.",
                 value: draft.restBetweenExSec ?? 90,
                 min: 0,
                 max: 600,
                 onApply: (sec) => {
                   draft.restBetweenExSec = sec;
-                  restBetweenBtn.innerHTML = `Rest: <strong>${Storage.formatSecs(sec)}</strong> ✎`;
+                  restBetweenBtn.innerHTML = `${TIMER_ICON_SVG}<span>Between Ex: <strong>${Storage.formatSecs(sec)}</strong></span>${CHEVRON_EDIT_SVG}`;
+                },
+                secondaryLabel: "Also apply to all exercises' sets",
+                onApplySecondary: (sec) => {
+                  draft.restBetweenExSec = sec;
+                  (draft.exercises || []).forEach((cfg) => {
+                    cfg.restSec = sec;
+                  });
+                  draw();
                 },
               });
             };
           }
+          root.querySelectorAll("[data-sb-ex-unit]").forEach((btn) => {
+            btn.onclick = (e) => {
+              e.stopPropagation();
+              const exId = btn.dataset.sbExUnit;
+              const nextU = toggleExerciseUnit(exId);
+              draw();
+            };
+          });
           const compactToggle = root.querySelector("#sb-compact-toggle");
           if (compactToggle) compactToggle.onclick = () => { compactReorder = !compactReorder; draw(); };
 
@@ -4076,7 +4222,6 @@
                 if (ex.countType === "timer") entry.targetSec = 45;
                 else entry.targetReps = 10;
                 draft.exercises.push(entry);
-                toast(`Added ${ex.name}`);
                 const tabBtn = root.querySelector('[data-sb-tab="setup"]');
                 if (tabBtn) tabBtn.textContent = `Session (${draft.exercises.length})`;
                 refreshPicker(r);
@@ -4107,7 +4252,6 @@
                 onApply: (sec) => {
                   members.forEach((m) => (m.supersetRestSec = sec));
                   draw();
-                  toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
                 },
               });
             };
@@ -4122,7 +4266,6 @@
                 ensureSetWeights(m);
               });
               draw();
-              toast(`Synced Superset ${grp} to ${maxSets} sets`);
             };
           });
           root.querySelectorAll("[data-sb-ss-round]").forEach((b) => {
@@ -4141,7 +4284,6 @@
                   // Keep every member synced so round rest is always consistent
                   members.forEach((m) => (m.restSec = sec));
                   draw();
-                  toast(`Superset ${grp} rest after round: ${Storage.formatSecs(sec)}`);
                 },
               });
             };
@@ -4156,7 +4298,6 @@
                 }
               });
               draw();
-              toast(`Ungrouped Superset ${grp}`);
             };
           });
           bindDragReorder(root, ".builder-ex-row", (fromIdx, toIdx) => {
@@ -4235,16 +4376,17 @@
                   },
                 });
               } else if (field === "targetWeight") {
+                const exUnit = getExerciseUnit(cfg.exerciseId);
                 openNumpad({
-                  label: `${exName} • Base Weight (${unit})`,
+                  label: `${exName} • Base Weight (${exUnit})`,
                   value: inp.value,
-                  unitSuffix: unit,
+                  unitSuffix: exUnit,
                   allowDecimal: true,
-                  step: unit === "lb" ? 5 : 2.5,
+                  step: exUnit === "lb" ? 5 : 2.5,
                   inputEl: inp,
                   onDone: (num) => {
                     const v = Math.max(0, Number(num) || 0);
-                    const kg = Storage.toKg(v, unit);
+                    const kg = Storage.toKg(v, exUnit);
                     cfg.targetWeight = kg;
                     ensureSetWeights(cfg);
                     cfg.setWeights = cfg.setWeights.map(() => kg);
@@ -4313,7 +4455,7 @@
                 max: 600,
                 onApply: (sec) => {
                   cfg.restSec = sec;
-                  btn.textContent = `Rest: ${Storage.formatSecs(sec)} ✎`;
+                  btn.innerHTML = `${TIMER_ICON_SVG}<span>Set Rest: <strong>${Storage.formatSecs(sec)}</strong></span>${CHEVRON_EDIT_SVG}`;
                 },
               });
             };
@@ -4326,17 +4468,18 @@
               const cfg = draft.exercises[i];
               if (!cfg) return;
               const ex = getExerciseById(cfg.exerciseId);
+              const exUnit = getExerciseUnit(cfg.exerciseId);
               openNumpad({
-                label: `${ex ? ex.name : "Exercise"} • Set ${sIdx + 1} (${unit})`,
+                label: `${ex ? ex.name : "Exercise"} • Set ${sIdx + 1} (${exUnit})`,
                 value: inp.value,
-                unitSuffix: unit,
+                unitSuffix: exUnit,
                 allowDecimal: true,
-                step: unit === "lb" ? 5 : 2.5,
+                step: exUnit === "lb" ? 5 : 2.5,
                 inputEl: inp,
                 onDone: (num) => {
                   const v = Math.max(0, Number(num) || 0);
                   ensureSetWeights(cfg);
-                  cfg.setWeights[sIdx] = Storage.toKg(v, unit);
+                  cfg.setWeights[sIdx] = Storage.toKg(v, exUnit);
                   cfg.targetWeight = cfg.setWeights[0] || 0;
                   inp.value = String(v);
                 },
@@ -4347,12 +4490,12 @@
             btn.onclick = () => {
               const i = Number(btn.dataset.syncWt);
               const cfg = draft.exercises[i];
+              const exUnit = getExerciseUnit(cfg.exerciseId);
               ensureSetWeights(cfg);
               const firstKg = cfg.setWeights[0] || 0;
               cfg.setWeights = cfg.setWeights.map(() => firstKg);
               cfg.targetWeight = firstKg;
               draw();
-              toast(`All sets set to ${Storage.formatWeight(firstKg, unit)}`);
             };
           });
           root.querySelector("#sb-save").onclick = () => {
@@ -4372,13 +4515,11 @@
             const discMeta = DISCIPLINE_META[draft.discipline] || DISCIPLINE_META.gym;
             if (existing) {
               Object.assign(existing, draft);
-              toast(`Updated "${draft.name}"`);
             } else {
               state.sessions.unshift(draft);
               if (ui.trainingDiscipline !== "all" && ui.trainingDiscipline !== draft.discipline) {
                 ui.trainingDiscipline = "all";
               }
-              toast(`Created "${draft.name}" (${discMeta.icon} ${discMeta.short}) — pinned at top`);
             }
             save();
             closeModal();
@@ -4949,7 +5090,6 @@
                   state.customExercises = state.customExercises.filter((c) => c.id !== ex.id);
                   save();
                   render();
-                  toast("Custom exercise deleted");
                 },
               });
             };
@@ -5048,7 +5188,6 @@
             existing.pattern = Illu.inferPattern(name, focusArea);
             if (prep) existing.preparation = prep;
             existing.notes = notes;
-            toast(`Updated "${name}"`);
           } else {
             const newEx = {
               id: Storage.uid("custom-ex"),
@@ -5071,7 +5210,6 @@
               isCustom: true,
             };
             state.customExercises.unshift(newEx);
-            toast(`Added "${name}" to Exercises`);
           }
           save();
           closeModal();
@@ -5271,7 +5409,6 @@
             save();
             closeModal();
             render();
-            toast("Workout log updated");
           };
         }
       );
@@ -5622,7 +5759,6 @@
           state.weightLog = state.weightLog.filter((w) => !w.isDemo);
           save();
           render();
-          toast("Cleared demo data");
         };
       }
       const openStravaResyncModal = (woObj, initialRes) => {
@@ -5844,7 +5980,6 @@
                 if (ui.expandedHistoryId === b.dataset.histDel) ui.expandedHistoryId = null;
                 save();
                 render();
-                toast("Workout log removed");
               },
             });
           };
@@ -6219,7 +6354,6 @@
         state.weightLog.push(...demo.weights);
         save();
         render();
-        toast("Loaded sample workout & weight history");
       };
     }
     const clearDemo = document.getElementById("btn-clear-demo");
@@ -6229,7 +6363,6 @@
         state.weightLog = state.weightLog.filter((w) => !w.isDemo);
         save();
         render();
-        toast("Cleared demo data");
       };
     }
 
@@ -6267,7 +6400,6 @@
       });
       save();
       render();
-      toast(`Logged ${val} ${unit}`);
     };
 
     document.getElementById("btn-set-goal-wt").onclick = () => {
@@ -6286,7 +6418,6 @@
           else if (!isNaN(Number(trimmed)) && Number(trimmed) > 0) state.settings.targetWeight = Storage.toKg(Number(trimmed), unit);
           save();
           render();
-          toast("Target weight updated");
         },
       });
     };
@@ -6296,7 +6427,6 @@
         state.weightLog = state.weightLog.filter((x) => x.id !== b.dataset.delWt);
         save();
         render();
-        toast("Weight entry deleted");
       };
     });
   }
@@ -6423,7 +6553,6 @@
       persistActiveWorkout();
       renderWorkoutOverlay({ focusExIdx: ui.activeWorkout.entries.length - 1 });
       updateActiveBanner();
-      toast(`Added ${ex.name} to active workout`);
       return;
     }
     stopRestTimer();
@@ -6444,7 +6573,6 @@
     ensureWorkoutTick();
     renderWorkoutOverlay({ focusExIdx: 0 });
     updateActiveBanner();
-    toast(`Started ${ex.name}`);
   }
 
   function openQuickStandaloneExercisePicker() {
@@ -6638,6 +6766,9 @@
       pushBackGuard();
       persistActiveWorkout();
       ensureWorkoutTick();
+      if (Audio && typeof Audio.startKeepAlive === "function") {
+        Audio.startKeepAlive({ title: sess.name, artist: "Fit Me • Active Workout" });
+      }
       renderWorkoutOverlay();
       updateActiveBanner();
       if (!ui.activeWorkout.advisoryAcked && getWorkoutAdvisoryData(ui.activeWorkout).hasAny) {
@@ -6763,23 +6894,55 @@
       renderWorkoutOverlay();
       return;
     }
-    ui.restTimer = { remaining: secs, total: secs, upNext, handle: null };
-    ui.restTimer.handle = setInterval(() => {
+    const endsAt = Date.now() + secs * 1000;
+    const wo = ui.activeWorkout;
+    const nextExObj =
+      wo && upNext && upNext.exIdx != null && wo.entries[upNext.exIdx]
+        ? getExerciseById(wo.entries[upNext.exIdx].exerciseId)
+        : null;
+    const nextName = nextExObj ? nextExObj.name : (wo && wo.sessionName) || "Next Set";
+
+    if (Audio && typeof Audio.startKeepAlive === "function") {
+      Audio.startKeepAlive({
+        title: `Rest ${Storage.formatClock(secs)} — ${nextName}`,
+        artist: (upNext && upNext.label) || "Fit Me",
+        duration: secs,
+        position: 0,
+      });
+    }
+
+    let lastRestSec = secs;
+    const syncRestClock = () => {
       if (!ui.restTimer) return;
-      ui.restTimer.remaining -= 1;
+      const rem = Math.max(0, Math.ceil((ui.restTimer.endsAt - Date.now()) / 1000));
+      const changed = rem !== lastRestSec;
+      ui.restTimer.remaining = rem;
+      lastRestSec = rem;
       updateRestOverlayTick();
-      // Countdown ticks for the last 5 seconds of rest
-      if (ui.restTimer.remaining > 0 && ui.restTimer.remaining <= 5 && state.settings.soundEnabled) {
-        Audio.playCountdownTick(ui.restTimer.remaining === 1);
+      if (Audio && typeof Audio.updateMediaSession === "function") {
+        Audio.updateMediaSession({
+          title: `Rest ${Storage.formatClock(rem)} — ${nextName}`,
+          artist: (upNext && upNext.label) || "Fit Me",
+          duration: ui.restTimer.total,
+          position: Math.max(0, ui.restTimer.total - rem),
+        });
       }
-      if (ui.restTimer.remaining <= 0) {
+      if (changed && rem > 0 && state.settings.soundEnabled) {
+        if (rem <= 5) Audio.playCountdownTick(rem);
+        else if (typeof Audio.playRunTick === "function") Audio.playRunTick(false);
+      }
+      if (rem <= 0) {
         const focusExIdx = ui.restTimer.upNext && ui.restTimer.upNext.exIdx != null ? ui.restTimer.upNext.exIdx : ui.lastFocusExIdx;
         stopRestTimer();
         if (state.settings.soundEnabled) Audio.playGo();
-        toast("Rest complete — go crush the next set!");
+        notifyIfEnabled("Rest Complete! 💪", `Up next: ${nextName}`, { tag: "fitme-timer-done", renotify: true });
         renderWorkoutOverlay({ focusExIdx });
       }
-    }, 1000);
+    };
+
+    ui.restTimer = { remaining: secs, total: secs, endsAt, upNext, handle: null, syncFn: syncRestClock };
+    getActiveTimerResumeHandlers().add(syncRestClock);
+    ui.restTimer.handle = setInterval(syncRestClock, 500);
     renderWorkoutOverlay();
   }
 
@@ -6798,6 +6961,7 @@
 
   function stopRestTimer() {
     if (ui.restTimer && ui.restTimer.handle) clearInterval(ui.restTimer.handle);
+    if (ui.restTimer && ui.restTimer.syncFn) getActiveTimerResumeHandlers().delete(ui.restTimer.syncFn);
     ui.restTimer = null;
   }
 
@@ -6839,17 +7003,29 @@
     let phase = prepSecs > 0 ? "prep" : "work"; // prep | work
     let remaining = phase === "prep" ? prepSecs : workSecs;
     let total = remaining;
+    let phaseEndsAt = Date.now() + remaining * 1000;
     let paused = false;
     let wake = null;
 
-    if (navigator.wakeLock && navigator.wakeLock.request) {
-      navigator.wakeLock.request("screen").then((w) => (wake = w)).catch(() => {});
+    const reqWake = () => {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        navigator.wakeLock.request("screen").then((w) => (wake = w)).catch(() => {});
+      }
+    };
+    reqWake();
+    pushBackGuard();
+    if (Audio && typeof Audio.startKeepAlive === "function") {
+      Audio.startKeepAlive({ title: `${ex ? ex.name : "Set Timer"} — Set ${setIdx + 1}`, artist: "Fit Me", duration: total, position: 0 });
     }
-    if (phase === "work" && state.settings.soundEnabled) Audio.playGo();
+    if (state.settings.soundEnabled) {
+      if (phase === "work") Audio.playGo();
+      else if (phase === "prep" && remaining <= 5) Audio.playCountdownTick(remaining);
+    }
 
     const cleanup = () => {
       if (handle) clearInterval(handle);
       handle = null;
+      getActiveTimerResumeHandlers().delete(tick);
       try { if (wake) wake.release(); } catch {}
       const old = document.getElementById("set-hf-root");
       if (old) old.remove();
@@ -6861,13 +7037,13 @@
       entry.sets[setIdx].completed = true;
       persistActiveWorkout();
       if (state.settings.soundEnabled) Audio.playTimerDone();
+      notifyIfEnabled("Set Complete! ✓", `${ex ? ex.name : "Timer"} — Set ${setIdx + 1} done`, { tag: "fitme-timer-done", renotify: true });
       try { if (navigator.vibrate) navigator.vibrate([260, 120, 260, 120, 320]); } catch {}
       const upNext = computeUpNext(wo, exIdx, setIdx);
       if (upNext.type === "done") {
         toast("All sets complete! Tap Finish to save.");
         renderWorkoutOverlay({ focusExIdx: exIdx });
       } else {
-        toast(`${ex ? ex.name : "Timer"} — Set ${setIdx + 1} done!`);
         startRestTimer(upNext.restSec, upNext);
       }
     };
@@ -6939,14 +7115,11 @@
         cleanup();
         renderWorkoutOverlay({ focusExIdx: exIdx });
       };
-      root.querySelector("#shf-pause").onclick = () => {
-        paused = !paused;
-        draw();
-      };
       root.querySelector("#shf-restart").onclick = () => {
         phase = prepSecs > 0 ? "prep" : "work";
         remaining = phase === "prep" ? prepSecs : workSecs;
         total = remaining;
+        phaseEndsAt = Date.now() + remaining * 1000;
         paused = false;
         draw();
       };
@@ -6955,16 +7128,25 @@
           phase = "work";
           remaining = workSecs;
           total = workSecs;
+          phaseEndsAt = Date.now() + workSecs * 1000;
           if (state.settings.soundEnabled) Audio.playGo();
           draw();
         } else {
           completeSet();
         }
       };
+      const pauseBtn = root.querySelector("#shf-pause");
+      if (pauseBtn) {
+        pauseBtn.onclick = () => {
+          paused = !paused;
+          if (!paused) phaseEndsAt = Date.now() + remaining * 1000;
+          draw();
+        };
+      }
       const minus = root.querySelector("#shf-minus");
-      if (minus) minus.onclick = () => { remaining = Math.max(1, remaining - 15); draw(); };
+      if (minus) minus.onclick = () => { remaining = Math.max(1, remaining - 15); phaseEndsAt = Date.now() + remaining * 1000; draw(); };
       const plus = root.querySelector("#shf-plus");
-      if (plus) plus.onclick = () => { remaining += 15; total = Math.max(total, remaining); draw(); };
+      if (plus) plus.onclick = () => { remaining += 15; total = Math.max(total, remaining); phaseEndsAt = Date.now() + remaining * 1000; draw(); };
       root.querySelectorAll("[data-shf-prep]").forEach((pb) => {
         pb.onclick = () => {
           const val = Number(pb.dataset.shfPrep);
@@ -6976,24 +7158,46 @@
       syncBodyScrollLock();
     };
 
+    let lastSetSec = remaining;
     const tick = () => {
       if (paused) return;
-      remaining -= 1;
-      if (remaining > 0 && remaining <= 3 && state.settings.soundEnabled) {
-        Audio.playBeep();
-      }
-      if (remaining <= 0) {
+      if (document.visibilityState === "visible") reqWake();
+      const now = Date.now();
+      if (phaseEndsAt <= now) {
+        const overshoot = now - phaseEndsAt;
         if (phase === "prep") {
           phase = "work";
-          remaining = workSecs;
           total = workSecs;
-          if (state.settings.soundEnabled) Audio.playGo();
+          phaseEndsAt = Date.now() + workSecs * 1000 - overshoot;
+          remaining = Math.max(0, Math.ceil((phaseEndsAt - Date.now()) / 1000));
+          if (remaining <= 0) {
+            completeSet();
+            return;
+          }
+          if (state.settings.soundEnabled && overshoot < 1500) Audio.playGo();
           try { if (navigator.vibrate) navigator.vibrate(140); } catch {}
           draw();
+          return;
         } else {
           completeSet();
+          return;
         }
-        return;
+      }
+      const nextRem = Math.max(0, Math.ceil((phaseEndsAt - now) / 1000));
+      const changed = nextRem !== lastSetSec;
+      remaining = nextRem;
+      lastSetSec = nextRem;
+      if (changed && remaining > 0 && state.settings.soundEnabled) {
+        if (remaining <= 5) Audio.playCountdownTick(remaining);
+        else if (typeof Audio.playRunTick === "function") Audio.playRunTick(phase === "work");
+      }
+      if (Audio && typeof Audio.updateMediaSession === "function") {
+        Audio.updateMediaSession({
+          title: `${phase === "prep" ? "Get Ready" : ex ? ex.name : "Hold"} ${Storage.formatClock(remaining)}`,
+          artist: `Fit Me • Set ${setIdx + 1}/${entry.sets.length}`,
+          duration: total,
+          position: Math.max(0, total - remaining),
+        });
       }
       const tEl = document.getElementById("shf-time");
       if (tEl) tEl.textContent = Storage.formatClock(remaining);
@@ -7008,8 +7212,9 @@
       }
     };
 
+    getActiveTimerResumeHandlers().add(tick);
     draw();
-    let handle = setInterval(tick, 1000);
+    let handle = setInterval(tick, 500);
   }
 
   // Replace / Add Warm-Up or Stretch drill mid-workout & save to session (#5)
@@ -7047,9 +7252,6 @@
       }
       closeModal();
       renderWorkoutOverlay();
-      toast(
-        `${drillIdx != null ? "Swapped to" : "Added"} ${enriched.name}${saveToSession ? " (saved for next time)" : ""}`
-      );
     }
 
     function renderHits(root) {
@@ -7154,7 +7356,6 @@
             }
             closeModal();
             renderWorkoutOverlay();
-            toast(`Removed ${existingDrill.name}`);
           };
         }
         renderHits(root);
@@ -7383,7 +7584,6 @@
           draft.exercises[exIdx] = next;
           close();
           if (onDone) onDone();
-          toast(sameMech ? `Replaced with ${newEx.name} — kept weight & reps` : `Replaced with ${newEx.name} — kept weight`);
         };
       });
     };
@@ -7498,12 +7698,6 @@
 
           closeModal();
           renderWorkoutOverlay();
-          const keptNote = sameMechanism ? " — kept weight & reps" : " — kept weight";
-          toast(
-            saveToSession
-              ? `Replaced with ${newEx.name}${keptNote} (saved)`
-              : `Replaced with ${newEx.name}${keptNote}`
-          );
         };
       });
     }
@@ -7679,34 +7873,69 @@
     const drills = idxs.map((i) => wo[phaseKey].drills[i]);
     const steps = buildGuidedSteps(phaseKey, drills, restSec).map((st) => ({ ...st, realIdx: idxs[st.drillIdx] }));
     if (!steps.length) return;
-    ui.guided = { phaseKey, steps, i: 0, remaining: steps[0].secs, paused: false, handle: null };
+    ui.guided = {
+      phaseKey,
+      steps,
+      i: 0,
+      remaining: steps[0].secs,
+      stepEndsAt: Date.now() + steps[0].secs * 1000,
+      lastSec: steps[0].secs,
+      restSec,
+      paused: false,
+      handle: null,
+    };
     pushBackGuard();
     try {
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then((l) => (ui.guided && (ui.guided.wake = l))).catch(() => {});
     } catch {}
-    ui.guided.handle = setInterval(guidedTick, 1000);
-    if (state.settings.soundEnabled && steps[0].kind === "work") Audio.playGo();
+    if (Audio && typeof Audio.startKeepAlive === "function") {
+      Audio.startKeepAlive({ title: phaseKey === "warmup" ? "Hands-Free Warm-Up" : "Hands-Free Stretching", artist: "Fit Me", duration: steps[0].secs, position: 0 });
+    }
+    getActiveTimerResumeHandlers().add(guidedTick);
+    ui.guided.handle = setInterval(guidedTick, 500);
+    if (state.settings.soundEnabled) {
+      if (steps[0].kind === "work") Audio.playGo();
+      else if (steps[0].kind === "prep" && steps[0].secs <= 5) Audio.playCountdownTick(steps[0].secs);
+    }
     drawGuided();
   }
 
   function guidedTick() {
     const g = ui.guided;
     if (!g || g.paused) return;
-    g.remaining -= 1;
-    const step = g.steps[g.i];
-    if (g.remaining > 0 && g.remaining <= 3 && state.settings.soundEnabled) {
-      Audio.playCountdownTick(g.remaining === 1);
+    if (document.visibilityState === "visible" && !g.wake) {
+      try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then((l) => (ui.guided && (ui.guided.wake = l))).catch(() => {}); } catch {}
     }
-    if (g.remaining <= 0) {
-      guidedAdvance(1);
-      return;
+    const now = Date.now();
+    while (ui.guided && ui.guided.stepEndsAt <= now) {
+      const overshoot = now - ui.guided.stepEndsAt;
+      const done = guidedAdvance(1, overshoot);
+      if (done) return;
+    }
+    if (!ui.guided) return;
+    const step = g.steps[g.i];
+    const nextRem = Math.max(0, Math.ceil((g.stepEndsAt - now) / 1000));
+    const changed = nextRem !== g.lastSec;
+    g.remaining = nextRem;
+    g.lastSec = nextRem;
+    if (changed && g.remaining > 0 && state.settings.soundEnabled) {
+      if (g.remaining <= 5) Audio.playCountdownTick(g.remaining);
+      else if (typeof Audio.playRunTick === "function") Audio.playRunTick(step.kind === "work");
+    }
+    if (Audio && typeof Audio.updateMediaSession === "function") {
+      Audio.updateMediaSession({
+        title: `${step.label} ${Storage.formatClock(g.remaining)}`,
+        artist: `Fit Me • ${g.phaseKey === "warmup" ? "Warm-Up" : "Stretching"}`,
+        duration: step.secs,
+        position: Math.max(0, step.secs - g.remaining),
+      });
     }
     updateGuidedTick(step);
   }
 
-  function guidedAdvance(dir) {
+  function guidedAdvance(dir, carryOverMs = 0) {
     const g = ui.guided;
-    if (!g) return;
+    if (!g) return true;
     const wo = ui.activeWorkout;
     const cur = g.steps[g.i];
     if (dir > 0 && cur.kind === "work" && cur.last && wo) {
@@ -7717,28 +7946,43 @@
     const next = g.i + dir;
     if (next >= g.steps.length) {
       finishGuided();
-      return;
+      return true;
     }
     g.i = Math.max(0, next);
-    g.remaining = g.steps[g.i].secs;
+    g.stepEndsAt = Date.now() + g.steps[g.i].secs * 1000 - carryOverMs;
+    g.remaining = Math.max(0, Math.ceil((g.stepEndsAt - Date.now()) / 1000));
+    g.lastSec = g.remaining;
     const ns = g.steps[g.i];
-    if (state.settings.soundEnabled) {
+    if (state.settings.soundEnabled && carryOverMs < 1500) {
       if (ns.kind === "work") Audio.playGo();
       else Audio.playBeep();
     }
-    drawGuided();
+    if (carryOverMs < 1500) drawGuided();
+    return false;
   }
 
   function finishGuided() {
     const g = ui.guided;
     if (!g) return;
     const pk = g.phaseKey;
+    const transitionRest = Number(g.restSec) || 0;
     closeGuided(false);
     if (state.settings.soundEnabled) Audio.playTimerDone();
-    toast(pk === "warmup" ? "Warm-up complete — time to lift!" : "Stretching complete — great job!");
+    notifyIfEnabled("Fit Me", pk === "warmup" ? "Warm-up complete — time to lift!" : "Stretching complete — great job!", { tag: "fitme-timer-done", renotify: true });
     const wo = ui.activeWorkout;
     if (wo && wo[pk]) wo[pk].drills.forEach((d) => (d.completed = true));
     persistActiveWorkout();
+    if (pk === "warmup" && wo && wo.entries && wo.entries.length > 0 && transitionRest > 0) {
+      startRestTimer(transitionRest, {
+        type: "exercise",
+        exIdx: 0,
+        setIdx: 0,
+        isBetweenEx: true,
+        restSec: transitionRest,
+        label: "UP NEXT • EXERCISE 1",
+      });
+      return;
+    }
     renderWorkoutOverlay(pk === "warmup" ? { focusExIdx: 0 } : {});
   }
 
@@ -7746,6 +7990,7 @@
     const g = ui.guided;
     if (g) {
       if (g.handle) clearInterval(g.handle);
+      getActiveTimerResumeHandlers().delete(guidedTick);
       try {
         if (g.wake) g.wake.release();
       } catch {}
@@ -7863,6 +8108,10 @@
     }
     root.querySelector("#gd-pause").onclick = () => {
       g.paused = !g.paused;
+      if (!g.paused) {
+        g.stepEndsAt = Date.now() + g.remaining * 1000;
+        g.lastSec = g.remaining;
+      }
       drawGuided();
     };
     root.querySelector("#gd-skip").onclick = () => guidedAdvance(1);
@@ -7870,6 +8119,8 @@
       // restart current step if it has progressed, otherwise go to previous step
       if (g.remaining < step.secs - 1) {
         g.remaining = step.secs;
+        g.lastSec = step.secs;
+        g.stepEndsAt = Date.now() + step.secs * 1000;
         drawGuided();
       } else guidedAdvance(-1);
     };
@@ -7888,12 +8139,13 @@
       const nextEntry = wo.entries[t.upNext.exIdx];
       const nextEx = nextEntry ? getExerciseById(nextEntry.exerciseId) : null;
       const nextSet = nextEntry && nextEntry.sets[t.upNext.setIdx];
+      const nextUnit = nextEntry ? getExerciseUnit(nextEntry.exerciseId) : unit;
       let targetStr = "";
       if (nextSet) {
         targetStr =
           nextEntry.countType === "timer"
-            ? `Set ${t.upNext.setIdx + 1} • ${Storage.formatSecs(nextSet.durationSec)} hold${nextSet.weight > 0 ? ` @ ${Storage.formatWeight(nextSet.weight, unit)}` : ""}`
-            : `Set ${t.upNext.setIdx + 1} • ${nextSet.weight > 0 ? Storage.formatWeight(nextSet.weight, unit) : "Bodyweight"} × ${nextSet.reps} reps`;
+            ? `Set ${t.upNext.setIdx + 1} • ${Storage.formatSecs(nextSet.durationSec)} hold${nextSet.weight > 0 ? ` @ ${Storage.formatWeight(nextSet.weight, nextUnit)}` : ""}`
+            : `Set ${t.upNext.setIdx + 1} • ${nextSet.weight > 0 ? Storage.formatWeight(nextSet.weight, nextUnit) : "Bodyweight"} × ${nextSet.reps} reps`;
       }
       upNextHtml = `
         <div class="rest-up-next">
@@ -7957,6 +8209,7 @@
     const exCards = wo.entries
       .map((entry, exIdx) => {
         const ex = getExerciseById(entry.exerciseId);
+        const exUnit = getExerciseUnit(entry.exerciseId);
         const isRun = isRunningEx(ex);
         const isTread = isTreadmillEx(ex);
         const isCalis = isCalisthenicsEx(ex);
@@ -7965,11 +8218,11 @@
         const ssCol = entry.supersetGroup ? getSupersetColor(entry.supersetGroup) : "";
         const nextEntry = wo.entries[exIdx + 1];
         const sameSupersetNext = entry.supersetGroup && nextEntry && nextEntry.supersetGroup === entry.supersetGroup;
-        const plateHint = isRun ? "" : formatPlateHint(ex, entry, unit);
+        const plateHint = isRun ? "" : formatPlateHint(ex, entry, exUnit);
         const paceHint = isRun && entry.sets[0] ? formatPaceFromKph(entry.sets[0].speedKph ?? rDef.speedKph) : "";
         const distHint = isRun ? formatKm(calcEntryDistanceKm(entry.sets)) : "";
         const exRec = getExerciseRecords(entry.exerciseId);
-        const progHint = getProgressionHint(ex, entry, unit);
+        const progHint = getProgressionHint(ex, entry, exUnit);
         const lastNote = getExerciseLastNote(entry.exerciseId);
 
         const rows = entry.sets
@@ -8008,11 +8261,11 @@
                 </div>
               `;
             }
-            const wtDisp = isCalis ? formatCalisWeightInput(st.weight || 0, unit) : Storage.fromKg(st.weight || 0, unit);
+            const wtDisp = isCalis ? formatCalisWeightInput(st.weight || 0, exUnit) : Storage.fromKg(st.weight || 0, exUnit);
             return `
               <div class="wo-set-row ${st.completed ? "done" : ""}">
                 ${setNumBtn}
-                <span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, unit)}</span>
+                <span class="wo-prev-cell" title="Last logged">${formatPrevSet(st.prev, exUnit)}</span>
                 <input type="text" inputmode="none" readonly class="wo-set-input numpad-field" value="${wtDisp}" data-wo-wt="${exIdx}:${sIdx}" aria-label="${isCalis ? "Added or assisted weight" : "Weight"}"/>
                 ${
                   isTimer
@@ -8098,7 +8351,7 @@
           : "";
         const betweenExConnector =
           !sameSupersetNext && exIdx < wo.entries.length - 1
-            ? `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest>Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec ?? 90)} ✎</button></div>`
+            ? `<div class="ex-rest-connector"><button type="button" class="ex-rest-pill" data-edit-between-rest title="Tap to edit rest between exercises">${TIMER_ICON_SVG}<span>Rest between exercises: <strong>${Storage.formatSecs(wo.restBetweenExSec ?? 90)}</strong></span>${CHEVRON_EDIT_SVG}</button></div>`
             : "";
 
         return `
@@ -8138,9 +8391,9 @@
                       <div class="wo-meta-chips">
                         ${plateHint ? `<button type="button" class="plate-hint-btn" data-open-plates="${exIdx}">◎ ${esc(plateHint)}</button>` : ""}
                         ${isRun ? `<button type="button" class="inline-rest-link" data-wo-pace-calc="${exIdx}">Pace ≈ <strong style="color:var(--accent)" data-wo-pace="${exIdx}">${paceHint}</strong> ⇄</button><button type="button" class="inline-rest-link" data-wo-interval="${exIdx}">⏱ Interval</button>` : ""}
-                        ${!inSsBlock ? `<button type="button" class="inline-rest-link" data-wo-set-rest="${exIdx}">Rest: ${Storage.formatSecs(entry.restSec)} ✎</button>` : ""}
-                        <button type="button" class="inline-rest-link wo-history-pill" data-wo-history="${esc(entry.exerciseId)}" title="View exercise history &amp; 1RM trend">📈 History</button>
-                        <button type="button" class="inline-rest-link ${entry.note || lastNote ? "has-note" : ""}" data-wo-note-toggle="${exIdx}" style="display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Note</button>
+                        ${!inSsBlock ? `<button type="button" class="inline-rest-link is-rest-editable" data-wo-set-rest="${exIdx}" title="Tap to edit rest between sets">${TIMER_ICON_SVG}<span>Set Rest: <strong>${Storage.formatSecs(entry.restSec)}</strong></span>${CHEVRON_EDIT_SVG}</button>` : ""}
+                        <button type="button" class="inline-rest-link wo-history-pill" data-wo-history="${esc(entry.exerciseId)}" title="View exercise history &amp; 1RM trend">${HISTORY_ICON_SVG}<span>History</span></button>
+                        <button type="button" class="inline-rest-link ${entry.note || lastNote ? "has-note" : ""}" data-wo-note-toggle="${exIdx}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span>Note</span></button>
                       </div>
                     </div>
                     ${progHint ? `<div class="prog-hint-pill">↗ ${esc(progHint)}</div>` : ""}
@@ -8157,7 +8410,7 @@
                           ? isTread
                             ? `<span style="text-align:center">KPH</span><span style="text-align:center">INCL %</span><span style="text-align:center">Time</span>`
                             : `<span style="text-align:center">Prev</span><span style="text-align:center">KPH</span><span style="text-align:center">Time</span>`
-                          : `<span style="text-align:center">Prev</span><span style="text-align:center">${isCalis ? `+${unit.toUpperCase()}` : unit.toUpperCase()}</span><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
+                          : `<span style="text-align:center">Prev</span><button type="button" class="wo-unit-pill ${exUnit !== unit ? "is-override" : ""}" data-wo-ex-unit="${esc(entry.exerciseId)}" title="Tap to switch kg / lb for this exercise">${isCalis ? `+${exUnit.toUpperCase()}` : exUnit.toUpperCase()} ⇄</button><span style="text-align:center">${isTimer ? "Timer" : "Reps"}</span>`
                       }
                       <span style="text-align:center">RPE</span>
                       <span style="text-align:center">✓</span>
@@ -8315,7 +8568,9 @@
           stopRestTimer();
           stopSetTimer();
           if (ui.phaseTimer && ui.phaseTimer.handle) clearInterval(ui.phaseTimer.handle);
+          if (ui.phaseTimer && ui.phaseTimer.syncFn) getActiveTimerResumeHandlers().delete(ui.phaseTimer.syncFn);
           ui.phaseTimer = null;
+          if (Audio && typeof Audio.stopKeepAlive === "function") Audio.stopKeepAlive();
           closeNumpad();
           clearInterval(ui.workoutTickHandle);
           ui.activeWorkout = null;
@@ -8337,20 +8592,38 @@
       if (sess) sess.restBetweenExSec = clean;
       persistActiveWorkout();
       ov.querySelectorAll("[data-edit-between-rest]").forEach((el) => {
-        el.textContent = `Rest between exercises: ${Storage.formatSecs(clean)} ✎`;
+        el.innerHTML = `${TIMER_ICON_SVG}<span>Rest between exercises: <strong>${Storage.formatSecs(clean)}</strong></span>${CHEVRON_EDIT_SVG}`;
       });
     };
     const inlineRest = ov.querySelector("#wo-between-rest-in");
     const openBetweenRestPicker = () =>
       openDurationPicker({
         title: "Rest Between Exercises",
-        hint: "Applies automatically after finishing the last set of an exercise.",
+        hint: "Applies after finishing an exercise. Tap the button below to also apply to every exercise's set rest.",
         value: wo.restBetweenExSec ?? 90,
         max: 3600,
         onApply: (sec) => {
           saveBetweenRest(sec);
           if (inlineRest) inlineRest.value = Storage.formatSecs(wo.restBetweenExSec);
-          toast(`Rest between exercises: ${Storage.formatSecs(wo.restBetweenExSec)}`);
+        },
+        secondaryLabel: "Also apply to all exercises' sets",
+        onApplySecondary: (sec) => {
+          saveBetweenRest(sec);
+          const clean = wo.restBetweenExSec;
+          wo.entries.forEach((en) => {
+            en.restSec = clean;
+          });
+          const sess = getSessionById(wo.sessionId);
+          if (sess && sess.exercises) {
+            sess.restBetweenExSec = clean;
+            sess.exercises.forEach((c) => {
+              c.restSec = clean;
+            });
+            save();
+          }
+          persistActiveWorkout();
+          if (inlineRest) inlineRest.value = Storage.formatSecs(clean);
+          renderWorkoutOverlay();
         },
       });
     if (inlineRest) {
@@ -8360,6 +8633,7 @@
     // Warm-up & Stretching phase handlers
     const stopPhaseTimer = () => {
       if (ui.phaseTimer && ui.phaseTimer.handle) clearInterval(ui.phaseTimer.handle);
+      if (ui.phaseTimer && ui.phaseTimer.syncFn) getActiveTimerResumeHandlers().delete(ui.phaseTimer.syncFn);
       ui.phaseTimer = null;
     };
     ov.querySelectorAll("[data-phase-guide]").forEach((b) => {
@@ -8395,7 +8669,6 @@
         stopPhaseTimer();
         wo[pk].skipped = true;
         persistActiveWorkout();
-        toast(pk === "warmup" ? "Warm-Up skipped" : "Stretching skipped");
         renderWorkoutOverlay(pk === "warmup" ? { focusExIdx: 0 } : {});
       };
     });
@@ -8441,20 +8714,46 @@
         }
         stopPhaseTimer();
         const d = wo[pk].drills[idx];
-        ui.phaseTimer = { phaseKey: pk, idx, remaining: d.durationSec || 30, handle: null };
-        ui.phaseTimer.handle = setInterval(() => {
-          ui.phaseTimer.remaining -= 1;
+        const dur = Math.max(5, Number(d.durationSec) || 30);
+        const endsAt = Date.now() + dur * 1000;
+        if (Audio && typeof Audio.startKeepAlive === "function") {
+          Audio.startKeepAlive({ title: d.name || "Drill Timer", artist: "Fit Me", duration: dur, position: 0 });
+        }
+        if (state.settings.soundEnabled) Audio.playGo();
+        let lastPhaseSec = dur;
+        const syncPhase = () => {
+          if (!ui.phaseTimer) return;
+          const rem = Math.max(0, Math.ceil((ui.phaseTimer.endsAt - Date.now()) / 1000));
+          const changed = rem !== lastPhaseSec;
+          ui.phaseTimer.remaining = rem;
+          lastPhaseSec = rem;
           const btnEl = ov.querySelector(`[data-phase-timer="${pk}:${idx}"]`);
-          if (btnEl) btnEl.textContent = `⏸ ${Storage.formatSecs(ui.phaseTimer.remaining)}`;
-          if (ui.phaseTimer.remaining <= 0) {
+          if (btnEl) btnEl.textContent = `⏸ ${Storage.formatSecs(rem)}`;
+          if (changed && rem > 0 && state.settings.soundEnabled) {
+            if (rem <= 5) Audio.playCountdownTick(rem);
+            else if (typeof Audio.playRunTick === "function") Audio.playRunTick(true);
+          }
+          if (Audio && typeof Audio.updateMediaSession === "function") {
+            Audio.updateMediaSession({
+              title: `${d.name || "Drill"} • ${Storage.formatSecs(rem)}`,
+              artist: "Fit Me",
+              duration: dur,
+              position: Math.max(0, dur - rem),
+            });
+          }
+          if (rem <= 0) {
             d.completed = true;
             stopPhaseTimer();
             persistActiveWorkout();
             if (state.settings.soundEnabled) Audio.playTimerDone();
+            notifyIfEnabled("Drill Complete ✓", d.name || "Move to the next drill", { tag: "fitme-timer-done", renotify: true });
             const allDone = wo[pk].drills.every((x) => x.completed);
             renderWorkoutOverlay(pk === "warmup" && allDone ? { focusExIdx: 0 } : {});
           }
-        }, 1000);
+        };
+        ui.phaseTimer = { phaseKey: pk, idx, remaining: dur, endsAt, handle: null, syncFn: syncPhase };
+        getActiveTimerResumeHandlers().add(syncPhase);
+        ui.phaseTimer.handle = setInterval(syncPhase, 500);
         renderWorkoutOverlay();
       };
     });
@@ -8483,7 +8782,6 @@
             }
             persistActiveWorkout();
             renderWorkoutOverlay();
-            toast(`Superset ${grp} rest between exercises: ${Storage.formatSecs(sec)}`);
           },
         });
       };
@@ -8511,7 +8809,6 @@
         }
         persistActiveWorkout();
         renderWorkoutOverlay();
-        toast(`Synced Superset ${grp} to ${maxSets} sets`);
       };
     });
     ov.querySelectorAll("[data-wo-ss-ungroup]").forEach((b) => {
@@ -8535,7 +8832,6 @@
         }
         persistActiveWorkout();
         renderWorkoutOverlay();
-        toast(`Ungrouped Superset ${grp}`);
       };
     });
     ov.querySelectorAll("[data-wo-set-rest]").forEach((b) => {
@@ -8554,13 +8850,14 @@
             entry.restSec = sec;
             const sess = getSessionById(wo.sessionId);
             if (sess && sess.exercises) {
-              const cfg = sess.exercises.find((c) => c.exerciseId === entry.exerciseId);
+              const cfg =
+                (sess.exercises[eI] && sess.exercises[eI].exerciseId === entry.exerciseId && sess.exercises[eI]) ||
+                sess.exercises.find((c) => c.exerciseId === entry.exerciseId);
               if (cfg) cfg.restSec = sec;
               save();
             }
             persistActiveWorkout();
-            renderWorkoutOverlay();
-            toast(`Rest updated to ${Storage.formatSecs(sec)}`);
+            renderWorkoutOverlay({ focusExIdx: eI });
           },
         });
       };
@@ -8582,6 +8879,51 @@
         renderWorkoutOverlay();
       };
     });
+    // Helper: after a hands-free exercise finishes all its sets, auto-trigger transition rest to the next exercise
+    const finishHandsFreeExercise = (eI) => {
+      const entry = wo.entries[eI];
+      persistActiveWorkout();
+      if (!entry) {
+        renderWorkoutOverlay();
+        return;
+      }
+      const allDone = entry.sets.length > 0 && entry.sets.every((s) => s.completed);
+      if (!allDone) {
+        renderWorkoutOverlay({ focusExIdx: eI });
+        return;
+      }
+      if (!ui.woExpandedEx) ui.woExpandedEx = {};
+      if (entry.supersetGroup) {
+        const groupIdx = wo.entries
+          .map((en, gi) => (en.supersetGroup === entry.supersetGroup ? gi : -1))
+          .filter((gi) => gi >= 0);
+        if (groupIdx.every((gi) => wo.entries[gi].sets.every((s) => s.completed))) {
+          groupIdx.forEach((gi) => { ui.woExpandedEx[gi] = false; });
+        }
+      } else {
+        ui.woExpandedEx[eI] = false;
+      }
+      const lastSetIdx = Math.max(0, entry.sets.length - 1);
+      const upNext = computeUpNext(wo, eI, lastSetIdx);
+      if (upNext && upNext.exIdx != null) {
+        ui.woExpandedEx[upNext.exIdx] = true;
+        const nextSs = wo.entries[upNext.exIdx] && wo.entries[upNext.exIdx].supersetGroup;
+        if (nextSs) {
+          wo.entries.forEach((en, gi) => {
+            if (en.supersetGroup === nextSs) ui.woExpandedEx[gi] = true;
+          });
+        }
+      }
+      if (upNext.type === "done") {
+        toast("All sets complete! Tap Finish to save.");
+        renderWorkoutOverlay({ focusExIdx: eI });
+      } else if (upNext.restSec > 0) {
+        startRestTimer(upNext.restSec, upNext);
+      } else {
+        renderWorkoutOverlay({ focusExIdx: upNext.exIdx != null ? upNext.exIdx : eI });
+      }
+    };
+
     ov.querySelectorAll("[data-wo-quick-run]").forEach((btn) => {
       btn.onclick = (e) => {
         e.stopPropagation();
@@ -8601,8 +8943,7 @@
         const inc = firstSet.inclinePct;
         const sub = spd ? `${spd} kph${inc != null ? ` • ${inc}%` : ""}` : "";
         launchGuidedInterval(wS, rS, rN, () => {
-          persistActiveWorkout();
-          renderWorkoutOverlay({ focusExIdx: eI });
+          finishHandsFreeExercise(eI);
         }, {
           title: ex ? ex.name : "Running Interval",
           sub,
@@ -8633,8 +8974,7 @@
         const rS = Math.max(0, Number(entry.restSec ?? 60));
         const rN = targetIdx.length;
         launchGuidedInterval(wS, rS, rN, () => {
-          persistActiveWorkout();
-          renderWorkoutOverlay({ focusExIdx: eI });
+          finishHandsFreeExercise(eI);
         }, {
           title: ex ? ex.name : "Timed Exercise",
           sub: `${rN} set${rN > 1 ? "s" : ""} • ${Storage.formatSecs(wS)} hold`,
@@ -8773,8 +9113,6 @@
         st.tag = order[(cur + 1) % order.length];
         persistActiveWorkout();
         renderWorkoutOverlay();
-        const label = st.tag === "W" ? "Warm-up (excluded from volume/PR)" : st.tag === "D" ? "Drop set" : st.tag === "F" ? "Failure set" : "Normal set";
-        toast(`Set ${sI + 1}: ${label}`);
       };
     });
     ov.querySelectorAll("[data-wo-note-toggle]").forEach((btn) => {
@@ -8830,9 +9168,8 @@
           if (entry.sets[0]) {
             entry.sets[0].durationSec = totalSec;
             persistActiveWorkout();
-            renderWorkoutOverlay();
-            toast(`Set duration updated to ${Storage.formatSecs(totalSec)}`);
           }
+          finishHandsFreeExercise(eI);
         }, {
           title: ex ? ex.name : "Running Interval",
           sub,
@@ -8889,11 +9226,22 @@
         });
       };
     });
+    ov.querySelectorAll("[data-wo-ex-unit]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const exId = btn.dataset.woExUnit;
+        const card = btn.closest("[data-ex-card]");
+        const focusExIdx = card ? Number(card.dataset.exCard) : ui.lastFocusExIdx;
+        const nextU = toggleExerciseUnit(exId);
+        renderWorkoutOverlay({ focusExIdx });
+      };
+    });
     ov.querySelectorAll("[data-wo-wt]").forEach((inp) => {
       inp.onclick = () => {
         const [eI, sI] = inp.dataset.woWt.split(":").map(Number);
         ui.lastFocusExIdx = eI;
         const ex = getExerciseById(wo.entries[eI].exerciseId);
+        const exUnit = getExerciseUnit(wo.entries[eI].exerciseId);
         const equipButton = isBarbellLike(ex)
           ? { label: "Barbell Plates", onClick: () => openPlateCalculatorModal(eI, sI) }
           : isDumbbellLike(ex)
@@ -8903,29 +9251,29 @@
           : null;
 
         const isCalis = isCalisthenicsEx(ex);
-        const rawCur = Storage.fromKg((wo.entries[eI].sets[sI] && wo.entries[eI].sets[sI].weight) || 0, unit);
+        const rawCur = Storage.fromKg((wo.entries[eI].sets[sI] && wo.entries[eI].sets[sI].weight) || 0, exUnit);
         openNumpad({
           label: isCalis
             ? `${ex ? ex.name : ""} • Set ${sI + 1} (+Weighted / -Assisted)`
             : `${ex ? ex.name : ""} • Set ${sI + 1} Weight`,
           value: String(rawCur),
-          unitSuffix: unit,
+          unitSuffix: exUnit,
           allowDecimal: true,
           allowNegative: isCalis,
-          step: unit === "lb" ? 5 : 2.5,
+          step: exUnit === "lb" ? 5 : 2.5,
           inputEl: inp,
           equipButton,
           onChange: (num) => {
-            wo.entries[eI].sets[sI].weight = Storage.toKg(num, unit);
-            if (isCalis) inp.value = formatCalisWeightInput(wo.entries[eI].sets[sI].weight, unit);
+            wo.entries[eI].sets[sI].weight = Storage.toKg(num, exUnit);
+            if (isCalis) inp.value = formatCalisWeightInput(wo.entries[eI].sets[sI].weight, exUnit);
             persistActiveWorkout();
             const card = ov.querySelector(`[data-ex-card="${eI}"]`);
             const hintBtn = card && card.querySelector("[data-open-plates]");
-            if (hintBtn && ex) hintBtn.textContent = `◎ ${formatPlateHint(ex, wo.entries[eI], unit)}`;
+            if (hintBtn && ex) hintBtn.textContent = `◎ ${formatPlateHint(ex, wo.entries[eI], exUnit)}`;
           },
           onDone: (num) => {
-            wo.entries[eI].sets[sI].weight = Storage.toKg(num, unit);
-            if (isCalis) inp.value = formatCalisWeightInput(wo.entries[eI].sets[sI].weight, unit);
+            wo.entries[eI].sets[sI].weight = Storage.toKg(num, exUnit);
+            if (isCalis) inp.value = formatCalisWeightInput(wo.entries[eI].sets[sI].weight, exUnit);
             persistActiveWorkout();
           },
         });
@@ -9024,13 +9372,19 @@
     });
     const rm = ov.querySelector("#rest-minus");
     if (rm) rm.onclick = () => {
-      ui.restTimer.remaining = Math.max(1, ui.restTimer.remaining - 15);
+      if (!ui.restTimer) return;
+      const nextRem = Math.max(1, ui.restTimer.remaining - 15);
+      ui.restTimer.remaining = nextRem;
+      ui.restTimer.endsAt = Date.now() + nextRem * 1000;
       updateRestOverlayTick();
     };
     const rp = ov.querySelector("#rest-plus");
     if (rp) rp.onclick = () => {
-      ui.restTimer.remaining += 15;
-      ui.restTimer.total = Math.max(ui.restTimer.total, ui.restTimer.remaining);
+      if (!ui.restTimer) return;
+      const nextRem = ui.restTimer.remaining + 15;
+      ui.restTimer.remaining = nextRem;
+      ui.restTimer.endsAt = Date.now() + nextRem * 1000;
+      ui.restTimer.total = Math.max(ui.restTimer.total, nextRem);
       updateRestOverlayTick();
     };
     const rs = ov.querySelector("#rest-skip");
@@ -9104,7 +9458,6 @@
           persistActiveWorkout();
           closeModal();
           renderWorkoutOverlay({ focusExIdx: wo.entries.length - 1 });
-          toast(`Added ${ex.name}`);
         };
       });
     }
@@ -9419,7 +9772,6 @@
           });
           if (updatedCount > 0) {
             save();
-            toast(`Saved updates for ${updatedCount} exercise${updatedCount > 1 ? "s" : ""}`);
           }
           closeModal();
           commitFinishWorkout(wo, totalSets, totalVolume);
@@ -9534,6 +9886,10 @@
     }
     stopRestTimer();
     stopSetTimer();
+    if (ui.phaseTimer && ui.phaseTimer.handle) clearInterval(ui.phaseTimer.handle);
+    if (ui.phaseTimer && ui.phaseTimer.syncFn) getActiveTimerResumeHandlers().delete(ui.phaseTimer.syncFn);
+    ui.phaseTimer = null;
+    if (Audio && typeof Audio.stopKeepAlive === "function") Audio.stopKeepAlive();
     clearInterval(ui.workoutTickHandle);
     ui.activeWorkout = null;
     ui.workoutMinimized = false;
@@ -10039,7 +10395,6 @@
       closeModal();
       render();
       if (!skipped) {
-        toast(isVi() ? "Đã thiết lập hồ sơ & lịch tập của bạn!" : "Your profile & training plan are ready!");
       }
     };
 
@@ -10290,12 +10645,26 @@
               .join("")}
           </div>
         </div>
-        <div class="flex-between card-flat">
-          <div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
             <strong>${esc(tr("settings.sound"))}</strong>
             <div class="small muted">${esc(tr("settings.soundDesc"))}</div>
           </div>
-          <button class="btn btn-secondary btn-sm" id="set-sound">${esc(state.settings.soundEnabled ? tr("settings.on") : tr("settings.off"))}</button>
+          <div class="flex-row" style="gap:6px;flex-shrink:0">
+            <button type="button" class="btn btn-ghost btn-sm" id="set-sound-test" title="Test sound" aria-label="Test sound">🔊</button>
+            <button class="btn ${state.settings.soundEnabled ? "btn-primary" : "btn-secondary"} btn-sm" id="set-sound">${esc(state.settings.soundEnabled ? tr("settings.on") : tr("settings.off"))}</button>
+          </div>
+        </div>
+        <div class="flex-between card-flat" style="gap:10px;align-items:center">
+          <div style="min-width:0;flex:1">
+            <strong>${esc(tr("settings.notifications"))}</strong>
+            <div class="small muted">${esc(tr("settings.notificationsDesc"))}</div>
+          </div>
+          <button class="btn ${state.settings.notificationsEnabled !== false && typeof Notification !== "undefined" && Notification.permission === "granted" ? "btn-primary" : "btn-secondary"} btn-sm" id="set-notifications">${esc(
+            state.settings.notificationsEnabled !== false && typeof Notification !== "undefined" && Notification.permission === "granted"
+              ? tr("settings.on")
+              : tr("settings.off")
+          )}</button>
         </div>
         <div class="flex-between card-flat" style="gap:10px;align-items:center">
           <div style="min-width:0;flex:1">
@@ -10363,8 +10732,6 @@
             const m = b.dataset.setLang;
             setLanguageMode(m);
             openSettingsModal();
-            const resolved = window.FitI18n && window.FitI18n.getLang() === "vi" ? "Tiếng Việt" : "English";
-            toast(m === "auto" ? `Language: Auto (${resolved})` : `Language: ${resolved}`);
           };
         });
         root.querySelectorAll("[data-set-theme]").forEach((b) => {
@@ -10372,7 +10739,6 @@
             const m = b.dataset.setTheme;
             setThemeMode(m);
             openSettingsModal();
-            toast(m === "auto" ? `Theme: Auto (${state.settings.theme})` : `Theme: ${m === "light" ? "Light" : "Dark"}`);
           };
         });
         root.querySelectorAll("[data-set-unit]").forEach((b) => {
@@ -10386,8 +10752,58 @@
         root.querySelector("#set-sound").onclick = () => {
           state.settings.soundEnabled = !state.settings.soundEnabled;
           save();
+          if (state.settings.soundEnabled && Audio && typeof Audio.playGo === "function") Audio.playGo();
           openSettingsModal();
         };
+        const soundTestBtn = root.querySelector("#set-sound-test");
+        if (soundTestBtn) {
+          soundTestBtn.onclick = () => {
+            if (Audio && typeof Audio.playPreviewSequence === "function") {
+              Audio.playPreviewSequence();
+            }
+          };
+        }
+        const notifBtn = root.querySelector("#set-notifications");
+        if (notifBtn) {
+          notifBtn.onclick = async () => {
+            const currentlyActive =
+              state.settings.notificationsEnabled !== false &&
+              typeof Notification !== "undefined" &&
+              Notification.permission === "granted";
+            if (currentlyActive) {
+              state.settings.notificationsEnabled = false;
+              save();
+              openSettingsModal();
+              return;
+            }
+            if (typeof Notification === "undefined") {
+              toast(
+                isViMode
+                  ? "Trên iOS: Thêm Fit Me ra Màn hình chính (Share → Add to Home Screen) để bật thông báo."
+                  : "On iOS: Add Fit Me to Home Screen (Share → Add to Home Screen) to enable notifications."
+              );
+              return;
+            }
+            const perm =
+              Audio && typeof Audio.requestNotificationPermission === "function"
+                ? await Audio.requestNotificationPermission()
+                : await Notification.requestPermission();
+            if (perm === "granted") {
+              state.settings.notificationsEnabled = true;
+              save();
+              toast(isViMode ? "Đã bật thông báo timer khi chạy nền" : "Background timer alerts enabled");
+            } else {
+              state.settings.notificationsEnabled = false;
+              save();
+              toast(
+                isViMode
+                  ? "Thông báo bị chặn — mở Cài đặt thiết bị để cho phép Fit Me."
+                  : "Notifications blocked — allow Fit Me in device settings."
+              );
+            }
+            openSettingsModal();
+          };
+        }
         const nutModBtn = root.querySelector("#set-nutrition-mod");
         if (nutModBtn) {
           nutModBtn.onclick = () => {
@@ -10475,7 +10891,6 @@
       const order = ["auto", "light", "dark"];
       const next = order[(order.indexOf(getThemeMode()) + 1) % order.length];
       setThemeMode(next);
-      toast(next === "auto" ? `Theme: Auto (${state.settings.theme})` : `Theme: ${next === "light" ? "Light" : "Dark"}`);
     };
     // Keep Auto theme synced with real time (every 5 min + on app return)
     setInterval(() => {
@@ -10484,9 +10899,25 @@
         if (state.settings.theme !== expected) applyTheme();
       }
     }, 300000);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && getThemeMode() === "auto") applyTheme();
-    });
+    const resumeActiveTimers = () => {
+      if (document.hidden) return;
+      if (getThemeMode() === "auto") applyTheme();
+      if (ui.activeWorkout) {
+        const elapsed = Math.floor((Date.now() - ui.activeWorkout.startTime) / 1000);
+        const clock = document.getElementById("wo-clock");
+        if (clock) clock.textContent = Storage.formatClock(elapsed);
+        const bt = document.getElementById("active-banner-timer");
+        if (bt) bt.textContent = Storage.formatClock(elapsed);
+      }
+      getActiveTimerResumeHandlers().forEach((fn) => {
+        try {
+          fn();
+        } catch {}
+      });
+    };
+    document.addEventListener("visibilitychange", resumeActiveTimers);
+    window.addEventListener("pageshow", resumeActiveTimers);
+    window.addEventListener("focus", resumeActiveTimers);
     document.getElementById("btn-settings").onclick = openSettingsModal;
     const syncHeaderBtn = document.getElementById("btn-sync-status");
     if (syncHeaderBtn) syncHeaderBtn.onclick = () => openGoogleSyncModal();
@@ -10665,14 +11096,29 @@
     try {
       let i18nQueued = false;
       let i18nApplying = false;
-      const i18nTargets = ["app-main", "modal-root", "workout-overlay", "numpad-root"]
-        .map((id) => document.getElementById(id))
-        .filter(Boolean);
+      const I18N_DYNAMIC_IDS = [
+        "app-main",
+        "modal-root",
+        "workout-overlay",
+        "numpad-root",
+        "active-banner",
+        "dur-root",
+        "guided-root",
+        "guided-interval-root",
+        "set-hf-root",
+        "sb-replace-root",
+      ];
+      const getI18nTargets = () => {
+        const list = I18N_DYNAMIC_IDS.map((id) => document.getElementById(id)).filter(Boolean);
+        const hdr = document.querySelector(".app-header");
+        if (hdr) list.push(hdr);
+        return list;
+      };
       const runI18nPass = () => {
         if (i18nApplying || !window.FitI18n || !window.FitI18n.isVi()) return;
         i18nApplying = true;
         try {
-          i18nTargets.forEach((el) => window.FitI18n.applyDom(el));
+          getI18nTargets().forEach((el) => window.FitI18n.applyDom(el));
         } finally {
           i18nApplying = false;
         }
@@ -10685,7 +11131,8 @@
           runI18nPass();
         });
       });
-      i18nTargets.forEach((el) => i18nObs.observe(el, { childList: true, subtree: true }));
+      i18nObs.observe(document.body, { childList: true, subtree: true });
+      runI18nPass();
     } catch {}
 
     render();

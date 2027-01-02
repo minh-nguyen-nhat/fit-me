@@ -53,10 +53,23 @@ html[data-theme="light"] {
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   min-height: 100%;
+  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button, .nav-item, .filter-chip, .sb-meta-pill {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 body.modal-open {
@@ -87,7 +100,7 @@ body {
   background-image:
     radial-gradient(ellipse at 15% 0%, rgba(163, 230, 53, 0.07), transparent 45%),
     radial-gradient(ellipse at 90% 10%, rgba(56, 189, 248, 0.07), transparent 40%);
-  background-attachment: fixed;
+  background-repeat: no-repeat;
 }
 
 button, input, select, textarea {
@@ -105,24 +118,28 @@ button {
 
 /* App Shell */
 .app-shell {
+  width: 100%;
   max-width: 920px;
   margin: 0 auto;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   position: relative;
+  overflow-x: clip;
 }
 
 .app-header {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: var(--header-h);
-  padding: 0 18px;
+  min-height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  gap: 8px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border);
@@ -258,13 +275,18 @@ button {
 /* Main Scrollable Area */
 .app-main {
   flex: 1;
-  padding: 18px 16px calc(var(--nav-h) + 28px);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px max(14px, env(safe-area-inset-right, 0px)) calc(var(--nav-h) + 28px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
 }
 
 .view-section {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+  max-width: 100%;
   animation: fadeSlide 0.2s ease;
 }
 
@@ -1607,12 +1629,12 @@ html[data-theme="light"] select option {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 0;
+  padding: env(safe-area-inset-top, 0px) 0 0;
 }
 
 .modal-root.is-dialog {
   align-items: center;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top, 0px)) 20px max(20px, env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 680px) {
@@ -1625,8 +1647,8 @@ html[data-theme="light"] select option {
 .modal-sheet {
   width: 100%;
   max-width: 600px;
-  max-height: 92dvh;
   max-height: 92vh;
+  max-height: calc(94dvh - env(safe-area-inset-top, 0px));
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 22px 22px 0 0;
@@ -1979,7 +2001,7 @@ html[data-theme="light"] select option {
 
 /* Active Workout Header & Exercise Cards */
 .wo-header {
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px));
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -2012,7 +2034,9 @@ html[data-theme="light"] select option {
 .wo-body {
   flex: 1;
   overflow-y: auto;
-  padding: 14px 16px calc(120px + env(safe-area-inset-bottom, 0px));
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(120px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   max-width: 820px;
   width: 100%;
   margin: 0 auto;
@@ -2124,9 +2148,35 @@ html[data-theme="light"] select option {
 
 .wo-set-header, .wo-set-row {
   display: grid;
-  grid-template-columns: 26px 54px 1fr 1fr 36px 40px;
+  grid-template-columns: 26px 50px minmax(0, 1fr) minmax(0, 1fr) 36px 38px;
   gap: 5px;
   align-items: center;
+  min-width: 0;
+}
+
+.wo-unit-pill, .wo-rest-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wo-unit-pill:active, .wo-rest-pill:active {
+  transform: scale(0.95);
+}
+.wo-unit-pill.is-override {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--sky);
 }
 
 .wo-rpe-btn {
@@ -2271,13 +2321,31 @@ html[data-theme="light"] select option {
 }
 
 .ex-rest-pill {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 11px;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
+  border: 1px dashed var(--border-strong);
   background: var(--surface-2);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+.ex-rest-pill strong {
+  color: var(--text);
+  font-weight: 800;
+}
+.ex-rest-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.ex-rest-pill:active {
+  transform: scale(0.96);
 }
 
 /* Enforced Full-Focus Rest Timer Overlay */
@@ -2753,6 +2821,40 @@ body.numpad-open .app-main {
   font-size: 12px;
   font-weight: 800;
   white-space: nowrap;
+}
+
+.numpad-sign-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.numpad-sign-btn {
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.numpad-sign-btn.active.is-plus {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.numpad-sign-btn.active.is-minus {
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--sky);
 }
 
 /* Active tapped input visual feedback */
@@ -3648,8 +3750,10 @@ body.kb-open .modal-sheet.modal-picker-tall {
 /* Hands-free guided warm-up */
 .guided-root { position: fixed; inset: 0; z-index: 350; background: var(--bg); display: flex; }
 .guided-sheet {
-  margin: 0 auto; width: 100%; max-width: 520px; padding: 12px 16px calc(18px + env(safe-area-inset-bottom));
+  margin: 0 auto; width: 100%; max-width: 520px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   display: flex; flex-direction: column; align-items: center; gap: 12px; overflow-y: auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
 .guided-top { width: 100%; display: flex; align-items: center; justify-content: space-between; }
 .guided-progress-label { font-weight: 800; }
@@ -3666,11 +3770,21 @@ body.kb-open .modal-sheet.modal-picker-tall {
 .guided-sheet .rest-time-big { color: var(--text); }
 .guided-sheet .rest-time-sub { color: var(--text-muted); }
 .guided-drill {
-  width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 14px;
+  width: 100%; display: flex; gap: 14px; align-items: center; padding: 12px; border-radius: 14px;
   background: var(--surface); border: 1px solid var(--border);
 }
-.guided-thumb { width: 72px; flex: 0 0 72px; }
-.guided-drill-info { min-width: 0; flex: 1; text-align: left; }
+.guided-thumb {
+  width: 78px; height: 60px; flex: 0 0 78px; border-radius: 12px; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.guided-thumb .ex-thumb-svg,
+.guided-thumb .guide-svg {
+  width: 100%; height: 100%; display: block;
+}
+.guided-drill-info {
+  min-width: 0; flex: 1; text-align: left;
+  display: flex; flex-direction: column; gap: 4px; line-height: 1.35;
+}
 .guided-next { width: 100%; text-align: center; }
 .guided-controls { display: flex; gap: 10px; width: 100%; margin-top: auto; align-items: stretch; }
 .guided-ctl { min-height: 52px; font-size: 15px; flex: 1 1 0; justify-content: center; }
@@ -3982,16 +4096,30 @@ body.kb-open .modal-sheet.modal-picker-tall {
   font-weight: 900;
 }
 .inline-rest-link {
-  padding: 1px 6px;
-  margin-left: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.15;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+.inline-rest-link.is-rest-editable {
+  border-style: dashed;
+}
+.inline-rest-link:hover {
+  border-color: var(--accent);
+}
+.inline-rest-link:active {
+  transform: scale(0.96);
 }
 
 /* Unified Superset Group Box (v56) */
@@ -5547,4 +5675,72 @@ html[data-theme="light"] .nut-home-alert-pill {
 }
 .body-map-pair.is-compact .body-map-svg {
   max-height: 210px;
+}
+
+/* iOS / iPhone Pro Strict Horizontal Overflow & Native Touch Feel Guards */
+.card, .card-flat, .wo-ex-card, .session-card, .history-card-exp {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chip-scroll, .tab-bar-scroll {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-body, .picker-scroll-list {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 480px) {
+  input:not([readonly]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .wo-set-header, .wo-set-row {
+    grid-template-columns: 24px 44px minmax(0, 1fr) minmax(0, 1fr) 34px 36px;
+    gap: 4px;
+  }
+  .wo-prev-cell {
+    font-size: 11px;
+  }
+}
+
+/* Extra-compact guard for 360px Samsung Galaxy S-series screens */
+@media (max-width: 375px) {
+  .wo-set-header, .wo-set-row {
+    grid-template-columns: 22px 38px minmax(0, 1fr) minmax(0, 1fr) 30px 34px;
+    gap: 3px;
+  }
+  .wo-set-input {
+    padding: 7px 3px;
+    font-size: 13px;
+  }
+  .numpad-sign-btn {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .dur-col {
+    min-width: 64px;
+  }
+  .dur-val {
+    font-size: 32px;
+  }
+  .guided-ctl {
+    font-size: 13.5px;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+  .guided-main {
+    font-size: 14px;
+  }
 }

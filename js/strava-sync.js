@@ -4,6 +4,8 @@
 (function (root) {
   const STORAGE_KEY = "fit_me_strava_auth_v1";
   const OAUTH_STATE = "fitme_strava_v1";
+  const OAUTH_STATE_IOS_PWA = "fitme_strava_v1_ios_pwa";
+  const TRANSFER_PREFIX = "fitme-strava-v1:";
   const REQUIRED_SCOPE = "read,activity:read_all,activity:write";
   const PULL_THROTTLE_MS = 10 * 60 * 1000; // 10 minutes between automatic background pulls
   const STRUCTURED_SPORT_TYPES = new Set([
@@ -52,6 +54,7 @@
         autoPullRuns: parsed.autoPullRuns !== false, // auto-pull Strava runs (Samsung Health / Watch) -> Fit Me
         skipOutdoorRunPush: parsed.skipOutdoorRunPush !== false, // avoid duplicate runs if Watch already syncs to Strava
         lastPullAt: Number(parsed.lastPullAt) || 0,
+        lastAuthError: String(parsed.lastAuthError || ""),
         customClientId: parsed.customClientId || "",
         customClientSecret: parsed.customClientSecret || "",
         customProxyUrl: parsed.customProxyUrl || "",
@@ -118,6 +121,187 @@
     };
   }
 
+  function isIos() {
+    if (typeof navigator === "undefined") return false;
+    const ua = navigator.userAgent || "";
+    return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+
+  function isIosStandalone() {
+    if (!isIos() || typeof window === "undefined") return false;
+    return Boolean(
+      window.navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+    );
+  }
+
+  function buildTransferCode(authData) {
+    if (!authData || (!authData.refreshToken && !authData.accessToken)) return "";
+    const pack = {
+      a: authData.accessToken || "",
+      r: authData.refreshToken || "",
+      e: Number(authData.expiresAt) || 0,
+      s: authData.grantedScope || REQUIRED_SCOPE,
+      u: authData.athlete || null,
+    };
+    try {
+      const bytes = encodeURIComponent(JSON.stringify(pack)).replace(/%([0-9A-F]{2})/g, (_, h) =>
+        String.fromCharCode(parseInt(h, 16))
+      );
+      return TRANSFER_PREFIX + btoa(bytes);
+    } catch {
+      return "";
+    }
+  }
+
+  function parseTransferCode(rawInput) {
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed.startsWith(TRANSFER_PREFIX)) return null;
+    try {
+      const b64 = trimmed.slice(TRANSFER_PREFIX.length).trim();
+      const bin = atob(b64);
+      const jsonStr = decodeURIComponent(
+        Array.prototype.map.call(bin, (c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2)).join("")
+      );
+      const pack = JSON.parse(jsonStr);
+      if (!pack || (!pack.r && !pack.a)) return null;
+      return {
+        accessToken: String(pack.a || ""),
+        refreshToken: String(pack.r || ""),
+        expiresAt: Number(pack.e) || 0,
+        grantedScope: String(pack.s || REQUIRED_SCOPE),
+        athlete: pack.u || null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function importTransferOrCallback(rawInput, onToast) {
+    const text = String(rawInput || "").trim();
+    if (!text) throw new Error(isVi() ? "Chưa có mã kết nối." : "Please paste a connection code or callback URL.");
+    const parsed = parseTransferCode(text);
+    if (parsed) {
+      const prev = loadAuth();
+      saveAuth({
+        ...prev,
+        ...parsed,
+        lastAuthError: "",
+        autoSync: true,
+        autoPullRuns: prev.autoPullRuns !== false,
+        skipOutdoorRunPush: prev.skipOutdoorRunPush !== false,
+      });
+      if (onToast) {
+        onToast(
+          isVi()
+            ? `🟠 Đã kết nối Strava (${(parsed.athlete && parsed.athlete.name) || "OK"})!`
+            : `🟠 Connected Strava (${(parsed.athlete && parsed.athlete.name) || "OK"})!`
+        );
+      }
+      return true;
+    }
+    // Also accept raw Strava redirect URL containing ?code=...
+    let code = "";
+    let scope = REQUIRED_SCOPE;
+    try {
+      const u = new URL(text);
+      code = u.searchParams.get("code") || "";
+      scope = u.searchParams.get("scope") || REQUIRED_SCOPE;
+    } catch {
+      const m = text.match(/[?&]code=([^&\s]+)/);
+      if (m) code = decodeURIComponent(m[1]);
+    }
+    if (!code) {
+      throw new Error(
+        isVi()
+          ? "Mã không hợp lệ. Hãy sao chép mã từ Safari sau khi bấm Authorize trên Strava."
+          : "Invalid code. Copy the transfer code from Safari after tapping Authorize on Strava."
+      );
+    }
+    const data = await requestTokenEndpoint({ grant_type: "authorization_code", code });
+    const prev = loadAuth();
+    const ath = data.athlete
+      ? {
+          id: data.athlete.id,
+          name: [data.athlete.firstname, data.athlete.lastname].filter(Boolean).join(" ") || data.athlete.username || "Athlete",
+          username: data.athlete.username || "",
+          avatar: data.athlete.profile_medium || data.athlete.profile || "",
+        }
+      : prev.athlete;
+    saveAuth({
+      ...prev,
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token || prev.refreshToken,
+      expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 21000,
+      athlete: ath,
+      grantedScope: scope,
+      lastAuthError: "",
+      autoSync: true,
+      autoPullRuns: prev.autoPullRuns !== false,
+      skipOutdoorRunPush: prev.skipOutdoorRunPush !== false,
+    });
+    if (onToast) {
+      onToast(
+        isVi()
+          ? `🟠 Đã kết nối Strava (${ath ? ath.name : "OK"})!`
+          : `🟠 Connected Strava (${ath ? ath.name : "OK"})!`
+      );
+    }
+    return true;
+  }
+
+  function showIosPwaHandoffOverlay(transferCode, athleteName) {
+    if (typeof document === "undefined" || !transferCode) return;
+    const old = document.getElementById("strava-ios-handoff");
+    if (old) old.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "strava-ios-handoff";
+    wrap.className = "modal-root is-dialog";
+    wrap.style.zIndex = "500";
+    wrap.innerHTML = `
+      <div class="modal-sheet dialog-compact">
+        <div class="modal-header">
+          <div class="flex-row" style="gap:8px;align-items:center">
+            <span class="strava-badge-icon" aria-hidden="true">S</span>
+            <h3 class="modal-title">${esc(isVi() ? "Đã xác thực Strava!" : "Strava Authorized!")}</h3>
+          </div>
+          <button type="button" class="icon-btn" id="ios-ho-close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="small" style="line-height:1.5">
+            ${
+              isVi()
+                ? `Đã kết nối <strong>${esc(athleteName || "Strava")}</strong>. Vì iOS tách bộ nhớ giữa Safari và App ngoài màn hình chính, hãy làm 2 bước nhanh:`
+                : `Connected <strong>${esc(athleteName || "Strava")}</strong>. Because iOS separates Safari and Home Screen PWA storage, finish in 2 quick taps:`
+            }
+          </div>
+          <div class="card-flat small" style="line-height:1.5">
+            <strong>1.</strong> ${isVi() ? "Bấm <strong>Sao chép mã kết nối</strong> bên dưới." : "Tap <strong>Copy Connection Code</strong> below."}<br/>
+            <strong>2.</strong> ${isVi() ? "Bấm <strong>Xong (Done)</strong> để quay lại app Fit Me → bấm <strong>Dán mã từ Safari</strong>." : "Tap <strong>Done</strong> to return to the Fit Me Home Screen app → tap <strong>Paste from Safari</strong>."}
+          </div>
+          <button type="button" class="btn btn-strava btn-block" id="ios-ho-copy">📋 ${
+            esc(isVi() ? "Sao chép mã kết nối" : "Copy Connection Code")
+          }</button>
+          <input type="text" readonly class="text-input small" id="ios-ho-code" value="${esc(transferCode)}" style="font-family:monospace;font-size:11px"/>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    wrap.querySelector("#ios-ho-close").onclick = () => wrap.remove();
+    const copyBtn = wrap.querySelector("#ios-ho-copy");
+    const inp = wrap.querySelector("#ios-ho-code");
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(transferCode);
+      } catch {
+        inp.focus();
+        inp.select();
+        try { document.execCommand("copy"); } catch {}
+      }
+      copyBtn.textContent = isVi() ? "✓ Đã sao chép! Bấm Xong để về app Fit Me" : "✓ Copied! Tap Done to return to Fit Me";
+    };
+  }
+
   function getRedirectUri() {
     return `${window.location.origin}${window.location.pathname}`;
   }
@@ -140,15 +324,24 @@
           : "Configure either a Strava Proxy URL or local Client Secret first."
       );
     }
+    saveAuth({ ...auth, lastAuthError: "" });
+    const stateVal = isIosStandalone() ? OAUTH_STATE_IOS_PWA : OAUTH_STATE;
     const params = new URLSearchParams({
       client_id: cfg.clientId,
       redirect_uri: getRedirectUri(),
       response_type: "code",
       approval_prompt: opts.forcePrompt ? "force" : "auto",
       scope: REQUIRED_SCOPE,
-      state: OAUTH_STATE,
+      state: stateVal,
     });
-    window.location.href = `https://www.strava.com/oauth/authorize?${params.toString()}`;
+    const oauthUrl = `https://www.strava.com/oauth/authorize?${params.toString()}`;
+    if (isIosStandalone()) {
+      // Open in SFSafariViewController overlay cleanly on iOS Home Screen PWA
+      const win = window.open(oauthUrl, "_blank");
+      if (!win) window.location.href = oauthUrl;
+      return;
+    }
+    window.location.href = oauthUrl;
   }
 
   async function requestTokenEndpoint(payload) {
@@ -194,8 +387,9 @@
   async function handleOAuthCallback(onToast) {
     const params = new URLSearchParams(window.location.search);
     const stateParam = params.get("state");
-    if (stateParam !== OAUTH_STATE) return false;
+    if (stateParam !== OAUTH_STATE && stateParam !== OAUTH_STATE_IOS_PWA) return false;
 
+    const fromIosPwa = stateParam === OAUTH_STATE_IOS_PWA;
     const code = params.get("code");
     const errParam = params.get("error");
     const scopeParam = params.get("scope") || REQUIRED_SCOPE;
@@ -226,26 +420,33 @@
             avatar: data.athlete.profile_medium || data.athlete.profile || "",
           }
         : prev.athlete;
-      saveAuth({
+      const saved = {
         ...prev,
         accessToken: data.access_token,
         refreshToken: data.refresh_token || prev.refreshToken,
         expiresAt: Number(data.expires_at) || Math.floor(Date.now() / 1000) + 21000,
         athlete: ath,
         grantedScope: scopeParam,
+        lastAuthError: "",
         autoSync: true,
         autoPullRuns: prev.autoPullRuns !== false,
         skipOutdoorRunPush: prev.skipOutdoorRunPush !== false,
-      });
+      };
+      saveAuth(saved);
+      if (fromIosPwa && !isIosStandalone()) {
+        showIosPwaHandoffOverlay(buildTransferCode(saved), ath && ath.name);
+      }
       if (onToast) {
         onToast(
           isVi()
-            ? `🟠 Đã kết nối Strava 2 chiều (${ath ? ath.name : "OK"}) — tự động đồng bộ bài tập & lịch chạy!`
+            ? `🟠 Đã kết nối Strava 2 chiều (${ath ? ath.name : "OK"})!`
             : `🟠 Connected 2-Way Strava Sync (${ath ? ath.name : "OK"})!`
         );
       }
       return true;
     } catch (err) {
+      const prev = loadAuth();
+      saveAuth({ ...prev, lastAuthError: err && err.message ? err.message : "OAuth failed" });
       if (onToast) {
         onToast(
           isVi()
@@ -1605,6 +1806,14 @@
                  </div>
 
                  ${
+                   isIos() && !isIosStandalone()
+                     ? `<button type="button" class="btn btn-secondary btn-sm btn-block" id="strava-copy-transfer">📋 ${
+                         esc(isVi() ? "Sao chép mã chuyển sang App Home Screen (iOS)" : "Copy Transfer Code for iOS Home Screen App")
+                       }</button>`
+                     : ""
+                 }
+
+                 ${
                    pendingCount > 0
                      ? `<button type="button" class="btn btn-secondary btn-block" id="strava-retry-pending">↻ ${
                          isVi() ? `Đồng bộ ngay ${pendingCount} buổi chờ` : `Sync ${pendingCount} queued workout${pendingCount > 1 ? "s" : ""} now`
@@ -1619,9 +1828,29 @@
                          : "Connect Strava <strong>once</strong> for 2-way sync: automatically upload finished workouts (exercises, sets, reps &amp; weight) from <strong>Fit Me → Strava</strong>, and pull activities from <strong>Strava → Fit Me</strong> into your weekly schedule."
                      }
                    </div>
+                   ${
+                     auth.lastAuthError
+                       ? `<div class="small" style="color:var(--danger)">⚠️ ${esc(auth.lastAuthError)}</div>`
+                       : ""
+                   }
                    <button type="button" class="btn btn-strava btn-block" id="strava-connect-btn" ${cfg.isConfigured ? "" : "disabled"}>
                      ${isVi() ? "Kết nối với Strava" : "Connect with Strava"}
                    </button>
+                   ${
+                     isIosStandalone() || isIos()
+                       ? `<div class="small dim" style="line-height:1.45">
+                            ${
+                              isVi()
+                                ? "💡 <strong>Mẹo iPhone (Home Screen PWA):</strong> Sau khi bấm Authorize trên Safari, bấm <em>Sao chép mã kết nối</em> rồi quay lại đây bấm <em>Dán mã từ Safari</em>."
+                                : "💡 <strong>iPhone PWA tip:</strong> After authorizing in Safari, tap <em>Copy Connection Code</em>, tap Done, then tap <em>Paste from Safari</em> below."
+                            }
+                          </div>
+                          <div class="flex-row" style="gap:6px">
+                            <input type="text" id="strava-ios-paste-in" class="text-input" placeholder="${esc(isVi() ? "Dán mã fitme-strava-v1:... từ Safari" : "Paste fitme-strava-v1:... code")}" style="flex:1;min-width:0;font-size:13px"/>
+                            <button type="button" class="btn btn-strava-outline btn-sm" id="strava-ios-paste-btn" style="flex-shrink:0">📋 ${esc(isVi() ? "Dán & Kết nối" : "Paste")}</button>
+                          </div>`
+                       : ""
+                   }
                    ${
                      !cfg.isConfigured
                        ? `<div class="small dim">${
@@ -1734,6 +1963,46 @@
               retryBtn.disabled = true;
               await retryPendingSyncs(ctx);
               draw();
+            };
+          }
+          const copyTransferBtn = root.querySelector("#strava-copy-transfer");
+          if (copyTransferBtn) {
+            copyTransferBtn.onclick = async () => {
+              const code = buildTransferCode(loadAuth());
+              if (!code) return;
+              try {
+                await navigator.clipboard.writeText(code);
+                ctx.toast(isVi() ? "✓ Đã sao chép mã — mở App Fit Me để dán!" : "✓ Copied code — open Home Screen Fit Me to paste!");
+              } catch {
+                showIosPwaHandoffOverlay(code, status.athlete && status.athlete.name);
+              }
+            };
+          }
+          const iosPasteBtn = root.querySelector("#strava-ios-paste-btn");
+          if (iosPasteBtn) {
+            iosPasteBtn.onclick = async () => {
+              const inp = root.querySelector("#strava-ios-paste-in");
+              let val = inp ? inp.value.trim() : "";
+              if (!val && navigator.clipboard && navigator.clipboard.readText) {
+                try {
+                  val = (await navigator.clipboard.readText()).trim();
+                  if (inp && val) inp.value = val;
+                } catch {}
+              }
+              if (!val) {
+                ctx.toast(isVi() ? "Hãy dán mã từ Safari vào ô bên cạnh rồi bấm lại." : "Paste the code from Safari into the field first.");
+                if (inp) inp.focus();
+                return;
+              }
+              iosPasteBtn.disabled = true;
+              try {
+                await importTransferOrCallback(val, ctx.toast);
+                if (typeof onDone === "function") onDone();
+                draw();
+              } catch (err) {
+                ctx.toast(err.message || "Invalid transfer code");
+                iosPasteBtn.disabled = false;
+              }
             };
           }
           const saveCfgBtn = root.querySelector("#strava-cfg-save");
