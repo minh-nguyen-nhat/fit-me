@@ -6,7 +6,8 @@
  *   2. POST /uploads      — Upload structured Strength Training JSON (sets, reps, weight, exercise_type)
  *   3. GET  /uploads/:id  — Poll Strava upload processing status to retrieve activity_id
  *   4. POST /activities   — Push Runs/Walks or fallback log-only activities to Strava
- *   5. GET  /activities   — Pull recent Runs/Walks from Strava (Samsung Health / Garmin / Watch) into Fit Me
+ *   5. GET  /activities   — Pull recent Runs/Walks from Strava into Fit Me
+ *   6. GET  /activities/:id — Check whether a specific Strava activity still exists (prevents duplicates on Re-sync)
  *
  * Quick 2-minute deploy (Cloudflare Workers Free Tier: 100,000 req/day, no credit card):
  *   1. Create Worker "fit-me-strava-proxy" in Cloudflare Dashboard -> Edit code -> paste this file -> Deploy
@@ -150,7 +151,26 @@ export default {
         return jsonResp(data, upstream.status, cors);
       }
 
-      // 5. Pull Recent Athlete Activities (Strava -> Fit Me for Samsung Health / Watch runs)
+      // 5. Check Single Activity Existence (GET /activities/:id — anti-duplicate verification before Re-sync)
+      const activityByIdMatch = request.method === "GET" ? path.match(/^\/activities\/(\d+)$/) : null;
+      if (activityByIdMatch) {
+        const auth = request.headers.get("Authorization") || "";
+        if (!auth.startsWith("Bearer ")) {
+          return jsonResp({ error: "Missing Bearer access token" }, 401, cors);
+        }
+        const upstream = await fetch(`https://www.strava.com/api/v3/activities/${activityByIdMatch[1]}`, {
+          method: "GET",
+          headers: { Authorization: auth },
+        });
+        const rawText = await upstream.text();
+        try {
+          return jsonResp(JSON.parse(rawText), upstream.status, cors);
+        } catch {
+          return jsonResp({ error: rawText || `Strava activity fetch error (${upstream.status})` }, upstream.status, cors);
+        }
+      }
+
+      // 6. Pull Recent Athlete Activities (Strava -> Fit Me)
       if (request.method === "GET" && path === "/activities") {
         const auth = request.headers.get("Authorization") || "";
         if (!auth.startsWith("Bearer ")) {

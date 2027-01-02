@@ -393,6 +393,17 @@
       this.fields[k] = name ? { value: v, filename: name } : v;
     };
   };
+  if (typeof URLSearchParams === "undefined") {
+    root.URLSearchParams = function MockURLSearchParams(init) {
+      this._pairs = Object.entries(init || {});
+      this.set = (k, v) => {
+        const idx = this._pairs.findIndex((p) => p[0] === k);
+        if (idx >= 0) this._pairs[idx] = [k, String(v)];
+        else this._pairs.push([k, String(v)]);
+      };
+      this.toString = () => this._pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
+    };
+  }
   if (typeof setTimeout === "undefined") {
     root.setTimeout = (fn) => {
       fn();
@@ -481,6 +492,96 @@
     const resC = await S.syncWorkoutToStrava(woC, { ...ctx, save: () => {} }, { silent: true });
     assertEqual(resC.ok, true, "Duplicate upload recovers cleanly");
     assertEqual(resC.activityId, "123456789", "Recovered duplicate activityId");
+
+    // Enable activity:read_all scope for live Strava anti-duplicate verification tests
+    root.localStorage.setItem(
+      "fit_me_strava_auth_v1",
+      JSON.stringify({
+        accessToken: "tok_test_123",
+        refreshToken: "ref_test_123",
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        grantedScope: "read,activity:read_all,activity:write",
+        autoSync: true,
+        customClientId: "12345",
+        customProxyUrl: "https://proxy.example.workers.dev",
+      })
+    );
+
+    // Case D: Old text-log workout still EXISTS on Strava -> forceResync BLOCKS upload (0 duplicates!)
+    const woD = {
+      ...JSON.parse(JSON.stringify(gymWorkout)),
+      id: "wo_old_log_1",
+      stravaActivityId: "111222",
+      stravaUrl: "https://www.strava.com/activities/111222",
+      stravaStructured: false,
+    };
+    assertEqual(S.canResyncStructured(woD, ctx), true, "Old text-log gym workout eligible for Re-sync");
+    assertEqual(S.canResyncStructured({ ...woD, stravaStructured: true }, ctx), false, "Already structured workout does not show Re-sync");
+
+    let postCountD = 0;
+    root.fetch = async (url, init) => {
+      if (init.method === "POST") postCountD += 1;
+      if (url.endsWith("/activities/111222") && init.method === "GET") {
+        return { ok: true, status: 200, json: async () => ({ id: 111222, name: "Chest Power" }) };
+      }
+      throw new Error("Unexpected fetch in Case D: " + url);
+    };
+    const resD = await S.syncWorkoutToStrava(woD, { ...ctx, save: () => {} }, { silent: true, manual: true, forceResync: true });
+    assertEqual(resD.ok, false, "Re-sync blocked while old activity still exists on Strava");
+    assertEqual(resD.mustDeleteOnStravaFirst, true, "Flags mustDeleteOnStravaFirst=true");
+    assertEqual(postCountD, 0, "Zero POST upload requests sent when old activity still exists");
+
+    // Case E: User deleted old activity on Strava (404) -> check clears stale ID & forceResync uploads structured JSON!
+    const woE = {
+      ...JSON.parse(JSON.stringify(gymWorkout)),
+      id: "wo_old_log_2",
+      stravaActivityId: "333444",
+      stravaUrl: "https://www.strava.com/activities/333444",
+      stravaStructured: false,
+    };
+    let uploadedExternalIdE = "";
+    root.fetch = async (url, init) => {
+      if (url.endsWith("/activities/333444") && init.method === "GET") {
+        return { ok: false, status: 404, json: async () => ({ message: "Resource Not Found" }) };
+      }
+      if (url.indexOf("/activities?") !== -1 && init.method === "GET") {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      if (url.endsWith("/uploads") && init.method === "POST") {
+        uploadedExternalIdE = init.body.fields.external_id;
+        return { ok: true, status: 201, json: async () => ({ id: 888, id_str: "888", error: null, activity_id: 999888 }) };
+      }
+      throw new Error("Unexpected fetch in Case E: " + url);
+    };
+    const resE = await S.syncWorkoutToStrava(woE, { ...ctx, save: () => {} }, { silent: true, manual: true, forceResync: true });
+    assertEqual(resE.ok, true, "Re-sync succeeds after old activity is deleted on Strava");
+    assertEqual(resE.structured, true, "Re-synced activity marked structured=true");
+    assertEqual(resE.activityId, "999888", "New activityId stored after Re-sync");
+    assertEqual(woE.stravaActivityId, "999888", "Workout updated to new activityId");
+    assert(uploadedExternalIdE.indexOf("_r") !== -1, "Re-sync uses fresh external_id");
+
+    // Case F: Unsynced local workout already exists on Strava (±2m window) -> links instead of duplicating!
+    const woF = {
+      ...JSON.parse(JSON.stringify(gymWorkout)),
+      id: "wo_dedup_window_1",
+    };
+    let postCountF = 0;
+    root.fetch = async (url, init) => {
+      if (init.method === "POST") postCountF += 1;
+      if (url.indexOf("/activities?") !== -1 && init.method === "GET") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: 444555, start_date: "2027-01-02T09:15:10Z", elapsed_time: 2700 }],
+        };
+      }
+      throw new Error("Unexpected fetch in Case F: " + url);
+    };
+    const resF = await S.syncWorkoutToStrava(woF, { ...ctx, save: () => {} }, { silent: true, manual: true });
+    assertEqual(resF.ok, true, "Dedup window match returns ok=true");
+    assertEqual(resF.linkedExisting, true, "Links existing Strava activity instead of creating duplicate");
+    assertEqual(resF.activityId, "444555", "Linked existing activityId");
+    assertEqual(postCountF, 0, "Zero POST uploads sent when matching activity already on Strava");
 
     print(`Strava Async Upload/Poll/Fallback Tests: ${passed} total passed, ${failed} failed.`);
     if (failed > 0) {

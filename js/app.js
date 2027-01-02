@@ -5497,7 +5497,15 @@
                     <strong>${esc(w.sessionName)}</strong>
                     ${w.isDemo ? '<span class="badge">Demo</span>' : ""}
                     ${w.sessionId === "quick-log" ? '<span class="badge badge-sky">Quick Log</span>' : ""}
-                    ${w.source === "strava" ? `<span class="badge strava-hist-badge">from Strava</span>` : w.stravaActivityId ? `<span class="badge strava-hist-badge">Strava ✓</span>` : w.stravaPending ? `<span class="badge strava-hist-badge">⏳ Strava</span>` : ""}
+                    ${
+                      w.source === "strava"
+                        ? `<span class="badge strava-hist-badge">from Strava</span>`
+                        : w.stravaActivityId
+                          ? `<span class="badge strava-hist-badge">${w.stravaStructured && w.stravaSetCount ? `Strava ✓ (${w.stravaSetCount}s)` : "Strava ✓"}</span>`
+                          : w.stravaPending
+                            ? `<span class="badge strava-hist-badge">⏳ Strava</span>`
+                            : ""
+                    }
                   </div>
                   <div class="small muted">${dateStr} • ${timeStr} • ${Storage.formatDuration(w.durationSec)} • ${w.totalSets || 0} ${w.totalSets === 1 ? "set" : "sets"}</div>
                 </div>
@@ -5516,12 +5524,22 @@
                              ? `<a href="${esc(w.stravaUrl || `https://www.strava.com/activities/${w.stravaActivityId}`)}" target="_blank" rel="noopener" class="small bold" style="color:#fc4c02;text-decoration:none">View on Strava ↗</a>`
                              : `<span class="small dim">Tap header to collapse</span>`
                          }
-                         <div class="flex-row" style="gap:6px">
-                           ${
-                             !w.isDemo && !w.stravaActivityId && w.source !== "strava" && window.FitStravaSync && window.FitStravaSync.getStatus().connected
-                               ? `<button type="button" class="btn btn-strava-outline btn-sm" data-hist-strava="${esc(w.id)}">Sync Strava</button>`
-                               : ""
-                           }
+                         <div class="flex-row" style="gap:6px;flex-wrap:wrap">
+                           ${(() => {
+                             if (w.isDemo || w.source === "strava" || !window.FitStravaSync || !window.FitStravaSync.getStatus().connected) {
+                               return "";
+                             }
+                             if (!w.stravaActivityId) {
+                               return `<button type="button" class="btn btn-strava-outline btn-sm" data-hist-strava="${esc(w.id)}">Sync Strava</button>`;
+                             }
+                             if (
+                               typeof window.FitStravaSync.canResyncStructured === "function" &&
+                               window.FitStravaSync.canResyncStructured(w, getStravaCtx())
+                             ) {
+                               return `<button type="button" class="btn btn-strava-outline btn-sm" data-hist-strava-resync="${esc(w.id)}" title="Upgrade old text-log activity to native Strava exercises">↻ Re-sync</button>`;
+                             }
+                             return "";
+                           })()}
                            <button type="button" class="btn btn-secondary btn-sm" data-hist-card="${esc(w.id)}" title="Save Body Map Card">📸 Card</button>
                            <button type="button" class="btn btn-secondary btn-sm" data-hist-edit="${esc(w.id)}">Edit</button>
                            <button type="button" class="btn btn-danger btn-sm" data-hist-del="${esc(w.id)}">Delete</button>
@@ -5607,12 +5625,132 @@
           toast("Cleared demo data");
         };
       }
+      const openStravaResyncModal = (woObj, initialRes) => {
+        const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+        const existingUrl =
+          (initialRes && initialRes.existingUrl) ||
+          woObj.stravaUrl ||
+          (woObj.stravaActivityId ? `https://www.strava.com/activities/${woObj.stravaActivityId}` : "https://www.strava.com/athlete/training");
+        const needsManualConfirm = Boolean(initialRes && initialRes.needsManualDeleteConfirm);
+        let statusMsg = (initialRes && initialRes.error) || "";
+
+        const drawModal = () => {
+          openModal(
+            `
+            <div class="modal-header">
+              <div class="flex-row" style="gap:8px;align-items:center">
+                <span class="strava-badge-icon" aria-hidden="true">S</span>
+                <h3 class="modal-title">${esc(isViMode ? "Đồng bộ lại bài tập lên Strava" : "Re-sync with Strava Exercises")}</h3>
+              </div>
+              <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body" style="gap:10px">
+              <div class="small muted" style="line-height:1.5">
+                ${
+                  isViMode
+                    ? "Strava không cho phép thêm danh sách bài tập (sets, reps, tạ) vào activity dạng log cũ. Để <strong>không tạo trùng</strong>, hãy làm 2 bước:"
+                    : "Strava does not allow attaching structured exercises to an existing text-log activity. To prevent <strong>duplicates</strong>, follow 2 quick steps:"
+                }
+              </div>
+              <div class="card-flat" style="display:flex;flex-direction:column;gap:6px">
+                <div class="small"><strong>1.</strong> ${
+                  isViMode
+                    ? "Mở activity cũ trên Strava và chọn <strong>Delete</strong>."
+                    : "Open the old text-log activity on Strava and tap <strong>Delete</strong>."
+                }</div>
+                <a href="${esc(existingUrl)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm btn-block" style="text-decoration:none;text-align:center">${
+                  esc(isViMode ? "Mở activity cũ trên Strava ↗" : "Open Old Activity on Strava ↗")
+                }</a>
+              </div>
+              <div class="card-flat" style="display:flex;flex-direction:column;gap:6px">
+                <div class="small"><strong>2.</strong> ${
+                  isViMode
+                    ? "Quay lại đây bấm nút bên dưới — Fit Me sẽ kiểm tra trên Strava đã xóa rồi mới đẩy bản mới có đủ sets, reps, tạ."
+                    : "Return here and tap below — Fit Me verifies the old activity is deleted on Strava before uploading structured exercises."
+                }</div>
+                ${statusMsg ? `<div class="small" style="color:var(--danger)" id="strava-resync-msg">${esc(statusMsg)}</div>` : ""}
+                <button type="button" class="btn btn-strava btn-sm btn-block" id="strava-resync-go">${
+                  esc(
+                    needsManualConfirm
+                      ? isViMode
+                        ? "Tôi đã xóa trên Strava — Đồng bộ ngay"
+                        : "I Deleted It on Strava — Upload Now"
+                      : isViMode
+                        ? "↻ Kiểm tra & Đồng bộ bài tập"
+                        : "↻ Verify & Upload Exercises"
+                  )
+                }</button>
+              </div>
+            </div>
+            `,
+            (root) => {
+              const goBtn = root.querySelector("#strava-resync-go");
+              if (goBtn) {
+                goBtn.onclick = async () => {
+                  goBtn.disabled = true;
+                  goBtn.textContent = isViMode ? "Đang kiểm tra Strava..." : "Checking Strava...";
+                  const res = await window.FitStravaSync.syncWorkoutToStrava(woObj, getStravaCtx(), {
+                    manual: true,
+                    forceResync: true,
+                    userConfirmedDeleted: needsManualConfirm,
+                  });
+                  if (res.ok) {
+                    closeModal();
+                    render();
+                  } else if (res.mustDeleteOnStravaFirst) {
+                    statusMsg =
+                      res.error ||
+                      (isViMode
+                        ? "Activity cũ vẫn đang còn trên Strava — hãy xóa trên Strava trước."
+                        : "Old activity still exists on Strava — please delete it first.");
+                    drawModal();
+                  } else {
+                    statusMsg = res.processing
+                      ? isViMode
+                        ? "Strava đang xử lý — sẽ tự cập nhật sau ít giây."
+                        : "Processing on Strava — will finalize shortly."
+                      : res.error || "Re-sync failed";
+                    if (res.processing) {
+                      closeModal();
+                      toast(statusMsg);
+                      render();
+                    } else {
+                      drawModal();
+                    }
+                  }
+                };
+              }
+            },
+            { isDialog: true }
+          );
+        };
+        drawModal();
+      };
+
       const bindHistItems = () => {
         container.querySelectorAll("[data-hist-toggle]").forEach((b) => {
           b.onclick = () => {
             const id = b.dataset.histToggle;
-            ui.expandedHistoryId = ui.expandedHistoryId === id ? null : id;
+            const opening = ui.expandedHistoryId !== id;
+            ui.expandedHistoryId = opening ? id : null;
             render();
+            // On expand, verify against Strava whether the linked activity still exists (turns deleted ones back into Sync Strava)
+            if (opening && window.FitStravaSync && typeof window.FitStravaSync.checkWorkoutStravaStatus === "function") {
+              const woObj = state.workoutHistory.find((x) => x.id === id);
+              if (woObj && woObj.stravaActivityId && woObj.source !== "strava" && window.FitStravaSync.getStatus().connected) {
+                window.FitStravaSync.checkWorkoutStravaStatus(woObj, getStravaCtx()).then((st) => {
+                  if (st && st.cleared) {
+                    const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+                    toast(
+                      isViMode
+                        ? "Activity đã bị xóa trên Strava — bạn có thể bấm Sync Strava lại."
+                        : "Activity was deleted on Strava — ready to Sync Strava again."
+                    );
+                    render();
+                  }
+                });
+              }
+            }
           };
         });
         container.querySelectorAll("[data-hist-strava]").forEach((b) => {
@@ -5633,6 +5771,34 @@
               );
             }
             render();
+          };
+        });
+        container.querySelectorAll("[data-hist-strava-resync]").forEach((b) => {
+          b.onclick = async () => {
+            if (!window.FitStravaSync) return;
+            const woObj = state.workoutHistory.find((x) => x.id === b.dataset.histStravaResync);
+            if (!woObj) return;
+            b.disabled = true;
+            b.textContent = "Checking...";
+            const res = await window.FitStravaSync.syncWorkoutToStrava(woObj, getStravaCtx(), {
+              manual: true,
+              forceResync: true,
+            });
+            if (res.ok) {
+              render();
+            } else if (res.mustDeleteOnStravaFirst || res.needsManualDeleteConfirm) {
+              render();
+              openStravaResyncModal(woObj, res);
+            } else {
+              toast(
+                res.processing
+                  ? "Processing on Strava — will finalize automatically"
+                  : res.queuedOffline
+                    ? "Offline — queued for Strava auto-sync"
+                    : `Strava re-sync failed: ${res.error || "Error"}`
+              );
+              render();
+            }
           };
         });
         container.querySelectorAll("[data-hist-card]").forEach((b) => {
