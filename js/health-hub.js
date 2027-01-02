@@ -291,7 +291,6 @@
             ctx.save();
             ctx.closeModal();
             if (onDone) onDone();
-            ctx.toast(isVi() ? "Đã lưu Check-in sức khoẻ hôm nay!" : "Saved today's readiness check-in!");
           };
         }
       );
@@ -308,16 +307,6 @@
         log.waterMl = Math.max(0, Math.min(12000, (Number(log.waterMl) || 0) + delta));
         ctx.save();
         if (onChange) onChange();
-        if (delta > 0) {
-          const hit = log.waterMl >= log.waterGoalMl;
-          ctx.toast(
-            hit
-              ? isVi()
-                ? `💧 Đạt mục tiêu nước (${log.waterMl.toLocaleString()} ml)!`
-                : `💧 Hydration goal reached (${log.waterMl.toLocaleString()} ml)!`
-              : `💧 +${delta} ml (${log.waterMl.toLocaleString()} / ${log.waterGoalMl.toLocaleString()} ml)`
-          );
-        }
       };
     });
     const rdBtn = container.querySelector("#btn-open-readiness");
@@ -511,7 +500,6 @@
           ctx.save();
           ctx.closeModal();
           if (onDone) onDone();
-          ctx.toast(isVi() ? "Đã lưu số đo cơ thể!" : "Body measurements saved!");
         };
       }
     );
@@ -526,7 +514,6 @@
         state.bodyMeasurements = (state.bodyMeasurements || []).filter((x) => x.id !== b.dataset.delMeasure);
         ctx.save();
         if (onChange) onChange();
-        ctx.toast(isVi() ? "Đã xóa bản ghi số đo" : "Measurement deleted");
       };
     });
   }
@@ -649,7 +636,6 @@
           ctx.save();
           ctx.closeModal();
           if (onDone) onDone(shoe);
-          ctx.toast(isVi() ? `Đã thêm giày "${name}"` : `Added "${name}"`);
         };
       },
       { isDialog: true }
@@ -1049,7 +1035,6 @@
         state.runningShoes = (state.runningShoes || []).filter((s) => s.id !== b.dataset.delShoe);
         ctx.save();
         if (onChange) onChange();
-        ctx.toast(isVi() ? "Đã xóa giày chạy" : "Running shoe removed");
       };
     });
   }

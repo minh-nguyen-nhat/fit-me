@@ -12,6 +12,7 @@
         language: "auto", // "auto" | "en" | "vi"
         targetWeight: null,
         soundEnabled: true,
+        notificationsEnabled: true,
         showEco: false,
         enableNutrition: false,
         onboardingDone: false,
@@ -23,6 +24,7 @@
       },
       customExercises: [],
       exerciseNotes: {}, // { [exerciseId]: "user note" }
+      exerciseUnits: {}, // { [exerciseId]: "kg" | "lb" } per-exercise unit override
       sessions: JSON.parse(JSON.stringify(defaults.DEFAULT_SESSIONS)),
       plans: JSON.parse(JSON.stringify(defaults.DEFAULT_PLANS)),
       workoutHistory: [], // [{ id, sessionId, sessionName, date, durationSec, totalVolume, totalSets, entries }]
@@ -108,6 +110,7 @@
         settings: mergedSettings,
         customExercises: Array.isArray(parsed.customExercises) ? parsed.customExercises : [],
         exerciseNotes: parsed.exerciseNotes || {},
+        exerciseUnits: parsed.exerciseUnits && typeof parsed.exerciseUnits === "object" ? parsed.exerciseUnits : {},
         sessions,
         plans: Array.isArray(parsed.plans) && parsed.plans.length ? parsed.plans : base.plans,
         workoutHistory: Array.isArray(parsed.workoutHistory) ? parsed.workoutHistory : [],

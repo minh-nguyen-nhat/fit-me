@@ -216,6 +216,7 @@
       ...remoteState,
       settings: { ...(localState.settings || {}), ...(remoteState.settings || {}) },
       exerciseNotes: { ...(localState.exerciseNotes || {}), ...(remoteState.exerciseNotes || {}) },
+      exerciseUnits: { ...(localState.exerciseUnits || {}), ...(remoteState.exerciseUnits || {}) },
       customExercises: mergedCustomEx,
       plans: mergedPlans.length ? mergedPlans : localState.plans,
       sessions: Array.from(sessionMap.values()),
