@@ -1232,8 +1232,8 @@
               <h3 class="modal-title">Strava 2-Way Sync</h3>
               <div class="small muted">${
                 isVi()
-                  ? "Đẩy Gym/Calis → Strava • Kéo bài chạy ← Strava (Samsung Health/Watch)"
-                  : "Push Gym/Calis → Strava • Pull Watch/Samsung Health runs ← Strava"
+                  ? "Đồng bộ 2 chiều: Fit Me → Strava và Strava → Fit Me"
+                  : "2-way sync: Fit Me → Strava and Strava → Fit Me"
               }</div>
             </div>
           </div>
@@ -1265,8 +1265,8 @@
                           <div class="small"><strong>${isVi() ? "⚡ Bật kéo bài chạy tự động từ Strava" : "⚡ Enable Auto-Pull Runs from Strava"}</strong></div>
                           <div class="small muted">${
                             isVi()
-                              ? "Cấp thêm quyền đọc bài chạy 1 lần để Fit Me tự động lấy bài chạy Samsung Health / Watch từ Strava và tick hoàn thành lịch tuần."
-                              : "Grant read permission once so Fit Me automatically imports your Samsung Health / Watch runs from Strava and checks off your schedule."
+                              ? "Cấp thêm quyền đọc 1 lần để Fit Me tự kéo các bài chạy/đi bộ từ Strava về và tick hoàn thành lịch tuần."
+                              : "Grant read permission once so Fit Me can also pull runs & walks from Strava and check off your weekly schedule."
                           }</div>
                           <button type="button" class="btn btn-strava btn-sm btn-block" id="strava-upgrade-scope-btn">${
                             isVi() ? "Cấp quyền 2 chiều (1 lần)" : "Enable 2-Way Sync (1-time)"
@@ -1283,11 +1283,11 @@
 
                  <div class="card-flat flex-between" style="gap:10px;align-items:center">
                    <div style="min-width:0;flex:1">
-                     <strong class="small">${isVi() ? "Tự đẩy Gym / Calis / Hybrid → Strava" : "Auto-push Gym / Calis / Hybrid → Strava"}</strong>
+                     <strong class="small">${isVi() ? "Tự đẩy buổi tập Fit Me → Strava" : "Auto-push Fit Me workouts → Strava"}</strong>
                      <div class="small muted">${
                        isVi()
-                         ? "Tự làm mới token ngầm, không bao giờ hỏi lại quyền"
-                         : "Silently renews token in background — never re-prompts"
+                         ? "Tự tạo bài tập chuẩn Strava (sets, reps, tạ) và làm mới token ngầm"
+                         : "Uploads structured exercises (sets, reps, weight) silently in background"
                      }</div>
                    </div>
                    <button type="button" class="btn ${status.autoSync ? "btn-primary" : "btn-secondary"} btn-sm" id="strava-autosync-toggle">${
@@ -1297,11 +1297,11 @@
 
                  <div class="card-flat flex-between" style="gap:10px;align-items:center">
                    <div style="min-width:0;flex:1">
-                     <strong class="small">${isVi() ? "Tự kéo bài chạy Strava → lịch Fit Me" : "Auto-pull Strava runs → Fit Me schedule"}</strong>
+                     <strong class="small">${isVi() ? "Tự kéo hoạt động Strava → Fit Me" : "Auto-pull Strava runs → Fit Me"}</strong>
                      <div class="small muted">${
                        isVi()
-                         ? "Chạy bằng Samsung Health / Watch → tự đánh dấu ✓ xong lịch chạy trên Fit Me"
-                         : "Samsung Health / Watch runs auto-check off scheduled run days"
+                         ? "Tự kéo bài chạy/đi bộ từ Strava về và đánh dấu ✓ lịch tuần Fit Me"
+                         : "Imports runs & walks from Strava and checks off matching schedule days"
                      }</div>
                    </div>
                    <button type="button" class="btn ${status.autoPullRuns ? "btn-primary" : "btn-secondary"} btn-sm" id="strava-autopull-toggle">${
@@ -1311,11 +1311,11 @@
 
                  <div class="card-flat flex-between" style="gap:10px;align-items:center">
                    <div style="min-width:0;flex:1">
-                     <strong class="small">${isVi() ? "Bỏ qua đẩy Outdoor Run (chống trùng Watch)" : "Skip pushing Outdoor Runs (Watch mode)"}</strong>
+                     <strong class="small">${isVi() ? "Không đẩy Outdoor Run lên Strava" : "Skip pushing Outdoor Runs"}</strong>
                      <div class="small muted">${
                        isVi()
-                         ? "Bật nếu đồng hồ / Samsung Health đã tự sync bài chạy lên Strava"
-                         : "Keep On if Samsung Health / Watch already uploads your runs"
+                         ? "Bật nếu bạn đã ghi bài chạy trực tiếp trên Strava hoặc thiết bị khác để tránh trùng"
+                         : "Keep On if you record outdoor runs directly on Strava or another tracker to avoid duplicates"
                      }</div>
                    </div>
                    <button type="button" class="btn ${status.skipOutdoorRunPush ? "btn-primary" : "btn-secondary"} btn-sm" id="strava-skiprun-toggle">${
@@ -1334,8 +1334,8 @@
                    <div class="small" style="line-height:1.5">
                      ${
                        isVi()
-                         ? "Kết nối Strava <strong>1 lần duy nhất</strong> để đồng bộ 2 chiều: tự đẩy buổi tập Gym/Calis/Hybrid lên Strava và tự kéo bài chạy từ <strong>Samsung Health / đồng hồ</strong> về tick hoàn thành lịch tuần Fit Me."
-                         : "Connect Strava <strong>once</strong> for 2-way sync: auto-push Gym/Calis/Hybrid sessions to Strava and auto-pull <strong>Samsung Health / Watch</strong> runs into your Fit Me weekly schedule."
+                         ? "Kết nối Strava <strong>1 lần duy nhất</strong> để đồng bộ 2 chiều: tự đẩy buổi tập (kèm bài tập, sets, reps, tạ) từ <strong>Fit Me → Strava</strong> và kéo hoạt động từ <strong>Strava → Fit Me</strong> để cập nhật lịch tuần."
+                         : "Connect Strava <strong>once</strong> for 2-way sync: automatically upload finished workouts (exercises, sets, reps &amp; weight) from <strong>Fit Me → Strava</strong>, and pull activities from <strong>Strava → Fit Me</strong> into your weekly schedule."
                      }
                    </div>
                    <button type="button" class="btn btn-strava btn-block" id="strava-connect-btn" ${cfg.isConfigured ? "" : "disabled"}>

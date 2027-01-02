@@ -2,11 +2,15 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
-## v157 — 2027-01-02 (`feat/strava-structured-exercises`)
+## v157–v158 — 2027-01-02 (`feat/strava-structured-exercises`)
 ### Added
 - **Structured Strava Exercise Sync (`js/strava-exercise-map.js`, `js/strava-sync.js`, `scripts/strava-worker.js`)**: Gym, Calisthenics, and strength-dominant Hybrid workouts now upload via Strava's official Strength Training JSON format (`POST /api/v3/uploads`, `data_type=json`, `version: "1.0"`) with automatic upload status polling (`GET /api/v3/uploads/:id`) so Strava natively creates structured exercises with per-set `exercise_type`, `repetitions`, `weight` (kg), `duration` (sec), `distance` (m), and `start_time` instead of text-only descriptions.
 - **Verified 322-Exercise Strava Catalog Map (`js/strava-exercise-map.js`)**: maps **299 / 322** curated Fit Me exercises to verified official Strava `exercise_type` enums (out of Strava's 656 official enums, including Strava synonyms such as `SERRATUS_SHRUG` / `SCAPULAR_RETRACTION`, weight-aware variants for weighted/assisted chin-ups & dips, plus 51 common gym/calis aliases for user-created custom exercises), while cleanly recording the **23** truly absent exercises in the activity description and mapping standalone Elliptical / Stationary Bike workouts to native `Elliptical` / `VirtualRide` sport types.
 - **Cloudflare Worker `/uploads` Proxy & Graceful Fallback (`scripts/strava-worker.js`, `js/strava-sync.js`)**: added `POST /uploads` (multipart forwarding) and `GET /uploads/:id` polling routes to the Cloudflare Worker proxy, with duplicate-upload recovery, resumable `stravaUploadId` polling, and automatic fallback to `POST /activities` if an older worker proxy hasn't been redeployed yet.
+
+### Fixed & Changed
+- **Protect Customized Sessions on Difficulty Change (`js/app.js`, `js/default-data.js`)**: saving edits in Session Builder marks the session as customized; switching `Easy / Medium / Hard` on a customized session now prompts to either **Keep My Sets, Reps & Weights** (label only) or **Auto-Adjust Sets & Reps** (preserving exercises & weights), `Apply to All Sessions` skips customized sessions, and `↻ Swap` asks confirmation before replacing custom exercises.
+- **Simplified Google Cloud Sync & Clearer Strava Copy (`js/app.js`, `js/firebase-sync.js`, `js/strava-sync.js`, `js/i18n.js`)**: replaced separate `↑ Push Now` / `↓ Pull Cloud` buttons with a single smart 2-way `↻ Sync` button (`syncNow()`), removed device-specific "Samsung Health / Watch" wording from Strava modal in favor of clear Fit Me ↔ Strava 2-way sync copy, clarified Google Cloud Sync vs Strava Sync roles, and made JSON Import sync to cloud + Reset All Data warn when signed in to Google.
 
 ## v156 — 2027-01-01 (`feat/strava-2way-sync-bodymap`)
 ### Added

@@ -1921,6 +1921,76 @@
     );
   }
 
+  function isSessionCustomized(sess) {
+    if (!sess) return false;
+    if (sess.customized || !sess.isDefault) return true;
+    return (sess.exercises || []).some(
+      (cfg) =>
+        Number(cfg.targetWeight) > 0 ||
+        (Array.isArray(cfg.setWeights) && cfg.setWeights.some((w) => Number(w) > 0)) ||
+        (Array.isArray(cfg.setReps) && cfg.setReps.length > 0)
+    );
+  }
+
+  function handleSessionDifficultyChange(sess, nextDiff) {
+    if (!sess || !nextDiff || (sess.difficulty || "medium") === nextDiff) return;
+    const isViMode = Boolean(window.FitI18n && window.FitI18n.isVi());
+    const diffLabel = nextDiff === "easy" ? "Easy" : nextDiff === "hard" ? "Hard" : "Medium";
+
+    // Never silently overwrite custom sets/reps/weights on customized or user-created sessions!
+    if (isSessionCustomized(sess)) {
+      openModal(
+        `
+        <div class="modal-header">
+          <h3 class="modal-title">${esc(isViMode ? `Đổi độ khó sang ${diffLabel}?` : `Change Difficulty to ${diffLabel}?`)}</h3>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px">
+          <div class="small muted" style="line-height:1.5">
+            ${
+              isViMode
+                ? `Buổi tập <strong>${esc(sess.name)}</strong> đã có số sets, reps hoặc mức tạ bạn tự chỉnh. Bạn muốn giữ nguyên cấu hình hiện tại hay tự động tính lại sets/reps theo mức <strong>${esc(diffLabel)}</strong>?`
+                : `<strong>${esc(sess.name)}</strong> has your customized sets, reps, or weights. Keep your current setup or auto-adjust sets &amp; reps for <strong>${esc(diffLabel)}</strong>?`
+            }
+          </div>
+        </div>
+        <div class="modal-footer" style="display:flex;flex-direction:column;gap:8px">
+          <button type="button" class="btn btn-primary btn-block" id="diff-keep-custom">
+            ${esc(isViMode ? `Giữ nguyên sets, reps & tạ (chỉ đổi nhãn ${diffLabel})` : `Keep My Sets, Reps & Weights (${diffLabel} label only)`)}
+          </button>
+          <button type="button" class="btn btn-secondary btn-block" id="diff-auto-tune">
+            ${esc(isViMode ? `Tự tính lại sets & reps theo ${diffLabel} (vẫn giữ bài & tạ)` : `Auto-Adjust Sets & Reps for ${diffLabel} (keep exercises & weights)`)}
+          </button>
+          <button type="button" class="btn btn-ghost btn-block" data-close-modal>${esc(isViMode ? "Hủy" : "Cancel")}</button>
+        </div>
+        `,
+        (root) => {
+          root.querySelector("#diff-keep-custom").onclick = () => {
+            sess.difficulty = nextDiff;
+            save();
+            closeModal();
+            render();
+            toast(
+              isViMode
+                ? `Đã đổi nhãn "${sess.name}" sang ${diffLabel} (giữ nguyên sets/reps/tạ)`
+                : `Set "${sess.name}" to ${diffLabel} (kept your sets, reps & weights)`
+            );
+          };
+          root.querySelector("#diff-auto-tune").onclick = () => {
+            tuneSessionDifficulty(sess, nextDiff);
+            closeModal();
+            render();
+          };
+        },
+        { isDialog: true }
+      );
+      return;
+    }
+
+    tuneSessionDifficulty(sess, nextDiff);
+    render();
+  }
+
   function tuneSessionDifficulty(sess, overrideLevel = null, silent = false) {
     if (!sess) return;
     const disc = getSessionDiscipline(sess);
@@ -2871,10 +2941,20 @@
     if (guideBtn) {
       guideBtn.onclick = () =>
         openLevelAdvisorModal((_, adv) => {
-          state.sessions.forEach((s) => tuneSessionDifficulty(s, null, true));
+          let tunedCount = 0;
+          let keptCustom = 0;
+          state.sessions.forEach((s) => {
+            if (isSessionCustomized(s)) {
+              keptCustom += 1;
+            } else {
+              tuneSessionDifficulty(s, null, true);
+              tunedCount += 1;
+            }
+          });
           render();
+          const keptNote = keptCustom ? ` • Kept ${keptCustom} custom untouched` : "";
           toast(
-            `Tuned all sessions (Gym: ${adv.levels.gym}, Calis: ${adv.levels.calisthenics}, Run: ${adv.levels.running})`
+            `Tuned ${tunedCount} default session${tunedCount === 1 ? "" : "s"} (Gym: ${adv.levels.gym}, Calis: ${adv.levels.calisthenics}, Run: ${adv.levels.running})${keptNote}`
           );
         });
     }
@@ -2888,14 +2968,27 @@
       b.onclick = () => {
         const s = getSessionById(b.dataset.diffSess);
         if (!s) return;
-        tuneSessionDifficulty(s, b.dataset.diff);
-        render();
+        handleSessionDifficultyChange(s, b.dataset.diff);
       };
     });
     container.querySelectorAll("[data-regen-sess]").forEach((b) => {
       b.onclick = () => {
         const s = getSessionById(b.dataset.regenSess);
         if (!s) return;
+        if (isSessionCustomized(s)) {
+          showConfirmModal({
+            title: `Replace "${s.name}" exercises?`,
+            message: "This session has your custom edits. Swapping will replace exercises with default template exercises.",
+            confirmText: "Replace Exercises",
+            danger: true,
+            onConfirm: () => {
+              s.customized = false;
+              regenerateDefaultSession(s, s.difficulty || "medium");
+              render();
+            },
+          });
+          return;
+        }
         regenerateDefaultSession(s, s.difficulty || "medium");
         render();
       };
@@ -4275,6 +4368,7 @@
             }
             draft.focus = draft.focusAreas[0] || "Full Body";
             draft.discipline = draft.discipline || getSessionDiscipline(draft);
+            draft.customized = true;
             const discMeta = DISCIPLINE_META[draft.discipline] || DISCIPLINE_META.gym;
             if (existing) {
               Object.assign(existing, draft);
@@ -9532,12 +9626,11 @@
             <div style="min-width:0;flex:1">
               <div class="bold small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.user.displayName)}</div>
               <div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.user.email)}</div>
-              <div class="small dim">${esc(st.error || lastText)}</div>
+              <div class="small dim">${esc(st.error || lastText)} • Auto-syncs automatically across devices</div>
             </div>
           </div>
           <div class="flex-row flex-wrap" style="gap:6px">
-            <button type="button" class="btn btn-primary btn-sm" id="sync-push-btn" style="flex:1">↑ Push Now</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="sync-pull-btn" style="flex:1">↓ Pull Cloud</button>
+            <button type="button" class="btn btn-primary btn-sm" id="sync-now-btn" style="flex:1">↻ Sync</button>
             <button type="button" class="btn btn-ghost btn-sm" id="sync-signout-btn">Sign Out</button>
           </div>
         </div>
@@ -9550,7 +9643,7 @@
           <strong class="small">Google Cloud Sync</strong>
           ${badgeMap[st.state] || ""}
         </div>
-        <div class="small muted">Sign in with Google to auto-sync workouts, plans, custom exercises &amp; weight logs across your devices.</div>
+        <div class="small muted">Back up &amp; auto-sync your Fit Me account (plans, workout history, PRs, custom exercises &amp; settings) across devices.</div>
         ${st.error ? `<div class="small" style="color:#fb7185">${esc(st.error)}</div>` : ""}
         <button type="button" class="btn btn-google btn-block" id="sync-signin-btn">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -9977,16 +10070,14 @@
         if (signOutBtn && window.FitFirebaseSync) {
           signOutBtn.onclick = () => window.FitFirebaseSync.signOutGoogle();
         }
-        const pushBtn = root.querySelector("#sync-push-btn");
-        if (pushBtn && window.FitFirebaseSync) {
-          pushBtn.onclick = async () => {
-            await window.FitFirebaseSync.pushNow();
-            toast("Pushed latest data to Google Cloud");
+        const syncNowBtn = root.querySelector("#sync-now-btn");
+        if (syncNowBtn && window.FitFirebaseSync) {
+          syncNowBtn.onclick = async () => {
+            syncNowBtn.disabled = true;
+            await window.FitFirebaseSync.syncNow();
+            syncNowBtn.disabled = false;
+            openSettingsModal();
           };
-        }
-        const pullBtn = root.querySelector("#sync-pull-btn");
-        if (pullBtn && window.FitFirebaseSync) {
-          pullBtn.onclick = () => window.FitFirebaseSync.pullNow();
         }
         const stravaBtn = root.querySelector("#set-strava");
         if (stravaBtn && window.FitStravaSync) {
@@ -10068,6 +10159,7 @@
               if (!parsed || typeof parsed !== "object") throw new Error("Invalid file");
               localStorage.setItem(Storage.STORAGE_KEY, JSON.stringify(parsed));
               state = Storage.loadState();
+              save();
               applyTheme();
               applyLanguage();
               closeModal();
@@ -10080,9 +10172,12 @@
           reader.readAsText(file);
         };
         root.querySelector("#set-reset").onclick = () => {
+          const signedIn = Boolean(window.FitFirebaseSync && window.FitFirebaseSync.getStatus().user);
           showConfirmModal({
             title: "Reset All Data?",
-            message: "This clears all workout history, weight logs, custom exercises, and plans back to defaults. Cannot be undone.",
+            message: signedIn
+              ? "You're signed in to Google — resetting clears this device and syncs the reset plans/settings to your Google Cloud account (sign out first to clear only this device). Tip: Export Backup (JSON) first."
+              : "This clears all local workout history, weight logs, custom exercises, and plans back to defaults. Cannot be undone.",
             confirmText: "Reset Everything",
             danger: true,
             onConfirm: () => {
@@ -10143,15 +10238,15 @@
           if (signInBtn && window.FitFirebaseSync) signInBtn.onclick = () => window.FitFirebaseSync.signInGoogle();
           const signOutBtn = root.querySelector("#sync-signout-btn");
           if (signOutBtn && window.FitFirebaseSync) signOutBtn.onclick = () => window.FitFirebaseSync.signOutGoogle();
-          const pushBtn = root.querySelector("#sync-push-btn");
-          if (pushBtn && window.FitFirebaseSync) {
-            pushBtn.onclick = async () => {
-              await window.FitFirebaseSync.pushNow();
-              toast("Pushed latest data to Google Cloud");
+          const syncNowBtn = root.querySelector("#sync-now-btn");
+          if (syncNowBtn && window.FitFirebaseSync) {
+            syncNowBtn.onclick = async () => {
+              syncNowBtn.disabled = true;
+              await window.FitFirebaseSync.syncNow();
+              syncNowBtn.disabled = false;
+              openSyncModal();
             };
           }
-          const pullBtn = root.querySelector("#sync-pull-btn");
-          if (pullBtn && window.FitFirebaseSync) pullBtn.onclick = () => window.FitFirebaseSync.pullNow();
         }
       );
     };

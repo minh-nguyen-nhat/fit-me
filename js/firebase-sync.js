@@ -635,6 +635,64 @@
     }
   }
 
+  async function syncNow() {
+    if (pushTimer) {
+      clearTimeout(pushTimer);
+      pushTimer = null;
+    }
+    if (!sdk || !status.user || !window.FitSyncCallbacks) return false;
+    if (!navigator.onLine) {
+      setStatus({ state: "offline" });
+      if (window.FitSyncCallbacks.toast) window.FitSyncCallbacks.toast("You're offline — will auto-sync when online");
+      return false;
+    }
+    try {
+      setStatus({ state: "syncing" });
+      const uid = status.user.uid;
+      const { getLocalState, applyRemoteState, toast } = window.FitSyncCallbacks;
+      const [snap, shards] = await Promise.all([
+        sdk.fsMod.getDoc(getStateRef(uid)),
+        loadShardedCollections(uid),
+      ]);
+      const localState = getLocalState();
+      if (!snap.exists() || !snap.data().payload) {
+        await writeRemote(uid, localState);
+        await migrateWorkoutMonths(uid, localState.workoutHistory || []);
+        if (toast) toast("Synced with Google Cloud");
+        return true;
+      }
+      const remotePayload = snap.data().payload;
+      const hydratedRemote = {
+        ...remotePayload,
+        workoutHistory: mergeById(shards.workoutHistory, remotePayload.workoutHistory || []),
+        inbodyScans: mergeById(shards.inbodyScans, remotePayload.inbodyScans || []),
+        nutrition: {
+          ...(remotePayload.nutrition || {}),
+          ...(shards.userDoc && shards.userDoc.profile ? { profile: shards.userDoc.profile } : {}),
+          ...(shards.userDoc && shards.userDoc.nutrition_target ? { target: shards.userDoc.nutrition_target } : {}),
+          ...(shards.userDoc && shards.userDoc.latest_inbody_summary
+            ? { latestInbodySummary: shards.userDoc.latest_inbody_summary }
+            : {}),
+          dailyLogs: {
+            ...((remotePayload.nutrition && remotePayload.nutrition.dailyLogs) || {}),
+            ...(shards.dailyLogs || {}),
+          },
+        },
+      };
+      // Prefer local sessions/plans/settings when user edited locally while merging workoutHistory/logs safely
+      const merged = mergeStates(hydratedRemote, localState);
+      applyingRemote = true;
+      applyRemoteState(merged);
+      applyingRemote = false;
+      await writeRemote(uid, merged);
+      if (toast) toast("Synced with Google Cloud");
+      return true;
+    } catch (err) {
+      handleSyncError(err);
+      return false;
+    }
+  }
+
   async function pullNow() {
     if (!sdk || !status.user || !window.FitSyncCallbacks) return;
     try {
@@ -956,6 +1014,7 @@
     schedulePush,
     pushNow,
     pullNow,
+    syncNow,
     saveDailyLog,
     saveUserNutritionDoc,
     saveInBodyBatch,

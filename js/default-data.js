@@ -1016,6 +1016,9 @@
         cfg.sets = sets;
         cfg.targetReps = reps;
         cfg.restSec = lvCalis === "hard" ? 105 : lvCalis === "easy" ? 60 : 90;
+        if (Array.isArray(cfg.setReps)) {
+          cfg.setReps = Array.from({ length: sets }, () => reps);
+        }
         if (Array.isArray(cfg.setWeights)) {
           const base = Number(cfg.targetWeight) || 0;
           cfg.setWeights = Array.from({ length: sets }, (_, i) => cfg.setWeights[i] ?? base);
@@ -1053,6 +1056,9 @@
       cfg.sets = sets;
       cfg.targetReps = reps;
       cfg.restSec = restSec;
+      if (Array.isArray(cfg.setReps)) {
+        cfg.setReps = Array.from({ length: sets }, () => reps);
+      }
       if (Array.isArray(cfg.setWeights)) {
         const base = Number(cfg.targetWeight) || 0;
         cfg.setWeights = Array.from({ length: sets }, (_, i) => cfg.setWeights[i] ?? base);
