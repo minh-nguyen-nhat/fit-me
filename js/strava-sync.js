@@ -14,6 +14,9 @@
   ]);
   const UPLOAD_POLL_INTERVAL_MS = 1200;
   const UPLOAD_POLL_MAX_ATTEMPTS = 18;
+  const ACTIVITY_CHECK_TTL_MS = 45 * 1000;
+  const activityCheckCache = new Map();
+  const syncInFlightIds = new Set();
 
   function isVi() {
     return Boolean(root && root.FitI18n && root.FitI18n.isVi());
@@ -706,13 +709,16 @@
     return data;
   }
 
-  async function fetchStravaActivities(accessToken, afterEpochSec, perPage = 30) {
+  async function fetchStravaActivities(accessToken, afterEpochSec, perPage = 30, beforeEpochSec = null) {
     const auth = loadAuth();
     const cfg = getEffectiveConfig(auth);
     const qs = new URLSearchParams({
       after: String(Math.max(0, Math.floor(afterEpochSec))),
       per_page: String(perPage),
     });
+    if (beforeEpochSec != null && Number.isFinite(Number(beforeEpochSec))) {
+      qs.set("before", String(Math.max(0, Math.floor(beforeEpochSec))));
+    }
     const endpoint = cfg.proxyUrl
       ? `${cfg.proxyUrl}/activities?${qs.toString()}`
       : `https://www.strava.com/api/v3/athlete/activities?${qs.toString()}`;
@@ -728,6 +734,169 @@
       throw err;
     }
     return data;
+  }
+
+  async function fetchStravaActivityById(accessToken, activityId) {
+    const auth = loadAuth();
+    const cfg = getEffectiveConfig(auth);
+    const safeId = encodeURIComponent(String(activityId || "").trim());
+    if (!safeId) return { status: "deleted" };
+    const endpoint = cfg.proxyUrl
+      ? `${cfg.proxyUrl}/activities/${safeId}`
+      : `https://www.strava.com/api/v3/activities/${safeId}`;
+    const resp = await fetch(endpoint, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data && data.id) {
+      return { status: "exists", activity: data };
+    }
+    if (resp.status === 404) {
+      if (cfg.proxyUrl && /unknown endpoint/i.test(String(data.error || ""))) {
+        return { status: "proxy_unsupported" };
+      }
+      return { status: "deleted" };
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      return { status: "needs_reauth", error: data.message || data.error || "Permission denied" };
+    }
+    return { status: "unknown", error: data.message || data.error || `HTTP ${resp.status}` };
+  }
+
+  // Anti-duplicate window check: see if Strava already has an activity at the same start_time (±2m) & similar duration
+  async function findExistingStravaActivityForWorkout(accessToken, startMs, elapsedSec) {
+    const auth = loadAuth();
+    if (!hasReadScope(auth)) return null;
+    try {
+      const startSec = Math.floor(startMs / 1000);
+      const list = await fetchStravaActivities(accessToken, startSec - 180, 10, startSec + 180);
+      const match = (list || []).find((act) => {
+        if (!act || !act.id) return false;
+        const actStartMs = new Date(act.start_date || act.start_date_local || 0).getTime();
+        if (isNaN(actStartMs)) return false;
+        const timeDiffSec = Math.abs(actStartMs - startMs) / 1000;
+        const actDur = Number(act.elapsed_time) || Number(act.moving_time) || 0;
+        const durDiffSec = Math.abs(actDur - elapsedSec);
+        return timeDiffSec <= 120 && durDiffSec <= Math.max(180, elapsedSec * 0.25);
+      });
+      return match || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearStaleStravaLink(workout, ctx) {
+    if (!workout) return;
+    workout.stravaActivityId = "";
+    workout.stravaUrl = "";
+    workout.stravaSyncedAt = "";
+    workout.stravaStructured = false;
+    workout.stravaSetCount = 0;
+    workout.stravaUnmappedExercises = [];
+    workout.stravaUploadId = "";
+    workout.stravaPending = false;
+    workout.stravaSyncError = "";
+    if (ctx && typeof ctx.save === "function") ctx.save();
+    if (
+      root &&
+      root.FitFirebaseSync &&
+      typeof root.FitFirebaseSync.saveWorkoutMonthForDate === "function" &&
+      ctx &&
+      typeof ctx.getState === "function"
+    ) {
+      root.FitFirebaseSync.saveWorkoutMonthForDate(workout.date, ctx.getState().workoutHistory || []);
+    }
+  }
+
+  // Verify on Strava whether a synced workout's activity still exists; clears stale link if user deleted it on Strava
+  async function checkWorkoutStravaStatus(workout, ctx, opts = {}) {
+    if (!workout || !workout.stravaActivityId) {
+      return { state: "not_synced" };
+    }
+    if (workout.source === "strava") {
+      return { state: "pulled", activityId: String(workout.stravaActivityId) };
+    }
+    const status = getStatus();
+    if (!status.connected) {
+      return { state: "not_connected", activityId: String(workout.stravaActivityId) };
+    }
+    if (!hasReadScope()) {
+      return { state: "exists_unverified", reason: "no_read_scope", activityId: String(workout.stravaActivityId) };
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { state: "offline", activityId: String(workout.stravaActivityId) };
+    }
+
+    const cacheKey = `${workout.id || ""}:${workout.stravaActivityId}`;
+    const cached = !opts.force ? activityCheckCache.get(cacheKey) : null;
+    if (cached && Date.now() - cached.at < ACTIVITY_CHECK_TTL_MS) {
+      return cached.result;
+    }
+
+    try {
+      const token = await ensureValidAccessToken();
+      const res = await fetchStravaActivityById(token, workout.stravaActivityId);
+      let out;
+      if (res.status === "deleted") {
+        // Also double-check the ±2m start window in case ID changed
+        const info = analyzeWorkoutForStrava(workout, ctx);
+        const dup = await findExistingStravaActivityForWorkout(token, info.startMs, info.elapsedSec);
+        if (dup && dup.id) {
+          workout.stravaActivityId = String(dup.id);
+          workout.stravaUrl = `https://www.strava.com/activities/${dup.id}`;
+          if (ctx && typeof ctx.save === "function") ctx.save();
+          out = { state: "exists", activityId: String(dup.id), structured: Boolean(workout.stravaStructured) };
+        } else {
+          clearStaleStravaLink(workout, ctx);
+          out = { state: "deleted_on_strava", cleared: true };
+        }
+      } else if (res.status === "exists") {
+        out = {
+          state: "exists",
+          activityId: String(workout.stravaActivityId),
+          structured: Boolean(workout.stravaStructured),
+        };
+      } else if (res.status === "proxy_unsupported") {
+        // Fallback: check via GET /activities?after=...&before=... (already supported by older worker!)
+        const info = analyzeWorkoutForStrava(workout, ctx);
+        const existing = await findExistingStravaActivityForWorkout(token, info.startMs, info.elapsedSec);
+        if (existing && existing.id) {
+          out = {
+            state: "exists",
+            activityId: String(existing.id),
+            structured: Boolean(workout.stravaStructured),
+          };
+        } else {
+          // If the ±2m list query succeeded cleanly and found nothing, the activity is deleted on Strava!
+          const startSec = Math.floor(info.startMs / 1000);
+          try {
+            const verifyList = await fetchStravaActivities(token, startSec - 180, 10, startSec + 180);
+            if (Array.isArray(verifyList) && verifyList.length === 0) {
+              clearStaleStravaLink(workout, ctx);
+              out = { state: "deleted_on_strava", cleared: true };
+            } else {
+              out = { state: "proxy_unsupported", activityId: String(workout.stravaActivityId) };
+            }
+          } catch {
+            out = { state: "proxy_unsupported", activityId: String(workout.stravaActivityId) };
+          }
+        }
+      } else {
+        out = { state: res.status || "unknown", error: res.error || "", activityId: String(workout.stravaActivityId) };
+      }
+      activityCheckCache.set(cacheKey, { at: Date.now(), result: out });
+      return out;
+    } catch (err) {
+      return { state: "unknown", error: err && err.message ? err.message : "Check failed", activityId: String(workout.stravaActivityId) };
+    }
+  }
+
+  function canResyncStructured(workout, ctx) {
+    if (!workout || workout.isDemo || workout.source === "strava") return false;
+    if (!workout.stravaActivityId || workout.stravaStructured) return false;
+    const spec = buildStravaStrengthUpload(workout, ctx);
+    return Boolean(spec && spec.eligible && spec.jsonDoc && spec.jsonDoc.sets && spec.jsonDoc.sets.length > 0);
   }
 
   function finalizeSyncedWorkout(workout, activityId, meta, ctx) {
@@ -754,12 +923,20 @@
 
   async function syncWorkoutToStrava(workout, ctx, opts = {}) {
     if (!workout) return { ok: false, error: "Missing workout" };
-    if (workout.stravaActivityId || workout.source === "strava") {
+    if (workout.source === "strava") {
       return {
         ok: true,
         alreadySynced: true,
         activityId: workout.stravaActivityId || "",
         url: workout.stravaUrl || (workout.stravaActivityId ? `https://www.strava.com/activities/${workout.stravaActivityId}` : ""),
+      };
+    }
+    if (workout.stravaActivityId && !opts.forceResync) {
+      return {
+        ok: true,
+        alreadySynced: true,
+        activityId: workout.stravaActivityId || "",
+        url: workout.stravaUrl || `https://www.strava.com/activities/${workout.stravaActivityId}`,
         structured: Boolean(workout.stravaStructured),
         setCount: Number(workout.stravaSetCount) || 0,
         unmappedExercises: workout.stravaUnmappedExercises || [],
@@ -773,10 +950,10 @@
     }
 
     // Conflict prevention: never push GPX-imported runs back, and respect Skip Outdoor Runs setting
-    if (!opts.manual && workout.source === "gpx") {
+    if (!opts.manual && !opts.forceResync && workout.source === "gpx") {
       return { ok: false, skipped: true, reason: "gpx" };
     }
-    if (!opts.manual && workout.source === "outdoor-run" && auth.skipOutdoorRunPush) {
+    if (!opts.manual && !opts.forceResync && workout.source === "outdoor-run" && auth.skipOutdoorRunPush) {
       return { ok: false, skipped: true, reason: "outdoor_run_skipped" };
     }
 
@@ -787,8 +964,44 @@
       return { ok: false, queuedOffline: true };
     }
 
+    const lockKey = String(workout.id || workout.date || "wo");
+    if (syncInFlightIds.has(lockKey)) {
+      return { ok: false, busy: true, error: "Sync already in progress" };
+    }
+    syncInFlightIds.add(lockKey);
+
     try {
       const token = await ensureValidAccessToken();
+
+      // Anti-duplicate Layer 1: When re-syncing a previously synced workout, verify the old activity is deleted on Strava FIRST!
+      if (opts.forceResync && workout.stravaActivityId) {
+        const check = await checkWorkoutStravaStatus(workout, ctx, { force: true });
+        if (check.state === "exists") {
+          return {
+            ok: false,
+            mustDeleteOnStravaFirst: true,
+            existingActivityId: check.activityId || workout.stravaActivityId,
+            existingUrl: `https://www.strava.com/activities/${check.activityId || workout.stravaActivityId}`,
+            error: isVi()
+              ? "Activity cũ vẫn còn trên Strava — hãy xóa trên Strava trước để không bị trùng."
+              : "This workout still exists on Strava — delete it on Strava first to prevent duplicates.",
+          };
+        }
+        if (check.state !== "deleted_on_strava") {
+          if (!opts.userConfirmedDeleted) {
+            return {
+              ok: false,
+              needsManualDeleteConfirm: true,
+              existingActivityId: workout.stravaActivityId,
+              existingUrl: workout.stravaUrl || `https://www.strava.com/activities/${workout.stravaActivityId}`,
+              error: isVi()
+                ? "Không kiểm tra tự động được — hãy xác nhận bạn đã xóa activity cũ trên Strava."
+                : "Could not auto-verify — please confirm you deleted the old activity on Strava.",
+            };
+          }
+          clearStaleStravaLink(workout, ctx);
+        }
+      }
 
       // Resume polling an already-submitted upload instead of duplicating
       if (workout.stravaUploadId) {
@@ -822,17 +1035,53 @@
       const uploadSpec = buildStravaStrengthUpload(workout, ctx);
       const unmappedNames = uploadSpec.unmappedExercises.map((u) => u.name);
 
+      // Anti-duplicate Layer 2: Before uploading, check Strava ±2m start window so we NEVER create a duplicate activity!
+      const startMs = new Date(uploadSpec.jsonDoc.start_time).getTime();
+      const existingMatch = await findExistingStravaActivityForWorkout(token, startMs, uploadSpec.jsonDoc.elapsed_time);
+      if (existingMatch && existingMatch.id) {
+        const existId = String(existingMatch.id);
+        const existUrl = `https://www.strava.com/activities/${existId}`;
+        if (opts.forceResync) {
+          workout.stravaActivityId = existId;
+          workout.stravaUrl = existUrl;
+          if (ctx && typeof ctx.save === "function") ctx.save();
+          return {
+            ok: false,
+            mustDeleteOnStravaFirst: true,
+            existingActivityId: existId,
+            existingUrl: existUrl,
+            error: isVi()
+              ? "Strava vẫn đang có buổi tập này — hãy xóa trên Strava trước để không tạo trùng."
+              : "This activity already exists on Strava — delete it on Strava first to avoid duplicates.",
+          };
+        }
+        // Regular sync: link to existing Strava activity instead of creating a duplicate!
+        finalizeSyncedWorkout(workout, existId, { structured: Boolean(workout.stravaStructured), setCount: 0, unmappedNames: [] }, ctx);
+        if (!opts.silent && ctx && typeof ctx.toast === "function") {
+          ctx.toast(isVi() ? "🟠 Đã liên kết với buổi tập có sẵn trên Strava (tránh tạo trùng)." : "🟠 Linked to existing Strava activity (duplicate prevented).");
+        }
+        return { ok: true, alreadySynced: true, linkedExisting: true, activityId: existId, url: existUrl };
+      }
+
+      // Use a fresh externalId on forceResync so Strava never matches a deleted upload's external_id
+      if (opts.forceResync) {
+        const baseId = String(uploadSpec.externalId || "fitme.json").replace(/\.json$/i, "");
+        uploadSpec.externalId = `${baseId}_r${Date.now()}.json`;
+      }
+
       // Path A: Structured Strength Training JSON upload (creates native Strava exercises, sets, reps, weight)
       if (uploadSpec.eligible && typeof FormData !== "undefined" && typeof Blob !== "undefined") {
         try {
           const submitted = await postStravaStrengthUpload(token, uploadSpec);
           let activityId = submitted.activity_id ? String(submitted.activity_id) : "";
           const uploadId = String(submitted.id_str || submitted.id || "");
+          let wasDuplicate = Boolean(submitted.duplicate);
 
           if (!activityId && uploadId) {
             const polled = await pollStravaUploadStatus(token, uploadId);
             if (polled.ready && polled.activityId) {
               activityId = polled.activityId;
+              wasDuplicate = Boolean(polled.duplicate);
             } else {
               // Strava is still processing asynchronously; keep uploadId to poll on next retry without duplicating
               workout.stravaUploadId = uploadId;
@@ -845,9 +1094,27 @@
             }
           }
 
+          // Anti-duplicate Layer 3: On forceResync, if Strava still rejected as duplicate of an old activity, don't falsely mark structured!
+          if (wasDuplicate && opts.forceResync && activityId) {
+            workout.stravaActivityId = activityId;
+            workout.stravaUrl = `https://www.strava.com/activities/${activityId}`;
+            workout.stravaStructured = false;
+            if (ctx && typeof ctx.save === "function") ctx.save();
+            return {
+              ok: false,
+              mustDeleteOnStravaFirst: true,
+              existingActivityId: activityId,
+              existingUrl: workout.stravaUrl,
+              error: isVi()
+                ? "Strava báo trùng với activity cũ — hãy xóa activity cũ trên Strava rồi bấm Re-sync lại."
+                : "Strava detected a duplicate of the old activity — delete it on Strava first, then Re-sync.",
+            };
+          }
+
           if (activityId) {
             const setCount = uploadSpec.jsonDoc.sets.length;
-            finalizeSyncedWorkout(workout, activityId, { structured: true, setCount, unmappedNames }, ctx);
+            finalizeSyncedWorkout(workout, activityId, { structured: !wasDuplicate, setCount: wasDuplicate ? 0 : setCount, unmappedNames }, ctx);
+            activityCheckCache.delete(`${workout.id || ""}:${activityId}`);
             if (!opts.silent && ctx && typeof ctx.toast === "function") {
               const extraNote = unmappedNames.length
                 ? isVi()
@@ -855,17 +1122,22 @@
                   : ` (${unmappedNames.length} in notes)`
                 : "";
               ctx.toast(
-                isVi()
-                  ? `🟠 Đã đồng bộ ${setCount} sets chuẩn Strava${extraNote}!`
-                  : `🟠 Synced ${setCount} structured sets to Strava${extraNote}!`
+                wasDuplicate
+                  ? isVi()
+                    ? "🟠 Đã liên kết activity có sẵn trên Strava (tránh trùng)."
+                    : "🟠 Linked existing Strava activity (duplicate prevented)."
+                  : isVi()
+                    ? `🟠 Đã đồng bộ ${setCount} sets chuẩn Strava${extraNote}!`
+                    : `🟠 Synced ${setCount} structured sets to Strava${extraNote}!`
               );
             }
             return {
               ok: true,
               activityId: workout.stravaActivityId,
               url: workout.stravaUrl,
-              structured: true,
-              setCount,
+              structured: !wasDuplicate,
+              linkedExisting: wasDuplicate,
+              setCount: wasDuplicate ? 0 : setCount,
               mappedExerciseCount: uploadSpec.mappedExerciseCount,
               unmappedExercises: unmappedNames,
             };
@@ -873,6 +1145,13 @@
         } catch (uploadErr) {
           // Graceful fallback if user's Cloudflare Worker hasn't been redeployed with /uploads yet
           if (uploadErr && uploadErr.code === "PROXY_NO_UPLOADS") {
+            if (opts.forceResync) {
+              throw new Error(
+                isVi()
+                  ? "Cloudflare Worker chưa có route /uploads — vui lòng deploy lại scripts/strava-worker.js trước khi Re-sync."
+                  : "Cloudflare Worker is missing /uploads — redeploy scripts/strava-worker.js before re-syncing exercises."
+              );
+            }
             const created = await postStravaActivity(token, uploadSpec.fallbackPayload);
             finalizeSyncedWorkout(workout, created.id, { structured: false, setCount: 0, unmappedNames: [] }, ctx);
             if (!opts.silent && ctx && typeof ctx.toast === "function") {
@@ -920,6 +1199,8 @@
       workout.stravaPending = false;
       if (ctx && typeof ctx.save === "function") ctx.save();
       return { ok: false, error: msg };
+    } finally {
+      syncInFlightIds.delete(lockKey);
     }
   }
 
@@ -1483,6 +1764,8 @@
     startOAuth,
     handleOAuthCallback,
     syncWorkoutToStrava,
+    checkWorkoutStravaStatus,
+    canResyncStructured,
     pullRecentRunsFromStrava,
     retryPendingSyncs,
     buildStravaActivityPayload,

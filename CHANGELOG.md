@@ -2,6 +2,12 @@
 
 All notable changes to **Fit Me** are documented in this file.
 
+## v160 — 2027-01-02 (`feat/strava-resync-dedup`)
+### Added
+- **Zero-Duplicate Strava Verification & `↻ Re-sync` (`js/strava-sync.js`, `scripts/strava-worker.js`, `js/app.js`)**:
+  - Added `GET /activities/:id` proxy route and `checkWorkoutStravaStatus()` — expanding a Strava-synced workout in `Report → History` automatically checks whether the activity still exists on Strava (cached 45s to protect rate limits). If you deleted it on Strava, Fit Me clears the stale link and switches straight back to **`Sync Strava`**.
+  - Added **`↻ Re-sync`** for older text-log Gym/Calis/Cardio workouts (`stravaActivityId && !stravaStructured`) with 3-layer duplicate prevention: live Strava existence check, `±2 min` activity window dedup before every upload, and in-flight lock. If the old activity still exists on Strava, Re-sync blocks upload and guides you to delete it on Strava first.
+
 ## v157–v158 — 2027-01-02 (`feat/strava-structured-exercises`)
 ### Added
 - **Structured Strava Exercise Sync (`js/strava-exercise-map.js`, `js/strava-sync.js`, `scripts/strava-worker.js`)**: Gym, Calisthenics, and strength-dominant Hybrid workouts now upload via Strava's official Strength Training JSON format (`POST /api/v3/uploads`, `data_type=json`, `version: "1.0"`) with automatic upload status polling (`GET /api/v3/uploads/:id`) so Strava natively creates structured exercises with per-set `exercise_type`, `repetitions`, `weight` (kg), `duration` (sec), `distance` (m), and `start_time` instead of text-only descriptions.
